@@ -52,9 +52,10 @@ export const appearanceColors = {
     card: cardSurfaces(false, border.thin),
     canvas: "#FCFCFD",
     page: reference.white,
+    identityGradient:
+      "linear-gradient(180deg, #F3F5FA 10%, #EAEFF5 58%, #D9DEE8 93%)",
     sporting: {
       ink: "#39181E",
-      club: "linear-gradient(180deg, #F3F5FA 10%, #EAEFF5 58%, #D9DEE8 93%)",
       divisionTop: lightDivisionTop,
       division: `linear-gradient(180deg, ${lightDivisionTop} 10%, #FFFFFFE0 58%, #FFFFFFA3 93%)`,
       attribute: "#FFFFFFC0",
@@ -126,9 +127,10 @@ export const appearanceColors = {
     card: cardSurfaces(true, border.thin),
     canvas: "#0D0D0E",
     page: "#0D0D0E",
+    identityGradient:
+      "linear-gradient(180deg, #16171C 10%, #1D2028 58%, #2C303B 93%)",
     sporting: {
       ink: "#F7F7F8",
-      club: "linear-gradient(180deg, #16171C 10%, #1D2028 58%, #2C303B 93%)",
       divisionTop: darkDivisionTop,
       division: `linear-gradient(180deg, ${darkDivisionTop} 10%, #181819CC 58%, #18181980 93%)`,
       attribute: "#FFFFFF20",
@@ -223,6 +225,11 @@ export const tokens = {
   // Safe-area and keyboard measurements remain native; these are content roles only.
   layout: {
     header: 48,
+    identity: {
+      actionRim: spacing.sm,
+      joinRadius: spacing["2xl"],
+      gap: spacing["2xl"],
+    },
     accessHeaderClearance: 69,
     width: { compact: 320, personalControl: 88 },
     content: { start: spacing.sm, end: spacing.lg },
@@ -290,7 +297,7 @@ export const tokens = {
       stagger: 60,
     },
     slow: 480,
-    navigation: { duration: 280 },
+    navigation: { duration: 280, iconScale: 1.04, iconLift: 1 },
   },
   pro: {
     ink: "#25232D",
@@ -359,8 +366,6 @@ export const tokens = {
       divisionInset: 3,
       linkInset: 5,
       followGap: 18,
-      actionRim: spacing.sm,
-      joinRadius: spacing["2xl"],
       followLabelWidth: 42,
       countWidth: 62,
     },
@@ -439,13 +444,7 @@ export const tokens = {
       fontSize: 14,
       lineHeight: 19,
     },
-    profileLink: {
-      fontFamily: "Outfit-Medium",
-      fontSize: 14,
-      lineHeight: 20,
-      letterSpacing: -0.14,
-    },
-    profileVersion: { fontFamily: "Outfit-Bold", fontSize: 19, lineHeight: 23 },
+    version: { fontFamily: "Caveat-SemiBold", fontSize: 19, lineHeight: 23 },
     pro: {
       fontFamily: "Outfit-Bold",
       fontSize: 14.56,

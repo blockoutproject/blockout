@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { StyleSheet, View, useWindowDimensions } from "react-native";
 import { ButtonPairSkeleton } from "@/shared/components/button-skeleton";
+import { PageContent } from "@/shared/components/page";
 import { FieldSkeleton } from "@/shared/components/form-loading";
 import { EntryRowSkeleton } from "@/shared/components/list-loading";
 import { LoadingGroup } from "@/shared/components/loading-group";
@@ -13,9 +14,11 @@ import { ProfileIdentitySkeleton } from "./profile-identity";
 /** Keep Help available between the two decorative groups while the account loads. */
 export function ProfileLoading({ help }: Readonly<{ help: ReactNode }>) {
   return (
-    <View style={styles.body}>
-      <LoadingGroup label="Chargement du profil" style={styles.body}>
+    <>
+      <LoadingGroup label="Chargement du profil">
         <ProfileIdentitySkeleton />
+      </LoadingGroup>
+      <PageContent style={styles.body}>
         <View style={styles.group}>
           <TextSkeleton role="section" width={134} />
           <View>
@@ -23,31 +26,33 @@ export function ProfileLoading({ help }: Readonly<{ help: ReactNode }>) {
             <EntryRowSkeleton />
           </View>
         </View>
-      </LoadingGroup>
-      {help}
-      <View style={styles.group}>
-        <TextSkeleton role="section" width={134} />
-        <View>
-          <EntryRowSkeleton />
-          <EntryRowSkeleton />
-          <EntryRowSkeleton />
+        {help}
+        <View style={styles.group}>
+          <TextSkeleton role="section" width={134} />
+          <View>
+            <EntryRowSkeleton />
+            <EntryRowSkeleton />
+            <EntryRowSkeleton />
+          </View>
         </View>
-      </View>
-      <ButtonPairSkeleton />
-      <View style={styles.version}>
-        <TextSkeleton role="metadata" width={72} />
-      </View>
-    </View>
+        <ButtonPairSkeleton />
+        <View style={styles.version}>
+          <TextSkeleton role="metadata" width={72} />
+        </View>
+      </PageContent>
+    </>
   );
 }
 
 export function ProfileEditorLoading() {
   return (
-    <LoadingGroup label="Chargement du profil" style={styles.form}>
-      <SingleImageFieldSkeleton />
-      <EditorFieldsSkeleton />
-      <ButtonPairSkeleton />
-    </LoadingGroup>
+    <PageContent>
+      <LoadingGroup label="Chargement du profil" style={styles.form}>
+        <SingleImageFieldSkeleton />
+        <EditorFieldsSkeleton />
+        <ButtonPairSkeleton />
+      </LoadingGroup>
+    </PageContent>
   );
 }
 

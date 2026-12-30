@@ -93,7 +93,7 @@ The Modal lifetime controls presentation and feedback, not the native transactio
 
 ## Entry, offers and assistance
 
-Share one compact signature between `components/pro-entry.tsx` and `components/pro-offer.tsx`. Use the same light pearlescent fill in both themes, with pink at lower left and blue at upper right. Use the distinct rim on the banner only. Keep the shared row’s accessible action separate from the passive status under the email.
+Share one compact signature between `components/pro-entry.tsx` and `components/pro-offer.tsx`. Use the same light pearlescent fill in both themes, with pink at lower left and blue at upper right. Use the distinct rim on the banner only. Use the shared row’s leading trophy icon on Profile only. Keep the shared row’s accessible action separate from the passive status under the email.
 
 Retain `canShowProOffer` and the [FR-017 captions](spec.md#purchase-and-subscription-consultation). Reserve the tallest caption to keep navigation stable. Keep the accessible benefit constant. Guest price preparation starts only for an eligible mounted banner. [F13 FR-039](../003-shared-quality/spec.md#functional-requirements) owns placement, visibility by route and measured clearance.
 

@@ -203,6 +203,7 @@ description: "Implementation tasks for F09 Pro entitlements and subscription con
 - [x] T042 [US6] Compare the initial app-owned presentation on iOS and Android. Provider actions retain their separate evidence requirements.
 - [x] T055 [US6] After T054, reuse F13 tokens for a single signature in `apps/mobile/src/features/pro/components/pro-entry.tsx` and `pro-offer.tsx`. Keep the FR-017 captions and native entry. Move the FR-035 status out of the row and its accessible value. Expose it through `apps/mobile/src/features/pro/presentation.ts` for F05 T098. Remove unused membership styles with F13.
 - [x] T056 [US6] After F05 T098 and shared navigation, verify [the entry and banner](quickstart.md#current-account-appearance-comparison) with F05 T099 on iOS and Android. Record the observed scope against SC-009 and keep untested provider cases explicit.
+- [x] T057 [US6] Add the Profile entry icon. Check the existing provider price, caption cycle, static fallback and shared guest invitation alongside F05 T100.
 
 **Checkpoint**: Premium recognition is current-account presentation only; local tests do not certify visual fidelity or native provider accessibility.
 

@@ -1,6 +1,5 @@
 import type { ReactNode } from "react";
 import { View } from "react-native";
-import { PageContent } from "@/shared/components/page";
 import { hasReadError, ReadFeedback } from "@/shared/components/read-feedback";
 import { ScreenState } from "@/shared/components/screen-state";
 import { ErrorState } from "@/shared/components/state-card";
@@ -41,7 +40,7 @@ export function profileReadFeedback({
       account.isFetching &&
       !hasReadError(account))
   ) {
-    return <PageContent>{loadingContent}</PageContent>;
+    return loadingContent;
   }
   if (
     recovery.failed ||

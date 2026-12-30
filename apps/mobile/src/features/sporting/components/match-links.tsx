@@ -25,7 +25,7 @@ import { safeWebsite } from "@/shared/native/safe-website";
 import { useNativeHandoff } from "@/shared/native/use-native-handoff";
 import { tokens } from "@/shared/theme/tokens";
 import { useTheme } from "@/shared/theme/theme-provider";
-import { SportingAction } from "./sporting-action";
+import { IdentityJunction } from "@/shared/components/identity-junction";
 
 const streamLogos: Record<StreamPlatformEnum, number> = {
   youtube: require("../../../../assets/streams/youtube.svg"),
@@ -70,7 +70,7 @@ export function MatchStreamAction({
       />
     );
   }
-  return <SportingAction>{primary}</SportingAction>;
+  return <IdentityJunction>{primary}</IdentityJunction>;
 }
 
 /** Keep secondary links outside the gradient regardless of how many are available. */

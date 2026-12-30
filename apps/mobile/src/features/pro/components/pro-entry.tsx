@@ -1,3 +1,4 @@
+import { Trophy } from "lucide-react-native";
 import { StyleSheet, Text, View } from "react-native";
 import { useAccountSession } from "@/features/accounts/current-account";
 import { EntryRow } from "@/shared/components/entry-row";
@@ -71,6 +72,7 @@ export function ProEntry() {
     (account.status === "authenticated" && account.accountId !== null);
   return (
     <EntryRow
+      icon={Trophy}
       label="Blockout Pro"
       labelContent={<ProSignature />}
       disclosure

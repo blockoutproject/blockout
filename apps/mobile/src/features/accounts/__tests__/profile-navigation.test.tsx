@@ -272,6 +272,18 @@ it("keeps the guest Instagram shortcut available without an installed version an
 
   // When
   const link = await screen.findByRole("link", { name: "Instagram" });
+  const sections = [
+    "Mon compte",
+    "Aide",
+    "Réseaux sociaux",
+    "Informations légales",
+  ];
+  const headings = screen.getAllByRole("header", {
+    name: new RegExp(sections.join("|")),
+  });
+  sections.forEach((title, index) =>
+    expect(headings[index]).toHaveTextContent(title),
+  );
   await user.press(link);
   await user.press(link);
 
@@ -303,6 +315,7 @@ it.each([
     // Then
     expect(screen.getByText("V2.9.3")).toBeOnTheScreen();
     expect(screen.queryByLabelText("Instagram")).toBeNull();
+    expect(screen.queryByText("Réseaux sociaux")).toBeNull();
   },
 );
 
@@ -1286,6 +1299,8 @@ it("replaces the overview body with scoped recovery after a required account ref
   expect(screen.queryByText(account.username)).not.toBeOnTheScreen();
   expect(screen.queryByLabelText("Instagram")).toBeNull();
   expect(screen.queryByText("V2.9.3")).toBeNull();
+  expect(screen.getByRole("header", { name: "Mon compte" })).toBeOnTheScreen();
+  expect(screen.queryByRole("button", { name: "Blockout Pro" })).toBeNull();
   expect(
     screen.getByRole("button", { name: "Signaler un problème" }),
   ).toBeEnabled();

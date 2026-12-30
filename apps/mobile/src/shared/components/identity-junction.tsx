@@ -1,15 +1,15 @@
 import type { PropsWithChildren } from "react";
 import { StyleSheet, View } from "react-native";
 import Svg, { Path } from "react-native-svg";
-import { compactButtonTarget } from "@/shared/components/control-styles";
-import { tokens } from "@/shared/theme/tokens";
-import { useTheme } from "@/shared/theme/theme-provider";
+import { compactButtonTarget } from "./control-styles";
+import { tokens } from "../theme/tokens";
+import { useTheme } from "../theme/theme-provider";
 
-const { actionRim, joinRadius } = tokens.sporting.identity;
+const { actionRim, joinRadius } = tokens.layout.identity;
 const shoulderOverlap = 7;
 
 /** Join the identity to the page around its action, or leave a level curve when none is available. */
-export function SportingAction({
+export function IdentityJunction({
   children,
   compact,
 }: Readonly<PropsWithChildren<{ compact?: boolean }>>) {

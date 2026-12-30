@@ -167,11 +167,11 @@ function JourneyLayout() {
 }
 
 /** Observes the shared content-clearance contract through a real tab route. */
-function SearchDestination() {
+function TabDestination({ name }: Readonly<{ name: string }>) {
   const bottom = useBottomContentInset();
   return (
     <>
-      <Text>Search destination</Text>
+      <Text>{name} destination</Text>
       <Text>{`Bottom clearance: ${bottom}`}</Text>
     </>
   );
@@ -196,7 +196,9 @@ async function openJourney(initialUrl = "/search") {
       "(ordinary)/(tabs)/(home)/(personal)/index": () => (
         <Text>Home destination</Text>
       ),
-      "(ordinary)/(tabs)/(discovery)/search": SearchDestination,
+      "(ordinary)/(tabs)/(discovery)/search": () => (
+        <TabDestination name="Search" />
+      ),
       "(ordinary)/search/(sheets)/filters": () => (
         <Text>Filter destination</Text>
       ),
@@ -211,7 +213,7 @@ async function openJourney(initialUrl = "/search") {
         unstable_settings: profileSettings,
       },
       "(ordinary)/(tabs)/(profile)/profile/index": () => (
-        <Text>Profile destination</Text>
+        <TabDestination name="Profile" />
       ),
       "(ordinary)/(tabs)/(profile)/profile/(forms)/edit": () => (
         <Text>Edit destination</Text>
@@ -743,11 +745,15 @@ it("does not encourage a second purchase while payment is pending or paid but un
   expect(screen.queryByRole("button", { name: offerName })).toBeNull();
 });
 
-it.each(["/search/filters", "/invitation"])(
-  "preserves measured page clearance through the %s native presentation",
-  async (destination) => {
+it.each([
+  ["/search", "/search/filters"],
+  ["/search", "/invitation"],
+  ["/profile", "/profile/edit"],
+] as const)(
+  "preserves the measured clearance of %s while presenting %s",
+  async (from, destination) => {
     // Given: native layout measures the whole navigation group; only native geometry is supplied.
-    await openJourney();
+    await openJourney(from);
     const offer = await screen.findByRole("button", { name: offerName });
     // Layout does not bubble natively; dispatch it on the measured host itself.
     let navigationGroup = offer;

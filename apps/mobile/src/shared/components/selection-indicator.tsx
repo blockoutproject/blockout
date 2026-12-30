@@ -22,13 +22,18 @@ export function SelectionIndicator({
   bounds: DerivedValue<{ left: number; width: number }>;
   style: StyleProp<ViewStyle>;
 }>) {
-  const indicator = useAnimatedStyle(() => bounds.get());
-  const ink = useAnimatedStyle(() => ({ left: -bounds.get().left }));
+  const indicator = useAnimatedStyle(() => {
+    const { left, width } = bounds.get();
+    return { width, transform: [{ translateX: left }, ...tokens.slant] };
+  });
+  const ink = useAnimatedStyle(() => ({
+    transform: [{ translateX: -bounds.get().left }],
+  }));
   return (
     <Animated.View
       aria-hidden
       pointerEvents="none"
-      style={[selectionSurface, style, indicator]}
+      style={[selectionSurface, styles.origin, style, indicator]}
     >
       <Animated.View style={[styles.ink, ink]}>{children}</Animated.View>
     </Animated.View>
@@ -36,5 +41,6 @@ export function SelectionIndicator({
 }
 
 const styles = StyleSheet.create({
+  origin: { left: 0 },
   ink: { ...StyleSheet.absoluteFill, justifyContent: "center" },
 });

@@ -1,3 +1,4 @@
+import { IdentityJunction } from "@/shared/components/identity-junction";
 import type { ReactNode } from "react";
 import { StyleSheet, Text, View, useWindowDimensions } from "react-native";
 import type { AccountResponse } from "../../../../.generated/schemas/index.zod";
@@ -17,6 +18,17 @@ export interface ProfileIdentityProps {
   proStatus?: ReactNode;
 }
 
+/** The same neutral identity and rounded page transition remain in place while the portrait loads. */
+function Identity({ children }: Readonly<{ children: ReactNode }>) {
+  const { colors } = useTheme();
+  return (
+    <View style={{ backgroundImage: colors.identityGradient }}>
+      <View style={styles.identity}>{children}</View>
+      <IdentityJunction />
+    </View>
+  );
+}
+
 /** Photo availability never gates the account details or membership status. */
 export function ProfileIdentity({
   account,
@@ -25,7 +37,7 @@ export function ProfileIdentity({
 }: Readonly<ProfileIdentityProps>) {
   const { colors } = useTheme();
   return (
-    <View style={styles.identity}>
+    <Identity>
       <ProfilePortrait account={account} photo={photo} />
       <View style={styles.details}>
         <View style={styles.copy}>
@@ -38,7 +50,7 @@ export function ProfileIdentity({
         </View>
         {proStatus}
       </View>
-    </View>
+    </Identity>
   );
 }
 
@@ -103,13 +115,13 @@ function ProfilePortrait({
 export function ProfileIdentitySkeleton() {
   const { fontScale } = useWindowDimensions();
   return (
-    <View style={[styles.identity, { gap: 14 }]}>
+    <Identity>
       <LogoSkeleton size={tokens.size.media.portrait} />
       <View style={styles.copy}>
         <TextSkeleton role="heading" width={142 * fontScale} />
         <TextSkeleton role="body" width={132 * fontScale} />
       </View>
-    </View>
+    </Identity>
   );
 }
 
@@ -117,8 +129,9 @@ const styles = StyleSheet.create({
   identity: {
     alignItems: "center",
     gap: tokens.spacing.md,
-    paddingTop: 5,
-    paddingBottom: tokens.spacing.tight,
+    paddingHorizontal: tokens.spacing.screen,
+    paddingTop: tokens.spacing.lg,
+    paddingBottom: tokens.layout.identity.gap,
   },
   portrait: {
     alignItems: "center",

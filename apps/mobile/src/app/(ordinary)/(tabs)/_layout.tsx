@@ -19,9 +19,10 @@ import {
   type LucideIcon,
 } from "lucide-react-native";
 import { Pressable, StyleSheet, View } from "react-native";
-import {
+import Animated, {
   Easing,
   ReduceMotion,
+  useAnimatedStyle,
   useDerivedValue,
   useSharedValue,
   withTiming,
@@ -88,7 +89,7 @@ export default function TabsLayout() {
   const center = useSharedValue<number | null>(null);
   const margin = bottom + tokens.spacing.sm;
   return (
-    <BottomContentInsetContext value={editing || !height ? 0 : height + margin}>
+    <BottomContentInsetContext value={height ? height + margin : 0}>
       <Tabs
         style={[styles.tabs, { backgroundColor: colors.canvas }]}
         options={{ backBehavior: "history" }}
@@ -98,8 +99,13 @@ export default function TabsLayout() {
           <NavigationCapsule
             center={center}
             guest={guest}
-            onLayout={({ nativeEvent }) => setHeight(nativeEvent.layout.height)}
-            style={{ marginBottom: margin, ...(editing && styles.hidden) }}
+            editing={!!editing}
+            onLayout={({ nativeEvent: { layout } }) => {
+              if (layout.height > 0) {
+                setHeight(layout.height);
+              }
+            }}
+            style={{ marginBottom: margin }}
           >
             {destinations.map(({ name, href, label, icon, personal }) => (
               <TabTrigger key={name} name={name} href={href} asChild>
@@ -121,6 +127,7 @@ export default function TabsLayout() {
 interface NavigationCapsuleProps extends ComponentPropsWithRef<typeof View> {
   center: SharedValue<number | null>;
   guest: boolean;
+  editing: boolean;
 }
 
 /** TabList discovers direct triggers. One native measurement includes the offer and its gap when present. */
@@ -128,11 +135,15 @@ function NavigationCapsule({
   children,
   center,
   guest,
+  editing,
   style,
   ...props
 }: Readonly<NavigationCapsuleProps>) {
   const { colors } = useTheme();
   const [width, setWidth] = useState(0);
+  const visible = guest
+    ? destinations.filter(({ personal }) => !personal)
+    : destinations;
   const bounds = useDerivedValue(() => {
     const x = center.get();
     return {
@@ -146,9 +157,9 @@ function NavigationCapsule({
       pointerEvents="box-none"
       mode="margin"
       edges={{ left: "additive", right: "additive" }}
-      style={[style, styles.navigation]}
+      style={[style, styles.navigation, editing && styles.hidden]}
     >
-      <ProOffer />
+      {!editing && <ProOffer />}
       <View
         style={[
           styles.capsule,
@@ -162,7 +173,11 @@ function NavigationCapsule({
       >
         <View
           style={styles.row}
-          onLayout={({ nativeEvent }) => setWidth(nativeEvent.layout.width)}
+          onLayout={({ nativeEvent: { layout } }) => {
+            if (layout.width > 0) {
+              setWidth(layout.width);
+            }
+          }}
         >
           {children}
           <SelectionIndicator
@@ -173,17 +188,16 @@ function NavigationCapsule({
             ]}
           >
             <View style={[styles.row, styles.icons, { width }]}>
-              {destinations.map(({ name, icon: Icon, personal }) =>
-                guest && personal ? null : (
-                  <View key={name} style={styles.button}>
-                    <Icon
-                      accessible={false}
-                      color={colors.onAccent}
-                      size={tokens.size.icon.lg}
-                    />
-                  </View>
-                ),
-              )}
+              {visible.map(({ name, icon }, index) => (
+                <View key={name} style={styles.button}>
+                  <TabIcon
+                    icon={icon}
+                    color={colors.onAccent}
+                    center={center}
+                    midpoint={(width * (index + 0.5)) / visible.length}
+                  />
+                </View>
+              ))}
             </View>
           </SelectionIndicator>
         </View>
@@ -204,7 +218,7 @@ interface TabButtonProps extends Omit<TabTriggerSlotProps, "ref" | "style"> {
 /** Expo owns selection. Reselect returns to the exact root even after an unanchored warm link. */
 function TabButton({
   label,
-  icon: Icon,
+  icon,
   hidden,
   isFocused,
   style,
@@ -248,7 +262,10 @@ function TabButton({
       onLayout={(event) => {
         onLayout?.(event);
         const { x, width } = event.nativeEvent.layout;
-        setMidpoint(x + width / 2);
+        // Opening the editor can give the hidden bar a zero-sized layout.
+        if (width > 0) {
+          setMidpoint(x + width / 2);
+        }
       }}
       style={[style, styles.button, hidden && styles.hidden]}
     >
@@ -261,12 +278,45 @@ function TabButton({
           ]}
         />
       )}
-      <Icon
-        accessible={false}
+      <TabIcon
+        icon={icon}
         color={initial ? colors.onAccent : colors.icon}
-        size={tokens.size.icon.lg}
+        center={center}
+        midpoint={midpoint}
       />
     </Pressable>
+  );
+}
+
+/** Both inks follow the same moving surface, including when a press crosses another tab. */
+function TabIcon({
+  icon: Icon,
+  color,
+  center,
+  midpoint,
+}: Readonly<{
+  icon: LucideIcon;
+  color: string;
+  center: SharedValue<number | null>;
+  midpoint: number | null;
+}>) {
+  const motion = useAnimatedStyle(() => {
+    const x = center.get();
+    const focus =
+      x === null || midpoint === null
+        ? 0
+        : Math.max(0, 1 - Math.abs(x - midpoint) / capsule.indicatorWidth);
+    return {
+      transform: [
+        { scale: 1 + focus * (tokens.motion.navigation.iconScale - 1) },
+        { translateY: -focus * tokens.motion.navigation.iconLift },
+      ],
+    };
+  });
+  return (
+    <Animated.View style={motion}>
+      <Icon accessible={false} color={color} size={tokens.size.icon.lg} />
+    </Animated.View>
   );
 }
 

@@ -247,6 +247,7 @@ it("requests dismissal of the price-free invitation without consulting native of
   expect(mockRouter.back).toHaveBeenCalledTimes(1);
   expect(mockRouter.replace).not.toHaveBeenCalled();
   expect(screen.getByText("Poule conservée")).toBeOnTheScreen();
+  expect(screen.getByText("Vos équipes, à vos côtés.")).toBeOnTheScreen();
   expect(screen.getByText(message)).toBeOnTheScreen();
   expect(screen.queryByText(/€|EUR|acheter|restaurer/i)).not.toBeOnTheScreen();
   expect(mockPurchases.getCustomerInfo).not.toHaveBeenCalled();

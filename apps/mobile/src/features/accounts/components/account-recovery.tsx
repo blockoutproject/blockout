@@ -1,9 +1,6 @@
 import type { ReactNode } from "react";
 import { useRouter } from "expo-router";
-import { Text } from "react-native";
 import { useActionFeedback } from "@/shared/components/action-feedback";
-import { useTheme } from "@/shared/theme/theme-provider";
-import { tokens } from "@/shared/theme/tokens";
 import { isAccountMissing } from "../api/current-account-query";
 import { useEstablishAccount } from "../api/use-current-account";
 import { useAccountSession } from "../session/account-session-provider";
@@ -23,12 +20,7 @@ export function AccountRecovery({
   const session = useAccountSession();
   const router = useRouter();
   if (session.status === "reauthentication-required") {
-    return (
-      <SignInInvitationCard
-        message="Vos équipes, à vos côtés."
-        onSignIn={() => router.push("/sign-in")}
-      />
-    );
+    return <SignInInvitationCard onSignIn={() => router.push("/sign-in")} />;
   }
   if (
     session.status === "authenticated" &&
@@ -47,7 +39,6 @@ function MissingAccount() {
   const establishment = useEstablishAccount(() =>
     feedback.success("Votre compte est prêt."),
   );
-  const { colors } = useTheme();
 
   async function createAccount() {
     if (
@@ -70,15 +61,11 @@ function MissingAccount() {
 
   return (
     <SignInInvitationCard
-      message="Votre compte n’est pas disponible."
+      title="Votre compte n’est pas disponible."
+      message="Créez votre compte pour retrouver les fonctions personnelles. La consultation reste accessible."
       label="Créer mon compte"
       loading={establishment.isPending}
       onSignIn={() => void createAccount()}
-    >
-      <Text style={[tokens.typography.body, { color: colors.secondaryText }]}>
-        Créez votre compte pour retrouver les fonctions personnelles. La
-        consultation reste accessible.
-      </Text>
-    </SignInInvitationCard>
+    />
   );
 }
