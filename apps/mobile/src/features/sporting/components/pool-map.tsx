@@ -46,6 +46,7 @@ import {
 } from "../model/published-map-record";
 import { SportingLogo } from "./sporting-identity";
 import { SportingMapMarker } from "./sporting-map-marker";
+import { StandingRank } from "./standing-rank";
 import { WinLossBar } from "./standing-performance-bar";
 import { LoadingGroup } from "@/shared/components/loading-group";
 import { Skeleton } from "@/shared/components/skeleton";
@@ -276,6 +277,10 @@ function ParticipantMap({
         ? point.items[0]
         : undefined;
   const choosing = point && point.items.length > 1;
+  // A later refresh may restore the marker, but only a new press should reopen it.
+  if (selection && !selected && !point) {
+    setSelection(undefined);
+  }
 
   /** Frames current points only at initial readiness or an explicit command, without text geometry. */
   function fit() {
@@ -383,7 +388,6 @@ function ParticipantMap({
             <SportingMapMarker
               key={group.key}
               identity={first.team.team}
-              kind="team"
               coordinate={group.coordinate}
               accessible
               accessibilityRole="button"
@@ -463,7 +467,7 @@ function ParticipantMap({
         </View>
         {(selected || choosing) && (
           <View
-            style={[styles.selection, colors.card.raised]}
+            style={[styles.selection, colors.card.match]}
             testID="pool-map-selection"
           >
             <ScrollView
@@ -558,102 +562,83 @@ function ParticipantSummary({
   return (
     <>
       <View style={styles.summaryIdentity}>
-        {record && (
-          <View
-            accessible
-            accessibilityLabel={`Rang ${record.rank}`}
-            style={[styles.rank, { backgroundColor: colors.rank.neutral }]}
+        <View style={styles.crest}>
+          <SportingLogo
+            identity={identity}
+            kind="team"
+            size={tokens.sporting.mapSelectionLogoSize}
+            themedFallback
+          />
+          {record && <StandingRank rank={record.rank} onCrest />}
+        </View>
+        <View style={styles.identityCopy}>
+          <Text
+            accessibilityRole="header"
+            style={[tokens.typography.navigation, { color: colors.text }]}
           >
-            <Text style={[tokens.typography.headingSm, { color: colors.text }]}>
-              {record.rank}
-            </Text>
-          </View>
-        )}
-        <SportingLogo
-          identity={identity}
-          kind="team"
-          size={tokens.size.media.entity}
-        />
-        <Text
-          accessibilityRole="header"
-          style={[styles.teamName, { color: colors.text }]}
-        >
-          {identity.name}
-        </Text>
-        {record?.points !== undefined && (
-          <View
-            accessible
-            accessibilityLabel={`${record.points} points`}
-            style={styles.points}
-          >
-            <Text style={[tokens.typography.headingLg, { color: colors.text }]}>
-              {record.points}
-            </Text>
-            <Text
-              style={[
-                tokens.typography.metadata,
-                { color: colors.secondaryText },
-              ]}
+            {identity.name}
+          </Text>
+          {record?.points !== undefined && (
+            <View
+              accessible
+              accessibilityLabel={`${record.points} points`}
+              style={styles.figure}
             >
-              pts
-            </Text>
-          </View>
-        )}
-      </View>
-      {(recordUnavailable || matches) && (
-        <View style={[styles.record, { borderTopColor: colors.border }]}>
-          {recordUnavailable ? (
-            <Text
-              style={[
-                tokens.typography.metadata,
-                { color: colors.secondaryText },
-              ]}
-            >
-              Bilan indisponible
-            </Text>
-          ) : (
-            matches && (
-              <>
-                <View style={styles.statistics}>
-                  {(
-                    [
-                      ["Joués", matches.played],
-                      ["Gagnés", matches.won],
-                      ["Perdus", matches.lost],
-                    ] as const
-                  ).map(([label, value]) => (
-                    <View
-                      key={label}
-                      accessible
-                      accessibilityLabel={`${label} : ${value ?? "indisponible"}`}
-                      style={styles.statistic}
-                    >
-                      <Text
-                        style={[
-                          tokens.typography.metadata,
-                          styles.statisticText,
-                          { color: colors.secondaryText },
-                        ]}
-                      >
-                        {label}
-                      </Text>
-                      <Text
-                        style={[
-                          tokens.typography.strong,
-                          styles.statisticText,
-                          { color: colors.text },
-                        ]}
-                      >
-                        {value ?? "-"}
-                      </Text>
-                    </View>
-                  ))}
-                </View>
-                {matches.proportion && <WinLossBar {...matches.proportion} />}
-              </>
-            )
+              <Text style={[tokens.typography.heading, { color: colors.text }]}>
+                {record.points}
+              </Text>
+              <Text
+                style={[
+                  tokens.typography.sportingAttribute,
+                  { color: colors.text },
+                ]}
+              >
+                Pts
+              </Text>
+            </View>
           )}
         </View>
+      </View>
+      {recordUnavailable ? (
+        <Text style={[tokens.typography.body, { color: colors.secondaryText }]}>
+          Bilan indisponible
+        </Text>
+      ) : (
+        matches && (
+          <>
+            <View style={styles.statistics}>
+              {(
+                [
+                  ["Joués", matches.played],
+                  ["Gagnés", matches.won],
+                  ["Perdus", matches.lost],
+                ] as const
+              ).map(([label, value]) => (
+                <View
+                  key={label}
+                  accessible
+                  accessibilityLabel={`${label} : ${value ?? "indisponible"}`}
+                  style={[styles.figure, styles.statistic]}
+                >
+                  <Text
+                    style={[tokens.typography.strong, { color: colors.text }]}
+                  >
+                    {value ?? "-"}
+                  </Text>
+                  <Text
+                    style={[
+                      tokens.typography.sportingAttribute,
+                      { color: colors.text },
+                    ]}
+                  >
+                    {label}
+                  </Text>
+                </View>
+              ))}
+            </View>
+            {matches.proportion && <WinLossBar {...matches.proportion} />}
+          </>
+        )
       )}
       <Button
         label="Voir l’équipe"
@@ -715,26 +700,18 @@ const styles = StyleSheet.create({
     paddingRight: tokens.touch.minimum + tokens.spacing.sm,
   },
   teamName: { ...tokens.typography.strong, flex: 1, minWidth: 0 },
-  rank: {
-    minWidth: tokens.size.media.match,
-    minHeight: tokens.size.media.match,
-    paddingHorizontal: tokens.spacing.xs,
-    borderRadius: tokens.radius.control,
-    alignItems: "center",
-    justifyContent: "center",
+  crest: { marginLeft: tokens.spacing.tight },
+  identityCopy: { flex: 1 },
+  figure: {
+    flexDirection: "row",
+    alignItems: "baseline",
+    flexWrap: "wrap",
+    gap: tokens.spacing.xs,
   },
-  points: { alignItems: "center", flexShrink: 1, maxWidth: "28%" },
-  record: {
-    borderTopWidth: tokens.border.thin,
-    paddingTop: tokens.spacing.md,
-    gap: tokens.spacing.sm,
+  statistics: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    rowGap: tokens.spacing.xs,
   },
-  statistics: { flexDirection: "row" },
-  statistic: {
-    flex: 1,
-    minWidth: 0,
-    alignItems: "center",
-    gap: tokens.spacing.optical,
-  },
-  statisticText: { flexShrink: 1, textAlign: "center" },
+  statistic: { flexGrow: 1, justifyContent: "center", maxWidth: "100%" },
 });

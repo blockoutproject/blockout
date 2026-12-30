@@ -52,6 +52,12 @@ export const appearanceColors = {
     card: cardSurfaces(false, border.thin),
     canvas: "#FCFCFD",
     page: reference.white,
+    sporting: {
+      club: "linear-gradient(180deg, #F3F5FA 10%, #EAEFF5 58%, #D9DEE8 93%)",
+      division:
+        "linear-gradient(180deg, #FFFFFFEB 10%, #FFFFFFE0 58%, #FFFFFFA3 93%)",
+      attribute: "#FFFFFFC0",
+    },
     surface: reference.white,
     subtle: "#2021240F",
     // Soft grouped surface approved through the native moderation review; its designated-library projection is tracked by F08.
@@ -61,7 +67,7 @@ export const appearanceColors = {
     // Loaded artwork stays on the same white surface in both appearances.
     logoSurface: reference.white,
     logoInk: reference.neutral900,
-    // UI Library rank/* semantic aliases; only an explicitly published position selects a medal.
+    // Shared rank colors for the standings list and selected map team.
     rank: {
       first: "#EDD79C",
       firstContent: "#4E3911",
@@ -120,6 +126,12 @@ export const appearanceColors = {
     card: cardSurfaces(true, border.thin),
     canvas: "#0D0D0E",
     page: "#0D0D0E",
+    sporting: {
+      club: "linear-gradient(180deg, #16171C 10%, #1D2028 58%, #2C303B 93%)",
+      division:
+        "linear-gradient(180deg, #181819F0 10%, #181819CC 58%, #18181980 93%)",
+      attribute: "#FFFFFF20",
+    },
     surface: neutralSurface.dark,
     subtle: "#FFFFFF14",
     insetSurface: "#FFFFFF08",
@@ -260,7 +272,6 @@ export const tokens = {
       tabInset: 3,
       tabVerticalInset: (touch.minimum - 40) / 2,
       capsuleRadius: radius.panelInset,
-      layoutRadius: radius.control,
       checkedStroke: 2.75,
     },
     list: { gap: spacing.md },
@@ -283,7 +294,6 @@ export const tokens = {
     halo: {
       width: 150,
       height: 168,
-      compactHeight: 120,
       leadingFadeWidth: 15,
       blur: 14,
       scale: 3,
@@ -346,7 +356,8 @@ export const tokens = {
     statusDot: 4,
     informationLabelWidth: 76,
     // The basemap remains native and dynamic.
-    clubMapHeight: 210,
+    clubMapPreview: { width: 96, height: 88 },
+    identity: { logo: 96, compactLogo: 32, divisionInset: 3 },
     setTeamBottom: 18,
     coverSize: 574,
     coverBlur: 20,
@@ -363,22 +374,17 @@ export const tokens = {
       badgeVerticalInset: 2.5,
     },
     standingsRowMinHeight: 68,
-    standingsRankWidth: 28,
-    standingsRankHeight: 32,
+    standingsRankWidth: 26,
+    standingsRankHeight: 30,
+    standingsLogoSize: 36,
     standingsMarkerWidth: 3,
     standingsMarkerHeight: 40,
-    standingsPointsWidth: 34,
-    standingsCard: {
-      firstMinHeight: 256,
-      secondMinHeight: 236,
-      thirdMinHeight: 216,
-      rowMinHeight: 128,
-      podiumRankWidth: 30,
-      podiumRankHeight: 36,
-      nameMinHeight: 40,
-      tintOpacity: 0.16,
-      performanceHeight: 3,
-    },
+    standingsPointsWidth: 38,
+    standingsPointsHeight: 48,
+    mapSelectionLogoSize: 54,
+    mapRankWidth: 22,
+    mapRankHeight: 20,
+    performanceHeight: 3,
   } as const,
   // Select the bundled static face explicitly so approved weights stay consistent across platforms.
   typography: {
@@ -410,6 +416,18 @@ export const tokens = {
       textAlign: "center",
     },
     navigation: { fontFamily: "Outfit-Bold", fontSize: 16, lineHeight: 22 },
+    sportingTitle: {
+      fontFamily: "Outfit-Bold",
+      fontSize: 31,
+      lineHeight: 35,
+      letterSpacing: -0.775,
+    },
+    sportingDetail: {
+      fontFamily: "Outfit-SemiBold",
+      fontSize: 12.5,
+      lineHeight: 16,
+      letterSpacing: -0.056,
+    },
     sportingName: {
       fontFamily: "Outfit-Bold",
       fontSize: 18,

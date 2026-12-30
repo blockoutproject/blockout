@@ -1,5 +1,5 @@
 import { PageList } from "@/shared/components/page-list";
-import { PageScrollView, pageContentStyle } from "@/shared/components/page";
+import { pageContentStyle } from "@/shared/components/page";
 import { type LegendListRef } from "@legendapp/list/react-native";
 import {
   hashKey,
@@ -26,7 +26,8 @@ import type {
 import { DataRefreshControl } from "@/shared/components/data-refresh-control";
 import { Button } from "@/shared/components/button";
 import { EmptyState } from "@/shared/components/state-card";
-import { hasReadError, ReadFeedback } from "@/shared/components/read-feedback";
+import { SportingReadError } from "./sporting-read-error";
+import { hasReadError } from "@/shared/components/read-feedback";
 import { CalendarLoading } from "./calendar-loading";
 import { calendarStyles } from "./calendar-styles";
 import { useCalendarLayout } from "../hooks/use-calendar-layout";
@@ -223,15 +224,9 @@ function CalendarViewport({
     (!calendar.data || (!calendar.isFetchNextPageError && !refreshing))
   ) {
     return (
-      <PageScrollView>
-        <ScreenState>
-          <ReadFeedback
-            query={calendar}
-            loadingContent={null}
-            onRetry={retry}
-          />
-        </ScreenState>
-      </PageScrollView>
+      <SportingReadError query={calendar} onRetry={retry}>
+        {children}
+      </SportingReadError>
     );
   }
 

@@ -14,7 +14,7 @@ import Animated, {
   useDerivedValue,
   type SharedValue,
 } from "react-native-reanimated";
-import { neutralContext, tokens } from "@/shared/theme/tokens";
+import { tokens } from "@/shared/theme/tokens";
 import { useTheme } from "@/shared/theme/theme-provider";
 import { solidForeground } from "@/shared/theme/solid-foreground";
 
@@ -36,10 +36,11 @@ export function NavigationTabBar({
   contextColor,
   edgeInset = tokens.spacing.screen,
 }: Readonly<NavigationTabBarProps>) {
-  const { colors, scheme, reducedMotion } = useTheme();
-  const { primary, onAction } = contextColor
-    ? { primary: contextColor, onAction: solidForeground(contextColor) }
-    : neutralContext[scheme];
+  const { colors, reducedMotion } = useTheme();
+  const primary = contextColor ?? colors.accentPrimary;
+  const onAction = contextColor
+    ? solidForeground(contextColor)
+    : colors.onAccent;
   const selection = [styles.indicator, { backgroundColor: primary }];
   const rail = useRef<ScrollViewInstance>(null);
   const [layouts, setLayouts] = useState<Record<string, LayoutRectangle>>({});

@@ -7,6 +7,7 @@ interface SportingLinkProps {
   id: string;
   label: string;
   active?: boolean;
+  selected?: boolean;
   style?: ViewProps["style"];
   children: ReactNode;
 }
@@ -22,6 +23,7 @@ function ResourceLink({
   id,
   label,
   active,
+  selected,
   style,
   children,
 }: Readonly<SportingLinkProps>) {
@@ -30,6 +32,7 @@ function ResourceLink({
     <Pressable
       accessibilityRole="link"
       accessibilityLabel={label}
+      accessibilityState={selected === undefined ? undefined : { selected }}
       onPress={() => sporting.navigate(kind, id)}
       style={style}
     >

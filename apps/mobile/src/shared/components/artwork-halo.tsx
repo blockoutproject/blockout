@@ -2,7 +2,6 @@ import { StyleSheet } from "react-native";
 import Animated from "react-native-reanimated";
 import Svg, {
   Defs,
-  G,
   LinearGradient,
   Mask,
   RadialGradient,
@@ -20,33 +19,9 @@ const halo = tokens.media.halo;
 const leadingFade =
   halo.leadingFadeWidth / (halo.width + halo.leadingFadeWidth);
 const artworkWidth = 1 - leadingFade;
-const identityRadial = {
-  centers: [0.3],
-  radiusX: 0.78,
-  radiusY: "60%",
-  fadeEnd: 0.8,
-  trailingOpacity: 1,
-};
-const washFadeEnd = 0.7;
+const fadeEnd = 0.8;
 
-const treatments = {
-  identity: identityRadial,
-  crest: {
-    ...identityRadial,
-    centers: [0.5],
-    // The radial fade reaches zero at both sides of the centered frame.
-    radiusX: 0.5 / identityRadial.fadeEnd,
-  },
-  standingsRow: {
-    centers: [0.4, 0.65],
-    radiusX: 0.8,
-    radiusY: `${50 / washFadeEnd}%`,
-    fadeEnd: washFadeEnd,
-    trailingOpacity: 0,
-  },
-};
-
-export type ArtworkHaloTreatment = keyof typeof treatments;
+export type ArtworkHaloTreatment = "identity" | "crest";
 
 interface ArtworkHaloProps {
   uri: string;
@@ -54,7 +29,6 @@ interface ArtworkHaloProps {
   testID?: string;
   /** Sporting halos blend after decoding and any required foreground display. */
   visible?: boolean;
-  onError?: () => void;
 }
 
 /** Uses the host's media alignment and keeps decode failure local to the current source. */
@@ -63,7 +37,6 @@ export function ArtworkHalo({
   treatment = "identity",
   testID = "sporting-logo-atmosphere",
   visible,
-  onError,
 }: Readonly<ArtworkHaloProps>) {
   const image = useNativeImageLifecycle(uri);
   const id = useId();
@@ -80,19 +53,16 @@ export function ArtworkHalo({
 
   const fade = `${id}-fade`;
   const mask = `${id}-mask`;
-  const radial = treatments[treatment];
-  const radiusX = `${artworkWidth * radial.radiusX * 100}%`;
-  const gradients = radial.centers.map((center, index) => ({
-    id: `${id}-${index}`,
-    center: `${(leadingFade + artworkWidth * center) * 100}%`,
-  }));
+  const radial = id + "-radial";
+  const crest = treatment === "crest";
+  const center = `${(leadingFade + artworkWidth * (crest ? 0.5 : 0.3)) * 100}%`;
+  const radiusX = `${artworkWidth * (crest ? 0.5 / fadeEnd : 0.78) * 100}%`;
   return (
     <Animated.View
       accessible={false}
       pointerEvents="none"
       style={[
         styles.halo,
-        treatment === "standingsRow" ? styles.compact : styles.centered,
         opacity,
         {
           // MaskedView's legacy native manager cannot apply the Fabric blend mode.
@@ -107,46 +77,30 @@ export function ArtworkHalo({
         maskElement={
           <Svg accessible={false} width="100%" height="100%">
             <Defs>
-              {gradients.map((gradient) => (
-                <RadialGradient
-                  key={gradient.id}
-                  id={gradient.id}
-                  cx={gradient.center}
-                  cy="50%"
-                  rx={radiusX}
-                  ry={radial.radiusY}
-                >
-                  <Stop offset={0} stopColor="white" stopOpacity={1} />
-                  <Stop
-                    offset={radial.fadeEnd}
-                    stopColor="white"
-                    stopOpacity={0}
-                  />
-                </RadialGradient>
-              ))}
+              <RadialGradient
+                id={radial}
+                cx={center}
+                cy="50%"
+                rx={radiusX}
+                ry="60%"
+              >
+                <Stop offset={0} stopColor="white" stopOpacity={1} />
+                <Stop offset={fadeEnd} stopColor="white" stopOpacity={0} />
+              </RadialGradient>
               <LinearGradient id={fade} x1="0%" y1="0%" x2="100%" y2="0%">
                 <Stop offset={0} stopColor="white" stopOpacity={0} />
                 <Stop offset={leadingFade} stopColor="white" stopOpacity={1} />
-                <Stop
-                  offset={1}
-                  stopColor="white"
-                  stopOpacity={radial.trailingOpacity}
-                />
               </LinearGradient>
               <Mask id={mask} x={0} y={0} width="100%" height="100%">
                 <Rect width="100%" height="100%" fill={`url(#${fade})`} />
               </Mask>
             </Defs>
-            <G mask={`url(#${mask})`}>
-              {gradients.map((gradient) => (
-                <Rect
-                  key={gradient.id}
-                  width="100%"
-                  height="100%"
-                  fill={`url(#${gradient.id})`}
-                />
-              ))}
-            </G>
+            <Rect
+              mask={`url(#${mask})`}
+              width="100%"
+              height="100%"
+              fill={`url(#${radial})`}
+            />
           </Svg>
         }
       >
@@ -156,10 +110,7 @@ export function ArtworkHalo({
           uri={uri}
           blurRadius={halo.blur}
           onLoad={visible === undefined ? undefined : image.onDisplay}
-          onError={() => {
-            image.onError();
-            onError?.();
-          }}
+          onError={image.onError}
           style={styles.image}
         />
       </MaskedView>
@@ -171,13 +122,10 @@ const styles = StyleSheet.create({
   halo: {
     position: "absolute",
     width: halo.width,
-  },
-  centered: {
     top: "50%",
     marginTop: -halo.height / 2,
     height: halo.height,
   },
-  compact: { height: halo.compactHeight },
   // The fade can extend outside the artwork frame. The surface clips it at its own outline.
   mask: {
     ...StyleSheet.absoluteFill,

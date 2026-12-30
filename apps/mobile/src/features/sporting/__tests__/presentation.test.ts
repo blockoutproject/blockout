@@ -87,7 +87,7 @@ it.each(["light", "dark"] as const)(
     expect(first.backgroundImage).not.toEqual(middle.backgroundImage);
     expect(first.backgroundImage).toContain(division);
     expect(card.pool(division, true, true).backgroundImage).not.toEqual(
-      card.identity(division).backgroundImage,
+      card.identity().backgroundImage,
     );
     expect(card.pool(undefined, true, true).backgroundImage).toBeDefined();
     expect(card.pool(undefined, true, true).backgroundImage).not.toEqual(

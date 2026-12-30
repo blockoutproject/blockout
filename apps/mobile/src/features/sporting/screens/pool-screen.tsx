@@ -8,8 +8,7 @@ import { PoolStandings } from "../components/pool-standings";
 import { SportingCalendar } from "../components/sporting-calendar";
 import { CalendarLoading } from "../components/calendar-loading";
 import { StandingsLoading } from "../components/standings-loading";
-import { SportingPageHeader } from "../components/sporting-page-header";
-import { PagedTabs } from "@/shared/components/paged-tabs";
+import { SportingTabs } from "../components/sporting-tabs";
 import {
   SportingInitialComposition,
   type SportingInitialRead,
@@ -20,8 +19,6 @@ import { hashKey, useQuery } from "@tanstack/react-query";
 import { useCallback, useState, type ReactNode } from "react";
 import type { SportingSeasonResponse } from "../../../../.generated/schemas/index.zod";
 import { useConsultationQueries } from "../api/use-consultation-queries";
-
-import { SportingIdentity } from "../components/sporting-identity";
 
 /** Route-owned F06 composition receives the current season. */
 export interface PoolScreenProps {
@@ -80,32 +77,19 @@ function PoolPage({
       loading={<SportingPoolLoading />}
     >
       {data && (
-        <PagedTabs
+        <SportingTabs
           selected={tab}
           onSelect={selectTab}
-          contextColor={divisionColor}
-          header={
-            <SportingPageHeader
-              identity={data.pool.pool}
-              division={data.pool.classification.division}
-              kind="pool"
-            />
-          }
-          collapsibleHeader={
-            <PageContent>
-              <SportingIdentity
-                identity={data.pool.pool}
-                kind="pool"
-                classification={data.pool.classification}
-                season={data.pool.season}
-                subtitle={[data.pool.competitionName, data.pool.phaseName]
-                  .filter(Boolean)
-                  .join(" - ")}
-              >
-                {renderFollow?.(data.pool.season)}
-              </SportingIdentity>
-            </PageContent>
-          }
+
+          identity={data.pool.pool}
+          kind="pool"
+          classification={data.pool.classification}
+          season={data.pool.season}
+          subtitle={[data.pool.competitionName, data.pool.phaseName]
+            .filter(Boolean)
+            .join(" - ")}
+
+          follow={renderFollow?.(data.pool.season)}
           tabs={tabs.map(({ id: value, label }) => {
             const category =
               value === "upcoming" || value === "completed" ? value : undefined;
@@ -117,9 +101,7 @@ function PoolPage({
             ) : value === "standings" ? (
               <PoolStandings
                 poolId={data.pool.pool.id}
-                divisionColor={divisionColor}
                 active={tab === value}
-                refreshEmpty={false}
               />
             ) : (
               <PoolMap

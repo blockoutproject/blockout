@@ -7,8 +7,7 @@ import { TextSkeleton } from "@/shared/components/text-skeleton";
 import { useTheme } from "@/shared/theme/theme-provider";
 import { tokens } from "@/shared/theme/tokens";
 import { formatLabel, genderLabel } from "./classification-presentation";
-import { SportingLogo } from "./components/sporting-identity";
-import { SportingMedia } from "./media";
+import { SportingCrest } from "./components/sporting-identity";
 import { divisionTextColor } from "./presentation";
 import type { SportingRowData } from "./sporting-row-data";
 
@@ -29,7 +28,6 @@ export function SportingRow({
 }: Readonly<SportingRowProps>) {
   const { colors } = useTheme();
   const division = classification?.division;
-  const logo = kind === "pool" ? division : identity;
   const details = [
     { key: "primary", label: division?.name ?? city },
     { key: "gender", label: genderLabel(classification?.gender) },
@@ -58,20 +56,13 @@ export function SportingRow({
           },
         ]}
       >
-        {logo ? (
-          <SportingLogo
-            identity={logo}
-            kind={kind === "pool" ? "division" : kind}
-            size={row.logoSize}
-            themedFallback
-          />
-        ) : (
-          <SportingMedia
-            identity={identity}
-            size={row.logoSize}
-            themedFallback
-          />
-        )}
+        <SportingCrest
+          identity={identity}
+          kind={kind}
+          division={division}
+          size={row.logoSize}
+          themedFallback
+        />
       </View>
       <View style={styles.identity}>
         <Text style={[tokens.typography.sportingName, { color: colors.text }]}>

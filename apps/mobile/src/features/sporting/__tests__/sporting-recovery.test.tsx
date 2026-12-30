@@ -279,7 +279,7 @@ it.each([401, 403, 404])(
         exact: true,
       }),
     );
-    await screen.findByRole("alert");
+    await screen.findByRole("alert", { name: "Fiche indisponible" });
     mockFetch.mockImplementation((url: string) =>
       url.endsWith(`/clubs/${sportingId}`)
         ? Promise.reject(new TypeError("offline"))
@@ -295,7 +295,9 @@ it.each([401, 403, 404])(
     expect(
       screen.queryByRole("link", { name: /E-mail du club/ }),
     ).not.toBeOnTheScreen();
-    expect(screen.getByRole("alert")).toBeOnTheScreen();
+    expect(
+      screen.getByRole("alert", { name: "Oups, une erreur est survenue" }),
+    ).toBeOnTheScreen();
   },
 );
 

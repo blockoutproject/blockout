@@ -198,7 +198,6 @@ it("retains caller content and ignores former events when an image source return
         <SportingMedia
           identity={identity}
           uri={uri}
-          atmosphere={{ withdrawLogoOnError: true }}
           renderWithAtmosphere={(logo, atmosphere) => (
             <View>
               {atmosphere}
@@ -342,61 +341,3 @@ it("retains the logo when its optional atmosphere fails to decode", async () => 
     screen.getByRole("image", { name: `Logo : ${identity.name}`, busy: false }),
   ).toBeOnTheScreen();
 });
-
-it.each(["foreground", "atmosphere"] as const)(
-  "keeps the paired standings fallback after a native %s decoding failure",
-  async (failedLayer) => {
-    // Given
-    const uri = "data:image/png;base64,c3ludGhldGljLWxvZ28=";
-    const identity = { name: "Volley des Rives" };
-    await render(
-      <ThemeProvider>
-        <SportingMedia
-          identity={identity}
-          uri={uri}
-          atmosphere={{ withdrawLogoOnError: true }}
-          renderWithAtmosphere={(logo, atmosphere) => (
-            <View>
-              {atmosphere}
-              {logo}
-            </View>
-          )}
-        />
-        <SportingMedia identity={{ name: "Autre équipe" }} uri={uri} />
-      </ThemeProvider>,
-    );
-    const slot = screen.getByRole("image", {
-      name: `Logo : ${identity.name}`,
-    });
-    const foreground = within(slot).getByTestId("sporting-logo-image");
-    const atmosphere = screen.getByTestId("sporting-logo-atmosphere");
-    const lateDisplay = foreground.props.onDisplay;
-    expect(foreground).toHaveProp("source", expect.arrayContaining([{ uri }]));
-    expect(atmosphere).toHaveProp("source", { uri, cache: "reload" });
-
-    // When
-    await fireEvent(
-      failedLayer === "foreground" ? foreground : atmosphere,
-      "error",
-      { nativeEvent: { error: "Native decoder rejected the image" } },
-    );
-    await act(() => lateDisplay());
-
-    // Then
-    expect(
-      screen.queryByRole("image", { name: `Logo : ${identity.name}` }),
-    ).not.toBeOnTheScreen();
-    expect(
-      screen.queryByTestId("sporting-logo-atmosphere"),
-    ).not.toBeOnTheScreen();
-    expect(
-      screen.getByRole("image", {
-        name: `Logo indisponible : ${identity.name}`,
-      }),
-    ).toBeOnTheScreen();
-    expect(screen.queryByText("Logo indisponible")).not.toBeOnTheScreen();
-    expect(
-      screen.getByRole("image", { name: "Logo : Autre équipe" }),
-    ).toBeOnTheScreen();
-  },
-);

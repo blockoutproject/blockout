@@ -4,6 +4,7 @@ import { useIsFocused } from "expo-router";
 import type { UseQueryResult } from "@tanstack/react-query";
 import { Page, PageContent, PageScrollView } from "@/shared/components/page";
 import { PageViewport } from "@/shared/components/navigation-backdrop";
+import { isResourceReadRefused } from "@/shared/api/access-denied";
 import { ScreenState } from "@/shared/components/screen-state";
 import { ErrorState } from "@/shared/components/state-card";
 import { hasReadError } from "@/shared/components/read-feedback";
@@ -13,7 +14,7 @@ import {
   useSingleContentReveal,
 } from "@/shared/components/content-reveal";
 
-/** A season can replace the pager while the common card remains presented within the detail visit. */
+/** The shared identity enters once, before the first scene is revealed. */
 export const SportingIdentityRevealContext = createContext<
   ReturnType<typeof useSingleContentReveal>["motion"] | undefined
 >(undefined);
@@ -31,7 +32,7 @@ function isSportingInitialReadReady(read: SportingInitialRead) {
 /** The public page retains its real measured scenes while one initial presentation owns unresolved inputs. */
 export interface SportingInitialCompositionProps {
   initialSceneSelected: boolean;
-  detail: SportingInitialRead;
+  detail: SportingInitialRead & Pick<UseQueryResult, "error">;
   follow?: SportingInitialRead;
   accent?: string;
   header: ReactNode;
@@ -57,6 +58,7 @@ export function SportingInitialComposition({
   const identityReveal = useSingleContentReveal(canPresent);
   const fetching = unresolved.some((read) => read.isFetching);
   const failed = unresolved.some(hasReadError);
+  const refused = isResourceReadRefused(detail.error);
 
   /** Rereads unresolved inputs; Query joins pending or paused attempts and owns their actual fetch progress. */
   async function retry() {
@@ -99,6 +101,10 @@ export function SportingInitialComposition({
               {failed || retrying ? (
                 <ScreenState>
                   <ErrorState
+                    title={refused ? "Fiche indisponible" : undefined}
+                    description={
+                      refused ? "Cette fiche n’est pas accessible." : undefined
+                    }
                     onRetry={() => void retry()}
                     retrying={retrying && fetching}
                   />

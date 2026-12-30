@@ -141,6 +141,20 @@ it.each([
   },
 );
 
+it("resets the selected scene in place when its reading context changes", async () => {
+  const view = await render(<Example initialSelected="two" />);
+  await layoutNativeTabs();
+  await fireEvent.changeText(
+    screen.getByLabelText("Note retenue"),
+    "Position retenue",
+  );
+  await view.rerender(<Example initialSelected="two" resetKey="new" />);
+  expect(screen.getByLabelText("Note retenue")).toHaveDisplayValue("");
+  expect(
+    screen.getByRole("tab", { name: "Deuxième", selected: true }),
+  ).toBeVisible();
+});
+
 it("keeps a fitted rail and its input in place through a reversed swipe and a settled change", async () => {
   // Given
   const onSelect = jest.fn();

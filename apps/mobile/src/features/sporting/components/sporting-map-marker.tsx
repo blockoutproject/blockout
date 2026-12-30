@@ -8,13 +8,10 @@ import { SportingLogo, type SportingLogoProps } from "./sporting-identity";
 /** The transparent inset keeps the logo shadow inside the native marker bitmap. */
 export function SportingMapMarker({
   identity,
-  kind,
   ...props
 }: Readonly<
   Pick<SportingLogoProps, "identity"> &
-    Omit<MapMarkerProps, "anchor" | "centerOffset" | "children"> & {
-      kind: "club" | "team";
-    }
+    Omit<MapMarkerProps, "anchor" | "centerOffset" | "children">
 >) {
   const { colors } = useTheme();
   const marker = useRef<MapMarker>(null);
@@ -38,7 +35,7 @@ export function SportingMapMarker({
         >
           <SportingLogo
             identity={identity}
-            kind={kind}
+            kind="team"
             pendingPlaceholder="skeleton"
             onArtworkSettled={Platform.OS === "android" ? redraw : undefined}
             size={tokens.size.media.mapMarker}

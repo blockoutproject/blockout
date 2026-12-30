@@ -7,6 +7,7 @@ import { StyleSheet, View } from "react-native";
 import type { SportingSeasonResponse } from "../../../../.generated/schemas/index.zod";
 import { useActionFeedback } from "@/shared/components/action-feedback";
 import { Button } from "@/shared/components/button";
+import { useTheme } from "@/shared/theme/theme-provider";
 import { tokens } from "@/shared/theme/tokens";
 import type { FollowStateRead } from "../api/use-follow-state-query";
 import { useFollowMutation } from "../api/follow-mutations";
@@ -29,10 +30,14 @@ export function FollowControl({
   audience,
   ...action
 }: Readonly<FollowControlProps>) {
+  const { colors } = useTheme();
   const privateKey = hashKey(action.read.options.queryKey);
 
   return (
     <View style={styles.row}>
+      <View
+        style={[styles.track, { backgroundColor: colors.neutralSelection }]}
+      />
       <FollowAction key={privateKey} {...action} />
       {audience}
     </View>
@@ -63,20 +68,11 @@ function FollowAction({ target, season, read }: Readonly<FollowActionProps>) {
     query.isPending &&
     query.isFetching;
   const unavailable = !guest && following === undefined && !initialLoading;
-  const followIcon = following ? Check : Plus;
-  let label = "Suivre";
-  if (unavailable) {
-    label = "Indisponible";
-  } else if (following) {
-    label = "Suivi";
-  }
-
   return (
     <Button
-      label={label}
+      label={unavailable ? "Indisponible" : following ? "Suivi" : "Suivre"}
       size="compact"
-      variant={following ? "secondary" : "primary"}
-      leadingIcon={unavailable ? undefined : followIcon}
+      leadingIcon={unavailable ? undefined : following ? Check : Plus}
       selected={following}
       accessibilityHint={
         following && !action.isPending
@@ -103,10 +99,16 @@ function FollowAction({ target, season, read }: Readonly<FollowActionProps>) {
 
 const styles = StyleSheet.create({
   row: {
+    alignSelf: "center",
+    maxWidth: "100%",
     flexDirection: "row",
     flexWrap: "wrap",
     alignItems: "center",
-    columnGap: tokens.spacing.md,
-    rowGap: tokens.spacing.sm,
+    justifyContent: "center",
+  },
+  track: {
+    ...StyleSheet.absoluteFill,
+    marginVertical: (tokens.touch.minimum - tokens.size.control.compact) / 2,
+    borderRadius: tokens.radius.full,
   },
 });

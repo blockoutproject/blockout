@@ -6,8 +6,7 @@ import { tokens } from "@/shared/theme/tokens";
 import { useTheme } from "@/shared/theme/theme-provider";
 import { SportingLink } from "../link";
 import { poolLabel } from "../model/resource-sections";
-import { SportingLogo } from "./sporting-identity";
-import { SportingMedia } from "../media";
+import { SportingCrest } from "./sporting-identity";
 
 /** One exact participation; the retained scene owns admission of its pool opening. */
 export interface PoolParticipationLinkProps {
@@ -21,7 +20,6 @@ export function PoolParticipationLink({
   active,
 }: Readonly<PoolParticipationLinkProps>) {
   const { colors } = useTheme();
-  const division = pool.classification.division;
   const label = poolLabel(pool);
   return (
     <SportingLink
@@ -29,21 +27,18 @@ export function PoolParticipationLink({
       id={pool.pool.id}
       label={label}
       active={active}
-      style={compactTarget}
+      style={[compactTarget, styles.target]}
     >
-      <View style={[styles.entry, { backgroundColor: colors.subtle }]}>
-        {division ? (
-          <SportingLogo
-            identity={division}
-            kind="division"
-            size={tokens.size.icon.md}
-          />
-        ) : (
-          <SportingMedia
-            identity={{ name: label }}
-            size={tokens.size.icon.md}
-          />
-        )}
+      <View style={styles.entry}>
+        <View
+          style={[styles.surface, { backgroundColor: colors.neutralSelection }]}
+        />
+        <SportingCrest
+          identity={pool.pool}
+          kind="pool"
+          division={pool.classification.division}
+          size={tokens.size.icon.lg}
+        />
         <Text accessible={false} style={[styles.label, { color: colors.text }]}>
           {label}
         </Text>
@@ -51,7 +46,6 @@ export function PoolParticipationLink({
           accessible={false}
           size={tokens.size.icon.sm}
           color={colors.secondaryText}
-          strokeWidth={1.5}
         />
       </View>
     </SportingLink>
@@ -59,7 +53,13 @@ export function PoolParticipationLink({
 }
 
 const styles = StyleSheet.create({
-  label: { ...tokens.typography.metadata, flex: 1, minWidth: 0 },
+  target: { paddingHorizontal: tokens.spacing.xs },
+  label: { ...tokens.typography.strong, flex: 1, transform: tokens.slant },
+  surface: {
+    ...StyleSheet.absoluteFill,
+    borderRadius: tokens.radius.sm,
+    transform: tokens.slant,
+  },
   entry: {
     minHeight: tokens.size.control.compact,
     flexDirection: "row",
@@ -67,6 +67,5 @@ const styles = StyleSheet.create({
     gap: tokens.spacing.sm,
     paddingHorizontal: tokens.spacing.md,
     paddingVertical: tokens.spacing.xs,
-    borderRadius: tokens.radius.full,
   },
 });

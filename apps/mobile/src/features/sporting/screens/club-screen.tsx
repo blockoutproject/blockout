@@ -10,20 +10,19 @@ import {
   SportingClubLoading,
 } from "../components/sporting-loading";
 import { CalendarLoading } from "../components/calendar-loading";
-import { ClubLocation } from "../components/club-location";
+import { ClubInformation } from "../components/club-information";
 import { PageList } from "@/shared/components/page-list";
 import { SportingInitialComposition } from "../components/sporting-initial-composition";
 import { SportingCalendar } from "../components/sporting-calendar";
-import { SportingPageHeader } from "../components/sporting-page-header";
-import { PagedTabs } from "@/shared/components/paged-tabs";
+import { SportingTabs } from "../components/sporting-tabs";
 import { useContentReveal } from "@/shared/components/content-reveal";
 import {
-  RevealSection,
   SectionContentReveal,
   useSectionContentReveal,
 } from "@/shared/components/section-content-reveal";
 import { BottomContentSpacer } from "@/shared/components/bottom-content-inset";
-import { hasReadError, ReadFeedback } from "@/shared/components/read-feedback";
+import { SportingReadError } from "../components/sporting-read-error";
+import { hasReadError } from "@/shared/components/read-feedback";
 import { ScreenState } from "@/shared/components/screen-state";
 import { PageHeader } from "@/shared/components/page-header";
 import {
@@ -36,13 +35,11 @@ import { EmptyState } from "@/shared/components/state-card";
 import { hashKey, useQuery, type UseQueryResult } from "@tanstack/react-query";
 import { useRef, useState, type ReactNode } from "react";
 import type { LegendListRef } from "@legendapp/list/react-native";
-import { Globe, Mail, Phone } from "lucide-react-native";
 import { StyleSheet, Text, View } from "react-native";
 import { tokens } from "@/shared/theme/tokens";
 import { useTheme } from "@/shared/theme/theme-provider";
 import { DataRefreshControl } from "@/shared/components/data-refresh-control";
 import { ReloadButton } from "@/shared/components/reload-button";
-import { EntryGroup } from "@/shared/components/entry-group";
 import { SeasonSelector } from "@/shared/components/season-selector";
 import { useRouter } from "expo-router";
 import {
@@ -52,10 +49,6 @@ import {
 } from "../components/club-season-sheet";
 import { useConsultationQueries } from "../api/use-consultation-queries";
 import type { ClubDetailResponse } from "../../../../.generated/schemas/index.zod";
-
-import { SportingIdentity } from "../components/sporting-identity";
-import { ContactLink, phoneDestination } from "../components/contact-link";
-import { safeWebsite } from "@/shared/native/safe-website";
 
 /** Exact club identity; the page composes the single native calendar owner. */
 export interface ClubScreenProps {
@@ -86,7 +79,7 @@ function ClubPage({ clubId }: Readonly<ClubScreenProps>) {
   );
 }
 
-/** The Info entrance lasts for the club visit. A season change replaces the pager and its scroll positions. */
+/** Only the teams and calendars belong to the selected season. Info stays mounted. */
 function ClubTabs({
   clubId,
   club,
@@ -98,7 +91,6 @@ function ClubTabs({
   tab: string;
   onSelect: (tab: string) => void;
 }>) {
-  const { colors } = useTheme();
   const [selectedSeason, setSelectedSeason] = useState<string>();
   const picker = useClubSeasonSelection();
   const router = useRouter();
@@ -127,24 +119,23 @@ function ClubTabs({
     { id: "completed", label: "Terminés" },
   ] as const;
   const seasonControls = season ? (
-    <View style={styles.seasonRow}>
-      <SeasonSelector
-        label={season.label}
-        accessibilityLabel={clubSeasonTitle}
-        onPress={() => {
-          if (!picker) {
-            return;
-          }
-          picker.setRequest({
-            clubId,
-            seasonId: season.id,
-            onSelect: setSelectedSeason,
-          });
-          router.navigate("/club-season");
-        }}
-      />
-    </View>
+    <SeasonSelector
+      label={season.label}
+      accessibilityLabel={clubSeasonTitle}
+      onPress={() => {
+        if (!picker) {
+          return;
+        }
+        picker.setRequest({
+          clubId,
+          seasonId: season.id,
+          onSelect: setSelectedSeason,
+        });
+        router.navigate("/club-season");
+      }}
+    />
   ) : undefined;
+  const { city, postalCode } = data.contacts;
   const information = (
     <PageScrollView
       onLayout={informationReveal.onViewportLayout}
@@ -161,67 +152,19 @@ function ClubTabs({
         style={styles.information}
         reveal={informationReveal}
       >
-        <RevealSection sectionKey="contacts" style={styles.informationSection}>
-          <Text
-            accessibilityRole="header"
-            style={[tokens.typography.headingSm, { color: colors.text }]}
-          >
-            Coordonnées
-          </Text>
-          <EntryGroup raised>
-            <ContactLink
-              label="Site web"
-              value={data.contacts.website}
-              destination={safeWebsite(data.contacts.website)}
-              icon={Globe}
-            />
-            <ContactLink
-              label="E-mail du club"
-              value={data.contacts.email}
-              destination={
-                data.contacts.email
-                  ? `mailto:${encodeURIComponent(data.contacts.email)}`
-                  : undefined
-              }
-              icon={Mail}
-            />
-            <ContactLink
-              label="Téléphone"
-              value={data.contacts.phone}
-              destination={phoneDestination(data.contacts.phone)}
-              icon={Phone}
-            />
-          </EntryGroup>
-        </RevealSection>
-        <RevealSection sectionKey="location" style={styles.informationSection}>
-          <Text
-            accessibilityRole="header"
-            style={[tokens.typography.headingSm, { color: colors.text }]}
-          >
-            Localisation
-          </Text>
-          <ClubLocation detail={data} />
-        </RevealSection>
+        <ClubInformation detail={data} />
       </SectionContentReveal>
     </PageScrollView>
   );
 
   return (
-    <PagedTabs
-      key={season?.id}
+    <SportingTabs
       selected={tab}
       onSelect={onSelect}
-      header={<SportingPageHeader identity={data.club} kind="club" />}
-      collapsibleHeader={
-        <PageContent>
-          <SportingIdentity
-            identity={data.club}
-            kind="club"
-            subtitle={[data.contacts.city, data.contacts.postalCode]
-              .filter(Boolean)
-              .join(" ")}
-          />
-        </PageContent>
+      identity={data.club}
+      kind="club"
+      subtitle={
+        city && postalCode ? city + " (" + postalCode + ")" : city || postalCode
       }
       tabs={tabs.map(({ id: value, label }) => {
         /** Chooses the retained Info, season-owned Teams or calendar scene without joining their read lifetimes. */
@@ -247,7 +190,7 @@ function ClubTabs({
                 selection={{ clubId, seasonId: season.id, category: value }}
                 active={tab === value}
               >
-                {seasonControls}
+                <View style={styles.seasonRow}>{seasonControls}</View>
               </SportingCalendar>
             );
           }
@@ -267,6 +210,7 @@ function ClubTabs({
 
         return {
           id: value,
+          resetKey: value === "info" ? undefined : season?.id,
           label,
           content: renderTabContent(),
           preview:
@@ -276,7 +220,7 @@ function ClubTabs({
               </PageContent>
             ) : season ? (
               <PageContent>
-                {seasonControls}
+                <View style={styles.seasonRow}>{seasonControls}</View>
                 {value === "teams" ? (
                   <ClubTeamsLoading />
                 ) : (
@@ -312,6 +256,7 @@ function ClubTeams({
 }>) {
   const queries = useConsultationQueries();
   const sporting = useSportingNavigation(active);
+  const { colors } = useTheme();
   const teams = useQuery({
     ...queries.clubTeams(clubId, seasonId),
     enabled: (query) => active && query.state.status !== "error",
@@ -334,13 +279,29 @@ function ClubTeams({
     }
   }
 
-  if (hasReadError(teams)) {
+  const failed = hasReadError(teams);
+  const heading = (
+    <View style={styles.seasonRow}>
+      {data && !failed && (
+        <Text
+          accessibilityRole="header"
+          style={[
+            tokens.typography.headingSm,
+            styles.count,
+            { color: colors.text },
+          ]}
+        >
+          Équipes ({items.length})
+        </Text>
+      )}
+      {children}
+    </View>
+  );
+  if (failed) {
     return (
-      <PageScrollView>
-        <ScreenState>
-          <ReadFeedback query={teams} loadingContent={null} onRetry={refresh} />
-        </ScreenState>
-      </PageScrollView>
+      <SportingReadError query={teams} onRetry={refresh}>
+        {heading}
+      </SportingReadError>
     );
   }
   const emptyContent = data && (
@@ -394,7 +355,7 @@ function ClubTeams({
       renderItem={({ item }) => (
         <SportingRow {...teamRow(item)} onOpen={sporting.navigate} />
       )}
-      ListHeaderComponent={<View style={styles.seasonHeader}>{children}</View>}
+      ListHeaderComponent={heading}
     />
   );
 }
@@ -404,9 +365,8 @@ const styles = StyleSheet.create({
     paddingTop: tokens.layout.content.start + tokens.spacing.md,
     gap: tokens.layout.section.gap,
   },
-  informationSection: { gap: tokens.spacing.md },
   listState: { padding: 0 },
-  seasonHeader: { gap: tokens.spacing.lg, marginBottom: tokens.spacing.lg },
+  count: { flex: 1 },
   seasonRow: {
     paddingTop: tokens.spacing.sm,
     minHeight: tokens.touch.minimum,

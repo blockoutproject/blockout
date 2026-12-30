@@ -423,7 +423,14 @@ it("rereads only the affected public counter after confirmation without provisio
   await act(async () => {
     write.resolve(Response.json({ following: true }));
   });
-  await screen.findByRole("button", { name: "Suivi", busy: false });
+  expect(
+    await screen.findByRole("button", {
+      name: "Suivi",
+      selected: true,
+      busy: false,
+    }),
+  ).toBeEnabled();
+  expect(screen.getAllByLabelText("2 abonnés")).toHaveLength(2);
   await act(async () => {
     count.resolve(Response.json({ count: 7 }));
   });

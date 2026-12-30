@@ -1,4 +1,4 @@
-import type { PropsWithChildren } from "react";
+import type { PropsWithChildren, ReactElement } from "react";
 import { onlineManager, type QueryClient } from "@tanstack/react-query";
 import { layoutNativeTabs } from "@/shared/native/test-support/tab-view-native";
 import {
@@ -12,10 +12,8 @@ import {
   within,
 } from "@testing-library/react-native";
 
-import { Dimensions } from "react-native";
 import type { PoolStandingsResponse } from "../../../../.generated/schemas/index.zod";
 import { getGetPoolStandingsQueryKey } from "../../../../.generated/mobile";
-import * as nativePreview from "@/shared/api/binary-image-preview";
 import {
   ConsultationProviders,
   consultationPublicClient,
@@ -68,8 +66,10 @@ jest.mock("expo/fetch", () => ({
 const mockFetch = jest.fn();
 const mockPush = jest.fn();
 const environment = { ...process.env };
-const pool = matchDetail().match.pool;
-const divisionColor = pool.classification.division?.color;
+const pool = {
+  ...matchDetail().match.pool,
+  pool: { id: "00000000-0000-4000-8000-000000002091", name: "Pool" },
+};
 const otherTeam = "00000000-0000-4000-8000-000000002092";
 let client: QueryClient;
 let publicClient: QueryClient;
@@ -114,13 +114,6 @@ beforeEach(() => {
     const parsed = new URL(url);
     if (parsed.pathname === "/application-access") {
       return Promise.resolve(Response.json(applicationAccessResponse()));
-    }
-    if (parsed.pathname === `/teams/${sportingId}/logo`) {
-      return Promise.resolve(
-        new Response("synthetic image", {
-          headers: { "Content-Type": "image/png" },
-        }),
-      );
     }
     if (parsed.pathname.endsWith("/standings")) {
       return failed
@@ -168,15 +161,7 @@ afterEach(async () => {
 });
 
 /** Real cache, generated decoder, theme, session and admission; only native/HTTP boundaries are controlled. */
-function open(
-  content = (
-    <PoolStandings
-      poolId={pool.pool.id}
-      divisionColor={divisionColor}
-      highlightTeamId={sportingId}
-    />
-  ),
-) {
+function open(content: ReactElement) {
   return render(content, {
     wrapper: ({ children }: Readonly<PropsWithChildren>) => (
       <ConsultationProviders
@@ -190,7 +175,7 @@ function open(
 }
 
 /** Supplies the official native scroll owner for an isolated standings panel. */
-function panel(refreshEmpty = true) {
+function panel(context: "team" | "pool" = "team") {
   return (
     <PagedTabs
       selected="standings"
@@ -202,9 +187,7 @@ function panel(refreshEmpty = true) {
           content: (
             <PoolStandings
               poolId={pool.pool.id}
-              divisionColor={divisionColor}
-              highlightTeamId={sportingId}
-              refreshEmpty={refreshEmpty}
+              highlightTeamId={context === "team" ? sportingId : undefined}
             />
           ),
         },
@@ -312,9 +295,6 @@ it("replaces failed standings and their controls while retaining the authorized 
     await screen.findByRole("alert", { name: ERROR_CARD_TITLE }),
   ).toBeOnTheScreen();
   expect(screen.queryByText("Official Z")).not.toBeOnTheScreen();
-  expect(
-    screen.queryByRole("radio", { name: "Afficher en cartes" }),
-  ).not.toBeOnTheScreen();
   expect(
     screen.queryByLabelText("Actualiser les données"),
   ).not.toBeOnTheScreen();
@@ -432,98 +412,29 @@ it("keeps an admitted pool calendar usable after its standings refresh fails", a
   ).toBe(false);
 });
 
-it("numbers Team cards without printed ranks, a standings refetch or team emphasis", async () => {
+it("keeps the exact participation accessible after the highlighted standings fail", async () => {
   // Given
   const user = userEvent.setup();
-  table.rows = table.rows.map(({ sourceName, team, statistics }) => ({
-    sourceName,
-    team,
-    statistics,
-  }));
   await open(<TeamScreen teamId={sportingId} />);
   await screen.findAllByRole("tab", { includeHiddenElements: true });
   await layoutNativeTabs();
   await user.press(await screen.findByRole("tab", { name: pool.pool.name }));
-  expect(
-    await screen.findByRole("link", { name: /Official Z\. Rang 1/ }),
-  ).toBeOnTheScreen();
-  const reads = mockFetch.mock.calls.length;
-
-  // When
-  await user.press(screen.getByRole("radio", { name: "Afficher en cartes" }));
-
-  // Then
-  expect(
-    screen.getByRole("radio", { name: "Afficher en cartes", checked: true }),
-  ).toBeOnTheScreen();
-  expect(
-    screen.getByRole("link", { name: /Official Z\. Rang 1.*Jou\. : 4/ }),
-  ).toBeOnTheScreen();
-  expect(screen.getByLabelText(/^Unmatched\. Rang 2/)).toBeOnTheScreen();
-  expect(
-    screen.getByRole("link", { name: /Official A\. Rang 3/ }),
-  ).toBeOnTheScreen();
-  expect(
-    screen.getByRole("image", { name: "Logo absent : Unmatched" }),
-  ).toBeOnTheScreen();
-  expect(screen.queryByRole("link", { name: /Unmatched/ })).toBeNull();
-  expect(screen.queryByRole("link", { selected: true })).toBeNull();
-  const requestedPaths = mockFetch.mock.calls
-    .slice(reads)
-    .map(([url]) => new URL(url).pathname);
-  expect(requestedPaths).not.toContain(`/pools/${pool.pool.id}/standings`);
-});
-
-it("resumes a paused podium logo and keeps it across standings layouts", async () => {
-  // Given
-  const user = userEvent.setup();
-  jest
-    .spyOn(nativePreview, "binaryImagePreview")
-    .mockResolvedValue("data:image/png;base64,Zmlyc3Q=");
-  await open(panel());
-  await screen.findByRole("tab", { name: "Classement" });
-  await layoutNativeTabs();
-  await screen.findByText("Official Z");
-
-  // When the standings gain a versioned logo while its read is paused
-  await act(() => onlineManager.setOnline(false));
-  table.rows[0] = {
-    ...table.rows[0],
-    team: {
-      id: sportingId,
-      name: "Effective Z",
-      logoUrl: `/teams/${sportingId}/logo?v=${"a".repeat(64)}`,
-    },
-  };
-  await act(() => {
-    client.setQueryData(getGetPoolStandingsQueryKey(pool.pool.id), table);
+  await screen.findByRole("link", {
+    name: /Official Z\. Rang 1/,
+    selected: true,
   });
+  failed = true;
+  await fireEvent(screen.getByLabelText("Actualiser les données"), "refresh");
+  await screen.findByRole("alert", { name: ERROR_CARD_TITLE });
 
-  // Then the fallback is idle until the read resumes
-  await screen.findByRole("image", {
-    name: "Logo indisponible : Effective Z",
-    busy: false,
+  // When
+  await user.press(screen.getByRole("link", { name: pool.pool.name }));
+
+  // Then
+  expect(mockPush).toHaveBeenCalledWith({
+    pathname: "/pools/[poolId]",
+    params: { poolId: pool.pool.id },
   });
-  await act(() => onlineManager.setOnline(true));
-  const name = "Logo : Effective Z";
-  const slot = await screen.findByRole("image", { name, busy: true });
-  await fireEvent(within(slot).getByTestId("sporting-logo-image"), "display");
-  const reads = mockFetch.mock.calls.length;
-
-  // When
-  await user.press(screen.getByRole("radio", { name: "Afficher en cartes" }));
-
-  // Then
-  expect(screen.getByRole("image", { name, busy: false })).toBeOnTheScreen();
-  expect(screen.getByTestId("sporting-logo-atmosphere")).toBeOnTheScreen();
-
-  // When
-  await user.press(screen.getByRole("radio", { name: "Afficher en liste" }));
-
-  // Then
-  expect(screen.getByRole("image", { name, busy: false })).toBeOnTheScreen();
-  expect(screen.queryByTestId("sporting-logo-atmosphere")).toBeNull();
-  expect(mockFetch).toHaveBeenCalledTimes(reads);
 });
 
 it("loads a replacement logo without remounting its team link", async () => {
@@ -531,7 +442,7 @@ it("loads a replacement logo without remounting its team link", async () => {
   const team = {
     id: sportingId,
     name: "Effective Z",
-    logoUrl: `/teams/${sportingId}/logo`,
+    logoUrl: `/teams/${sportingId}/logo?v=${"a".repeat(64)}`,
   };
   table.rows[0] = { ...table.rows[0], team };
   await open(panel());
@@ -540,12 +451,17 @@ it("loads a replacement logo without remounting its team link", async () => {
   const link = await screen.findByRole("link", { name: /Official Z\. Rang 1/ });
   const name = `Logo : ${team.name}`;
   const slot = screen.getByRole("image", { name, busy: true });
+  expect(within(slot).getByTestId("sporting-logo-image")).toHaveProp(
+    "cachePolicy",
+    "memory",
+  );
+  expect(within(link).queryByTestId("sporting-logo-atmosphere")).toBeNull();
   await fireEvent(within(slot).getByTestId("sporting-logo-image"), "display");
 
   // When
   table.rows[0] = {
     ...table.rows[0],
-    team: { ...team, logoUrl: `${team.logoUrl}?revision=2` },
+    team: { ...team, logoUrl: `/teams/${sportingId}/logo?v=${"b".repeat(64)}` },
   };
   await fireEvent(screen.getByLabelText("Actualiser les données"), "refresh");
 
@@ -562,9 +478,8 @@ it("loads a replacement logo without remounting its team link", async () => {
   expect(screen.getByRole("image", { name, busy: false })).toBeOnTheScreen();
 });
 
-it("keeps Pool row numbers through the 2-1-3 card layout even with irregular printed ranks", async () => {
-  // Given: two rows share a printed rank and points, and the unlinked row has the most points.
-  const user = userEvent.setup();
+it("keeps all Pool rows in published order despite tied points and irregular printed ranks", async () => {
+  // Given
   table.rows = [
     table.rows[0],
     { ...table.rows[1], statistics: { Pts: "24" } },
@@ -572,89 +487,67 @@ it("keeps Pool row numbers through the 2-1-3 card layout even with irregular pri
     { sourceName: "Fourth", position: 1, statistics: { Pts: "12" } },
     { sourceName: "Fifth", statistics: { Pts: "16" } },
   ];
+
+  // When
   await open(<PoolScreen poolId={pool.pool.id} />);
   await screen.findAllByRole("tab", { includeHiddenElements: true });
   await layoutNativeTabs();
-  await screen.findByRole("tab", { name: "Classement" });
   await screen.findByRole("link", { name: /Official Z\. Rang 1/ });
-  expect(screen.getAllByLabelText(/^Rang \d+$/)).toEqual([
-    screen.getByLabelText("Rang 1"),
-    screen.getByLabelText("Rang 2"),
-    screen.getByLabelText("Rang 3"),
-    screen.getByLabelText("Rang 4"),
-    screen.getByLabelText("Rang 5"),
-  ]);
-
-  // When
-  await user.press(
-    await screen.findByRole("radio", { name: "Afficher en cartes" }),
-  );
 
   // Then
-  const unlinked = screen.getByLabelText(/^Unmatched\. Rang 2.*Pts : 24/);
+  expect(screen.queryByRole("radio")).toBeNull();
+  expect(screen.queryByRole("link", { selected: true })).toBeNull();
   expect(screen.getAllByLabelText(/\. Rang \d/)).toEqual([
-    unlinked,
     screen.getByRole("link", { name: /^Official Z\. Rang 1/ }),
+    screen.getByLabelText(/^Unmatched\. Rang 2.*Pts : 24/),
     screen.getByRole("link", { name: /^Official A\. Rang 3/ }),
     screen.getByLabelText(/^Fourth\. Rang 4/),
     screen.getByLabelText(/^Fifth\. Rang 5/),
   ]);
-  expect(within(unlinked).getByText("2")).toBeOnTheScreen();
-  expect(screen.queryByRole("link", { name: /Unmatched/ })).toBeNull();
 });
 
-it("shows cards in published sequence when text is too large for the podium", async () => {
+it("keeps a published loss and an unknown count without inventing points", async () => {
   // Given
-  const original = {
-    window: Dimensions.get("window"),
-    screen: Dimensions.get("screen"),
-  };
-  const user = userEvent.setup();
-  try {
-    await act(async () => {
-      Dimensions.set({
-        window: { ...original.window, width: 402, fontScale: 3 },
-        screen: { ...original.screen, width: 402, fontScale: 3 },
-      });
-    });
-    await open(panel());
-    await screen.findByRole("tab", { name: "Classement" });
-    await layoutNativeTabs();
+  table.columns = ["Jou.", "Per."];
+  table.rows = [
+    { ...table.rows[0], statistics: { "Jou.": " ", "Per.": "0", Pts: "7" } },
+  ];
 
-    // When
-    await user.press(
-      await screen.findByRole("radio", { name: "Afficher en cartes" }),
-    );
-
-    // Then
-    expect(screen.getAllByLabelText(/\. Rang \d/)).toEqual([
-      screen.getByRole("link", { name: /^Official Z\. Rang 1/ }),
-      screen.getByLabelText(/^Unmatched\. Rang 2/),
-      screen.getByRole("link", { name: /^Official A\. Rang 3/ }),
-    ]);
-  } finally {
-    await act(async () => Dimensions.set(original));
-  }
-});
-
-it("keeps a two-row table in source order in cards", async () => {
-  // Given
-  const user = userEvent.setup();
-  table.rows = [table.rows[0], table.rows[2]];
+  // When
   await open(panel());
   await screen.findByRole("tab", { name: "Classement" });
   await layoutNativeTabs();
 
+  // Then
+  const row = await screen.findByRole("link", {
+    name: "Official Z. Rang 1. Jou. : non renseigné, Per. : 0",
+  });
+  expect(within(row).getByText("-")).toBeOnTheScreen();
+  expect(within(row).getByText("0")).toBeOnTheScreen();
+  expect(within(row).getByText("P")).toBeOnTheScreen();
+  expect(within(row).queryByText("Pts")).toBeNull();
+  expect(within(row).queryByText("7")).toBeNull();
+});
+
+it("keeps a linked and an unlinked row when no supported statistics are published", async () => {
+  // Given
+  table.columns = ["Ratio"];
+  table.rows = table.rows
+    .slice(0, 2)
+    .map((row) => ({ ...row, statistics: { Ratio: "12" } }));
+
   // When
-  await user.press(
-    await screen.findByRole("radio", { name: "Afficher en cartes" }),
-  );
+  await open(panel());
+  await screen.findByRole("tab", { name: "Classement" });
+  await layoutNativeTabs();
 
   // Then
-  const links = screen.getAllByRole("link");
-  expect(links).toHaveLength(2);
-  expect(links[0]).toHaveAccessibleName(/^Official Z\. Rang 1/);
-  expect(links[1]).toHaveAccessibleName(/^Official A\. Rang 2/);
+  expect(
+    await screen.findByRole("link", { name: "Official Z. Rang 1" }),
+  ).toBeOnTheScreen();
+  expect(screen.getByLabelText("Unmatched. Rang 2")).toBeOnTheScreen();
+  expect(screen.getAllByRole("link")).toHaveLength(1);
+  expect(screen.queryByText(/^(J|G|P|Pts|12|-)$/)).toBeNull();
 });
 
 it("retries an initial failure without announcing a successful empty table", async () => {
@@ -711,9 +604,6 @@ it("keeps the initial pool error and its active Retry when returning from anothe
     screen.queryByRole("progressbar", { name: "Chargement du classement" }),
   ).not.toBeOnTheScreen();
   expect(
-    screen.queryByRole("radio", { name: "Afficher en cartes" }),
-  ).not.toBeOnTheScreen();
-  expect(
     screen.getByRole("tab", { name: "Classement", selected: true }),
   ).toBeOnTheScreen();
   expect(
@@ -727,21 +617,16 @@ it("keeps the initial pool error and its active Retry when returning from anothe
 
   // Then
   expect(await screen.findByText("Official Z")).toBeOnTheScreen();
-  expect(
-    screen.getByRole("radio", { name: "Afficher en liste", checked: true }),
-  ).toBeOnTheScreen();
   expect(screen.queryByRole("alert")).not.toBeOnTheScreen();
 });
 
-it("masks a background table failure without losing the selected presentation", async () => {
+it("masks standings after a background failure and restores them on Retry", async () => {
   // Given
   const user = userEvent.setup();
   await open(panel());
   await screen.findByRole("tab", { name: "Classement" });
   await layoutNativeTabs();
-  await user.press(
-    await screen.findByRole("radio", { name: "Afficher en cartes" }),
-  );
+  await screen.findByText("Official Z");
   failed = true;
 
   // When: native Query invalidation fails without any explicit read gesture.
@@ -757,9 +642,6 @@ it("masks a background table failure without losing the selected presentation", 
     await screen.findByRole("alert", { name: ERROR_CARD_TITLE }),
   ).toBeOnTheScreen();
   expect(screen.getByRole("button", { name: "Réessayer" })).not.toBeBusy();
-  expect(
-    screen.queryByRole("radio", { name: "Afficher en cartes" }),
-  ).not.toBeOnTheScreen();
   expect(screen.queryByText("Official Z")).not.toBeOnTheScreen();
 
   // When
@@ -767,13 +649,7 @@ it("masks a background table failure without losing the selected presentation", 
   await user.press(screen.getByRole("button", { name: "Réessayer" }));
 
   // Then
-  expect(
-    await screen.findByRole("radio", {
-      name: "Afficher en cartes",
-      checked: true,
-    }),
-  ).toBeOnTheScreen();
-  expect(screen.getByText("Official Z")).toBeOnTheScreen();
+  expect(await screen.findByText("Official Z")).toBeOnTheScreen();
 });
 
 it("keeps a paused table Retry non-busy and resumes the same safe read", async () => {
@@ -828,7 +704,7 @@ it.each([
     table = { ...table, availability, rows: [] };
 
     // When
-    await open(panel(false));
+    await open(panel("pool"));
     await screen.findByRole("tab", { name: "Classement" });
     await layoutNativeTabs();
 
@@ -850,7 +726,7 @@ it("keeps declared table unavailability successful and retries it only explicitl
   // Given
   table = { ...table, availability: "unavailable", rows: [] };
   const user = userEvent.setup();
-  await open(panel(false));
+  await open(panel("pool"));
   await screen.findByRole("tab", { name: "Classement" });
   await layoutNativeTabs();
   await screen.findByRole("button", { name: "Réessayer", busy: false });
@@ -931,59 +807,49 @@ it.each(["unavailable", "not-published"] as const)(
   },
 );
 
-it.each(["list", "cards"] as const)(
-  "limits %s standings and accessible labels to Pts and J/G/P",
-  async (layout) => {
-    // Given
-    const user = userEvent.setup();
-    table.columns = [
-      "Points",
-      "Matchs / Joués",
-      "Matchs / Gagnés",
-      "Matchs / Perdus",
-      "Résultats / 3-0",
-      "Ratio sets",
-    ];
-    table.rows = [
-      {
-        sourceName: "Official compact team",
-        position: 1,
-        team: { id: sportingId, name: "Effective team" },
-        statistics: {
-          Points: "18",
-          "Matchs / Joués": "10",
-          "Matchs / Gagnés": "7",
-          "Matchs / Perdus": "3",
-          "Résultats / 3-0": "999",
-          "Ratio sets": "888",
-        },
+it("limits the standings and their accessible labels to Pts and J/G/P", async () => {
+  // Given
+  table.columns = [
+    "Points",
+    "Matchs / Joués",
+    "Matchs / Gagnés",
+    "Matchs / Perdus",
+    "Résultats / 3-0",
+    "Ratio sets",
+  ];
+  table.rows = [
+    {
+      sourceName: "Official compact team",
+      position: 1,
+      team: { id: sportingId, name: "Effective team" },
+      statistics: {
+        Points: "18",
+        "Matchs / Joués": "10",
+        "Matchs / Gagnés": "7",
+        "Matchs / Perdus": "3",
+        "Résultats / 3-0": "999",
+        "Ratio sets": "888",
       },
-    ];
-    await open(panel());
-    await screen.findByRole("tab", { name: "Classement" });
-    await layoutNativeTabs();
-    await screen.findByRole("link", { name: /Official compact team/ });
+    },
+  ];
 
-    // When
-    if (layout === "cards") {
-      await user.press(
-        screen.getByRole("radio", { name: "Afficher en cartes" }),
-      );
-    }
+  // When
+  await open(panel());
+  await screen.findByRole("tab", { name: "Classement" });
+  await layoutNativeTabs();
 
-    // Then
-    const row = screen.getByRole("link", {
-      name: "Official compact team. Rang 1. Points : 18, Matchs / Joués : 10, Matchs / Gagnés : 7, Matchs / Perdus : 3",
-    });
-    for (const text of ["18", "Pts", "10", "J", "7", "G", "3", "P"]) {
-      expect(within(row).getByText(text)).toBeOnTheScreen();
-    }
-    expect(screen.queryByText("999")).not.toBeOnTheScreen();
-    expect(table.rows[0].statistics["Résultats / 3-0"]).toBe("999");
-    expect(table.columns).toContain("Ratio sets");
-    expect(screen.queryByText("888")).not.toBeOnTheScreen();
-    expect(
-      screen.queryByRole("link", { name: /Résultats \/ 3-0|Ratio sets/ }),
-    ).not.toBeOnTheScreen();
-  },
-);
+  // Then
+  const row = await screen.findByRole("link", {
+    name: "Official compact team. Rang 1. Points : 18, Matchs / Joués : 10, Matchs / Gagnés : 7, Matchs / Perdus : 3",
+  });
+  for (const text of ["18", "Pts", "10", "J", "7", "G", "3", "P"]) {
+    expect(within(row).getByText(text)).toBeOnTheScreen();
+  }
+  expect(screen.queryByText("999")).not.toBeOnTheScreen();
+  expect(table.rows[0].statistics["Résultats / 3-0"]).toBe("999");
+  expect(table.columns).toContain("Ratio sets");
+  expect(screen.queryByText("888")).not.toBeOnTheScreen();
+  expect(
+    screen.queryByRole("link", { name: /Résultats \/ 3-0|Ratio sets/ }),
+  ).not.toBeOnTheScreen();
+});

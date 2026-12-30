@@ -1,3 +1,12 @@
+/** Preserve the published spelling, treating whitespace-only cells as missing. */
+export function publishedStatistic(
+  statistics: Readonly<Record<string, string>>,
+  column: string | undefined,
+) {
+  const value = column ? statistics[column] : undefined;
+  return value?.trim() ? value : undefined;
+}
+
 /** Projects published points and match-count aliases to their compact presentation labels. */
 export function standingColumnLabel(column: string): string {
   switch (column) {

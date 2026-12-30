@@ -46,12 +46,12 @@ Verify the labels for an available or missing division and season through the pa
 
 ### Participant map checks
 
-Compare the selected team with its standings row. On Map, verify the same rank over the lower left of the crest, plain points and the grouped record. With large text and a missing crest, check the full name, Close and “Voir l’équipe”. Try a missing loss count and confirm no proportion is invented. Return from the exact team to the retained scene.
+Compare the selected team with its standings row. On Map, verify the same rank over the lower left of the crest, plain points and the grouped record. With large text and a missing crest, check the full name, Close and “Voir l’équipe”. Try a missing loss count and confirm no proportion is invented. Return from the exact team to the retained scene. A failed refresh preserves selection on recovery. Removing and restoring a team’s location restores its marker without reopening its card.
 
 ### Compact sporting headers
 
-1. Scroll Club Infos partway. From Teams, dismiss then change the season. Teams and both calendars reset together. Infos keeps its position. Check the current season’s team count, including zero. A failed Teams read keeps the selector and hides stale rows and counts. No available seasons means no selector. Open Team on Upcoming, follow “Le club” and return. Without a club the link leaves no gap.
-2. Open the second participation’s exact Pool. Partly fold Standings, switch to Map, then return. Check full collapse on Map and restoration on Standings. Back restores participation, then Club season and position.
+1. Scroll Club Infos partway. From Teams, dismiss then change the season. Teams and both calendars reset together. Infos keeps its position. Check the current season’s team count, including zero. Fail Teams and both calendars separately. Keep the selector usable through retry and hide stale rows and counts. No available seasons means no selector. Open Team on Upcoming, follow “Le club” and return. Without a club the link leaves no gap.
+2. Fail the second participation’s standings. Open its exact Pool from the retained link. Partly fold Standings, switch to Map, then return. Check full collapse on Map and restoration on Standings. Back restores participation, then Club season and position.
 3. Alternate scrolled and untouched tabs. Jump from first to last, swipe one at a time and cancel a swipe. Check a single centered identity, direct transition, each scene's own position, opaque pinned controls, sticky dates and reduced motion.
 4. At 320 points with enlarged text, check distinguishing final words, badge wrapping, compact accessible names, missing artwork and permitted locality. Verify guest invitations, edit rights, follow and unfollow without losing the tab, and independent count failure. Club has no follow action.
 

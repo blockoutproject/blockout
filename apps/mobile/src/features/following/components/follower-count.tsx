@@ -16,17 +16,15 @@ export interface FollowerCountProps {
 export function FollowerCount({ target }: Readonly<FollowerCountProps>) {
   const query = useFollowerCountQuery(target);
   const { colors } = useTheme();
-  const count = query.data?.count;
   const failed = hasReadError(query);
+  const count = failed ? undefined : query.data?.count;
+  const value = count?.toLocaleString("fr-FR");
   const initialLoading = !failed && query.isPending && query.isFetching;
-  const unavailable = failed || count === undefined;
-  let label = initialLoading
+  const label = initialLoading
     ? "Chargement du nombre d’abonnés"
-    : "Nombre d’abonnés indisponible";
-  if (!unavailable) {
-    const plural = count > 1 ? "s" : "";
-    label = `${count.toLocaleString("fr-FR")} abonné${plural}`;
-  }
+    : count === undefined
+      ? "Nombre d’abonnés indisponible"
+      : `${value} abonné${count > 1 ? "s" : ""}`;
   return (
     <View
       accessible
@@ -43,8 +41,8 @@ export function FollowerCount({ target }: Readonly<FollowerCountProps>) {
       {initialLoading ? (
         <TextSkeleton width={tokens.size.icon.md} />
       ) : (
-        <Text style={[tokens.typography.body, { color: colors.icon }]}>
-          {unavailable ? "Indisponible" : count.toLocaleString("fr-FR")}
+        <Text style={[styles.label, { color: colors.text }]}>
+          {value ?? "Indisponible"}
         </Text>
       )}
     </View>
@@ -52,5 +50,12 @@ export function FollowerCount({ target }: Readonly<FollowerCountProps>) {
 }
 
 const styles = StyleSheet.create({
-  value: { flexDirection: "row", alignItems: "center", gap: tokens.spacing.xs },
+  value: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: tokens.spacing.xs,
+    paddingHorizontal: tokens.spacing.lg,
+    maxWidth: "100%",
+  },
+  label: { ...tokens.typography.label, flexShrink: 1 },
 });

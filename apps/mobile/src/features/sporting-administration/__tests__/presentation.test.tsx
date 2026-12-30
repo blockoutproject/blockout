@@ -49,6 +49,10 @@ import {
 import RootLayout from "@/app/_layout";
 import OnboardingRoute from "@/app/onboarding";
 import OperationsLayout from "@/app/(operations)/_layout";
+import RecoveryLayout from "@/app/(recovery)/_layout";
+import SupportLayout from "@/app/(recovery)/support/_layout";
+import SupportRoute from "@/app/(recovery)/support/index";
+import SupportChoiceRoute from "@/app/(recovery)/support/choice";
 import PresentationRoute from "@/app/(operations)/administration/presentation/[kind]/[id]";
 import DivisionCreationRoute from "@/app/(operations)/administration/divisions/new";
 import DivisionRoute from "@/app/(operations)/administration/divisions/[id]";
@@ -265,6 +269,18 @@ afterEach(async () => {
 
 function rememberClient(current: QueryClient) {
   client = current;
+}
+
+async function chooseLogo(user: ReturnType<typeof userEvent.setup>) {
+  jest.mocked(ImagePicker.launchImageLibraryAsync).mockResolvedValueOnce({
+    canceled: false,
+    assets: [
+      { uri: "file:///cache/ImagePicker/source.png", width: 120, height: 60 },
+    ],
+  });
+  await user.press(screen.getByRole("button", { name: "Ajouter un logo" }));
+  await act(nativeImageChoiceAction("Choisir un logo"));
+  await screen.findByRole("image", { name: "Miniature : Logo" });
 }
 
 /** Real form, Query, identity and access owners; only native credentials/images and HTTP are controlled. */
@@ -953,9 +969,11 @@ it("shows the invalid club field without starting a write", async () => {
   ).toBe(false);
 });
 
-it("keeps only unacknowledged contact edits for retry after saving the club name", async () => {
+it("keeps the club logo during upload behind Support and retries only failed contacts", async () => {
   // Given
   stored = { ...initial, kind: "club" };
+  const upload = Promise.withResolvers<Response>();
+  const contacts = Promise.withResolvers<Response>();
   let contactAttempts = 0;
   const acceptedContacts: ClubContactsResponse = {
     ...clubContacts,
@@ -970,39 +988,75 @@ it("keeps only unacknowledged contact edits for retry after saving the club name
     const path = String(url);
     if (path.endsWith("/contacts")) {
       if (options?.method === "PATCH" && ++contactAttempts === 1) {
-        return Promise.resolve(
-          json({ title: "Unavailable", status: 503 }, 503),
-        );
+        return contacts.promise;
       }
       return Promise.resolve(
         json(contactAttempts > 1 ? acceptedContacts : clubContacts),
       );
     }
     if (path.endsWith("/presentation") && options?.method === "PATCH") {
-      stored = {
-        ...initial,
-        kind: "club",
-        names: { ...names, manualName: "New name", effectiveName: "New name" },
-      };
+      return upload.promise;
+    }
+    if (path.endsWith("/logo")) {
+      return Promise.resolve(new Response(mockFile));
     }
     return respond(url, options);
   });
   const user = userEvent.setup();
-  await renderEditor("club");
+  await openRoutes("/", "club");
+  await user.press(
+    await screen.findByRole("button", { name: "Modifier le club" }),
+  );
   const clubName = await screen.findByLabelText("Nom complet personnalisé");
   const postalCode = screen.getByLabelText("Code postal");
   await user.clear(clubName);
   await user.type(clubName, "New name");
   await user.clear(postalCode);
   await user.type(postalCode, "79000");
+  await chooseLogo(user);
 
   // When
   await user.press(screen.getByRole("button", { name: "Enregistrer" }));
+  await waitFor(() =>
+    expect(mockFetch).toHaveBeenCalledWith(
+      expect.stringMatching(/\/presentation$/),
+      expect.objectContaining({ method: "PATCH", body: expect.any(FormData) }),
+    ),
+  );
+  await act(async () => router.push("/support"));
+
+  // Then
+  await screen.findByRole("header", { name: "Assistance et suggestions" });
+  expect(mockFile.delete).not.toHaveBeenCalled();
+  expect(contactAttempts).toBe(0);
+
+  // When
+  const logoUrl = `/clubs/${resourceId}/logo`;
+  stored = {
+    ...initial,
+    kind: "club",
+    names: { ...names, manualName: "New name", effectiveName: "New name" },
+    logo: { ...logo, manualUrl: logoUrl, effectiveUrl: logoUrl },
+  };
+  await act(async () => upload.resolve(json(stored)));
+  await waitFor(() => expect(contactAttempts).toBe(1));
+
+  // Then
+  expect(screen).toHavePathname("/support");
+  expect(mockFile.delete).not.toHaveBeenCalled();
+
+  // When
+  await user.press(screen.getByRole("button", { name: "Fermer" }));
+  await screen.findByRole("button", { name: "Enregistrer", busy: true });
+  await act(async () =>
+    contacts.resolve(json({ title: "Unavailable", status: 503 }, 503)),
+  );
 
   // Then
   await screen.findByText(
     "La présentation a été enregistrée. L’enregistrement des coordonnées n’a pas pu être confirmé.",
   );
+  expect(mockFile.delete).toHaveBeenCalledTimes(1);
   expect(screen.queryByText("Présentation enregistrée.")).not.toBeOnTheScreen();
   expect(screen.getByLabelText("Nom complet personnalisé")).toHaveDisplayValue(
     "New name",
@@ -1013,27 +1067,19 @@ it("keeps only unacknowledged contact edits for retry after saving the club name
   await user.press(screen.getByRole("button", { name: "Enregistrer" }));
 
   // Then
-  expect(
-    await screen.findByText("Présentation enregistrée."),
-  ).toBeOnTheScreen();
-  await waitFor(() =>
-    expect(
-      screen.queryByText("Modifications non enregistrées"),
-    ).not.toBeOnTheScreen(),
-  );
+  await screen.findByRole("button", { name: "Modifier le club" });
+  expect(screen.getByText("Présentation enregistrée.")).toBeOnTheScreen();
   const writes = mockFetch.mock.calls.filter(
     ([, options]) => options?.method === "PATCH",
   );
-  expect(
-    writes.filter(([url]) => String(url).endsWith("/presentation")),
-  ).toHaveLength(1);
-  const contactWrites = writes.filter(([url]) =>
-    String(url).endsWith("/contacts"),
-  );
-  expect(contactWrites).toHaveLength(2);
-  expect(JSON.parse(String(contactWrites[1]?.[1]?.body))).toEqual({
-    postalCode: { mode: "manual", value: "79000" },
-  });
+  expect(writes).toHaveLength(3);
+  expect((writes[0][1]?.body as FormData).get("image")).toBeInstanceOf(Blob);
+  for (const [url, options] of writes.slice(1)) {
+    expect(String(url)).toMatch(/\/contacts$/);
+    expect(JSON.parse(String(options?.body))).toEqual({
+      postalCode: { mode: "manual", value: "79000" },
+    });
+  }
 });
 
 it("shows the failed contact read while presentation is pending and retries only contacts", async () => {
@@ -2209,6 +2255,11 @@ async function openRoutes(
       _layout: () => <RootLayout />,
       onboarding: OnboardingRoute,
       access: AccessProbe,
+      "(recovery)/_layout": RecoveryLayout,
+      "(recovery)/sign-in": () => null,
+      "(recovery)/support/_layout": SupportLayout,
+      "(recovery)/support/index": SupportRoute,
+      "(recovery)/support/choice": SupportChoiceRoute,
       "(ordinary)/_layout": () => (
         <Stack screenOptions={{ headerShown: false }} />
       ),
@@ -2342,15 +2393,7 @@ it("enters the real protected route with only the presentation grant and confirm
   // When
   await user.clear(screen.getByLabelText("Nom complet personnalisé"));
   await user.type(screen.getByLabelText("Nom complet personnalisé"), "Unsaved");
-  jest.mocked(ImagePicker.launchImageLibraryAsync).mockResolvedValue({
-    canceled: false,
-    assets: [
-      { uri: "file:///cache/ImagePicker/source.png", width: 120, height: 60 },
-    ],
-  });
-  await user.press(screen.getByRole("button", { name: "Ajouter un logo" }));
-  await act(nativeImageChoiceAction("Choisir un logo"));
-  await screen.findByRole("image", { name: "Miniature : Logo" });
+  await chooseLogo(user);
   await act(async () => router.back());
 
   // Then
@@ -2448,15 +2491,7 @@ it("drops the draft and releases its logo when revoked grants remove the protect
     screen.getByLabelText("Nom complet personnalisé"),
     "Local draft",
   );
-  jest.mocked(ImagePicker.launchImageLibraryAsync).mockResolvedValue({
-    canceled: false,
-    assets: [
-      { uri: "file:///cache/ImagePicker/source.png", width: 120, height: 60 },
-    ],
-  });
-  await user.press(screen.getByRole("button", { name: "Ajouter un logo" }));
-  await act(nativeImageChoiceAction("Choisir un logo"));
-  await screen.findByRole("image", { name: "Miniature : Logo" });
+  await chooseLogo(user);
 
   // When
   permissions = {};
@@ -2968,15 +3003,7 @@ it("deletes a removed logo copy after the picker loan was released", async () =>
   const user = userEvent.setup();
   await renderEditor();
   await screen.findByDisplayValue("Current name");
-  jest.mocked(ImagePicker.launchImageLibraryAsync).mockResolvedValue({
-    canceled: false,
-    assets: [
-      { uri: "file:///cache/ImagePicker/source.png", width: 120, height: 60 },
-    ],
-  });
-  await user.press(screen.getByRole("button", { name: "Ajouter un logo" }));
-  await act(nativeImageChoiceAction("Choisir un logo"));
-  await screen.findByRole("image", { name: "Miniature : Logo" });
+  await chooseLogo(user);
 
   // When
   await user.press(screen.getByRole("button", { name: "Modifier le logo" }));
@@ -3020,15 +3047,7 @@ it.each([
     } else {
       await screen.findByDisplayValue("Current name");
     }
-    jest.mocked(ImagePicker.launchImageLibraryAsync).mockResolvedValue({
-      canceled: false,
-      assets: [
-        { uri: "file:///cache/ImagePicker/source.png", width: 120, height: 60 },
-      ],
-    });
-    await user.press(screen.getByRole("button", { name: "Ajouter un logo" }));
-    await act(nativeImageChoiceAction("Choisir un logo"));
-    await screen.findByRole("image", { name: "Miniature : Logo" });
+    await chooseLogo(user);
     const response = Promise.withResolvers<Response>();
     mockFetch.mockImplementation((url, options) =>
       options?.method === method ? response.promise : respond(url, options),
