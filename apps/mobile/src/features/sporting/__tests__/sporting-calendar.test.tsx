@@ -77,6 +77,19 @@ let client: QueryClient;
 let publicClient: QueryClient;
 let calendar: MatchCalendarResponse;
 
+function mockDeviceZone() {
+  const device = { timeZone: "Europe/Paris" };
+  const DateTimeFormat = Intl.DateTimeFormat;
+  jest.spyOn(Intl, "DateTimeFormat").mockImplementation(
+    (locales, options) =>
+      new DateTimeFormat(locales, {
+        ...options,
+        timeZone: options?.timeZone ?? device.timeZone,
+      }),
+  );
+  return device;
+}
+
 function captureClient(current: QueryClient) {
   client = current;
 }
@@ -593,17 +606,7 @@ it("keeps a disabled calendar idle without a loading announcement or an admitted
 
 it("uses the device zone on the first active calendar attempt after a deferred mount", async () => {
   // Given: the real calendar stays mounted but inactive while the device travels.
-  let deviceZone = "Europe/Paris";
-  const DateTimeFormat = Intl.DateTimeFormat;
-  jest.spyOn(Intl, "DateTimeFormat").mockImplementation((locales, options) => {
-    const formatter = new DateTimeFormat(locales, options);
-    const resolved = formatter.resolvedOptions();
-    jest.spyOn(formatter, "resolvedOptions").mockImplementation(() => ({
-      ...resolved,
-      timeZone: deviceZone,
-    }));
-    return formatter;
-  });
+  const device = mockDeviceZone();
   mockFetch.mockImplementation(async (url: string) =>
     new URL(url).pathname.endsWith("/application-access")
       ? Response.json(applicationAccessResponse())
@@ -628,7 +631,7 @@ it("uses the device zone on the first active calendar attempt after a deferred m
       ([url]) => new URL(url).pathname === "/matches",
     ),
   ).toHaveLength(0);
-  deviceZone = "America/New_York";
+  device.timeZone = "America/New_York";
 
   // When
   await view.rerender(
@@ -652,17 +655,7 @@ it("uses the device zone on the first active calendar attempt after a deferred m
 
 it("retains the first attempted zone through departure, failure and explicit Retry despite travel", async () => {
   // Given: the first active attempt is held at the HTTP boundary after a deferred mount.
-  let deviceZone = "Europe/Paris";
-  const DateTimeFormat = Intl.DateTimeFormat;
-  jest.spyOn(Intl, "DateTimeFormat").mockImplementation((locales, options) => {
-    const formatter = new DateTimeFormat(locales, options);
-    const resolved = formatter.resolvedOptions();
-    jest.spyOn(formatter, "resolvedOptions").mockImplementation(() => ({
-      ...resolved,
-      timeZone: deviceZone,
-    }));
-    return formatter;
-  });
+  const device = mockDeviceZone();
   const pending = Promise.withResolvers<Response>();
   let firstAttempt = true;
   let unavailable = true;
@@ -693,7 +686,7 @@ it("retains the first attempted zone through departure, failure and explicit Ret
   );
   await layoutNativeTabs();
   expect(screen.queryByRole("alert")).not.toBeOnTheScreen();
-  deviceZone = "America/New_York";
+  device.timeZone = "America/New_York";
 
   try {
     // When: travel continues while the first active attempt is still pending.
@@ -705,7 +698,7 @@ it("retains the first attempted zone through departure, failure and explicit Ret
       </CalendarTab>,
     );
     await screen.findByRole("progressbar", { name: "Chargement des matchs" });
-    deviceZone = "Asia/Tokyo";
+    device.timeZone = "Asia/Tokyo";
     await view.rerender(
       <CalendarTab>
         <SportingCalendar
@@ -882,19 +875,16 @@ it("keeps pagination unavailable while a successful first-page replacement is pe
   ).toHaveLength(2);
 });
 
-it("selects normal new-zone loading and error before an explicit retry", async () => {
+it("updates retained times on return and regroups days only after an explicit refresh", async () => {
   // Given
-  let deviceZone = "Europe/Paris";
-  const DateTimeFormat = Intl.DateTimeFormat;
-  jest.spyOn(Intl, "DateTimeFormat").mockImplementation((locales, options) => {
-    const formatter = new DateTimeFormat(locales, options);
-    const resolved = formatter.resolvedOptions();
-    jest.spyOn(formatter, "resolvedOptions").mockImplementation(() => ({
-      ...resolved,
-      timeZone: deviceZone,
-    }));
-    return formatter;
-  });
+  const device = mockDeviceZone();
+  const events = jest.spyOn(AppState, "addEventListener");
+  calendar.days[0].pools[0].matches[0].schedule = {
+    localDate: "2026-09-20",
+    instant: "2026-09-20T00:30:00+02:00",
+    timeZone: "Europe/Paris",
+    observedAt: calendar.evaluatedAt,
+  };
   await render(
     <CalendarTab>
       <SportingCalendar
@@ -904,10 +894,28 @@ it("selects normal new-zone loading and error before an explicit retry", async (
     { wrapper: Providers },
   );
   await layoutNativeTabs();
-  await screen.findByRole("link", { name: /Ouvrir le match Home - Away/ });
+  await screen.findByRole("link", { name: /Home - Away, 00h30/ });
   const pending = Promise.withResolvers<Response>();
   mockFetch.mockClear().mockReturnValue(pending.promise);
-  deviceZone = "America/New_York";
+
+  // When
+  device.timeZone = "America/New_York";
+  await act(() => {
+    events.mock.calls.forEach(([event, listener]) => {
+      if (event === "change") {
+        listener("active");
+      }
+    });
+  });
+
+  // Then
+  expect(
+    screen.getByRole("link", { name: /Home - Away, 18h30/ }),
+  ).toBeOnTheScreen();
+  expect(
+    screen.getByRole("header", { name: "Dimanche 20 septembre 2026" }),
+  ).toBeOnTheScreen();
+  expect(mockFetch).not.toHaveBeenCalled();
 
   // When
   await fireEvent(screen.getByLabelText("Actualiser les données"), "refresh");
@@ -937,7 +945,7 @@ it("selects normal new-zone loading and error before an explicit retry", async (
 
   // When
   mockFetch.mockImplementation(async () =>
-    Response.json({ ...calendar, timeZone: deviceZone, days: [] }),
+    Response.json({ ...calendar, timeZone: device.timeZone, days: [] }),
   );
   await userEvent.press(screen.getByRole("button", { name: "Réessayer" }));
 
@@ -1420,7 +1428,6 @@ it("loads calendar tabs lazily and refreshes only the active calendar through ge
 
     return Promise.resolve(Response.json(calendarResponse()));
   });
-  const events = jest.spyOn(AppState, "addEventListener");
   await render(<TeamScreen teamId={sportingId} />, { wrapper: Providers });
   await screen.findByRole("tab", { name: "À venir" });
   await layoutNativeTabs();
@@ -1428,13 +1435,6 @@ it("loads calendar tabs lazily and refreshes only the active calendar through ge
   const requests = mockFetch.mock.calls.length;
 
   // When
-  await act(() => {
-    events.mock.calls.forEach(([event, listener]) => {
-      if (event === "change") {
-        listener("active");
-      }
-    });
-  });
   await fireEvent(screen.getByLabelText("Actualiser les données"), "refresh");
   await waitFor(() => expect(mockFetch.mock.calls.length).toBe(requests + 1));
 

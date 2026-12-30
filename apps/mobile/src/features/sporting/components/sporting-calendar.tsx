@@ -89,7 +89,7 @@ export interface SportingCalendarViewProps {
   };
   /** The open Pool's own calendar already represents this destination. */
   currentPoolId?: string;
-  active?: boolean;
+  active: boolean;
   timeZone: string;
   onTimeZoneChange: (timeZone: string) => void;
   emptyState?: ReactNode;
@@ -101,7 +101,7 @@ export interface SportingCalendarViewProps {
 export function SportingCalendarView(
   props: Readonly<SportingCalendarViewProps>,
 ) {
-  const reveal = useContentReveal(props.active ?? true);
+  const reveal = useContentReveal(props.active);
   return (
     <CalendarViewport
       key={hashKey(props.queryKey)}
@@ -124,7 +124,7 @@ function CalendarViewport({
   queryKey,
   calendar,
   currentPoolId,
-  active = true,
+  active,
   timeZone,
   onTimeZoneChange,
   emptyState,

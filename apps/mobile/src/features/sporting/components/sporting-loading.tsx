@@ -14,7 +14,10 @@ export function SportingTabsLoading({
   calendar,
 }: Readonly<{ label: string; calendar: boolean }>) {
   return (
-    <LoadingGroup label={label} style={styles.body}>
+    <LoadingGroup
+      label={label}
+      style={calendar ? styles.calendar : styles.body}
+    >
       <IdentitySkeleton />
       {calendar ? <CalendarSkeleton /> : <StandingsSkeleton />}
     </LoadingGroup>
@@ -45,14 +48,14 @@ export function ClubInformationSkeleton() {
 }
 
 function IdentitySkeleton({ club = false }: Readonly<{ club?: boolean }>) {
-  const { logo, pending } = tokens.sporting.identity;
+  const { logo, pendingBadgeHeight } = tokens.sporting.identity;
   const { fontScale } = useWindowDimensions();
   const badge = {
-    height: pending.badgeHeight * fontScale,
+    height: pendingBadgeHeight * fontScale,
     radius: tokens.radius.badge,
   };
   return (
-    <>
+    <View style={styles.body}>
       <View style={styles.identity}>
         <LogoSkeleton size={logo} />
         <TextSkeleton role="sportingTitle" width="62%" />
@@ -73,11 +76,11 @@ function IdentitySkeleton({ club = false }: Readonly<{ club?: boolean }>) {
       <View style={styles.row}>
         {[0, 1, 2, 3].map((key) => (
           <View key={key} style={styles.tab}>
-            <Skeleton height={pending.tabHeight} />
+            <Skeleton height={tokens.layout.selection.tabIndicatorHeight} />
           </View>
         ))}
       </View>
-    </>
+    </View>
   );
 }
 
@@ -89,8 +92,9 @@ const styles = StyleSheet.create({
     gap: tokens.spacing.sm,
     width: "100%",
   },
-  tab: { flex: 1 },
+  tab: { flex: 1, paddingVertical: tokens.layout.selection.tabVerticalInset },
   follow: { width: "46%" },
   body: { gap: tokens.spacing.lg },
+  calendar: { gap: tokens.layout.content.start },
   information: { gap: tokens.layout.section.titleGap },
 });

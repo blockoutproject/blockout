@@ -243,6 +243,7 @@ const radius = {
 
 const slant = [{ skewX: "-6deg" }];
 const scoreSize = 40;
+const tabIndicatorHeight = 40;
 const touch = { minimum: Platform.OS === "android" ? 48 : 44 };
 
 /** Core, Typography, Motion and Platform roles share a typed token structure. */
@@ -272,7 +273,8 @@ export const tokens = {
     selection: {
       tabRadius: radius.scoreCompact,
       tabInset: spacing.md,
-      tabVerticalInset: (touch.minimum - 40) / 2,
+      tabIndicatorHeight,
+      tabVerticalInset: (touch.minimum - tabIndicatorHeight) / 2,
       capsuleRadius: radius.panelInset,
       checkedStroke: 2.75,
     },
@@ -375,7 +377,7 @@ export const tokens = {
       headerHeight: 60,
       logo: 96,
       compactLogo: 32,
-      pending: { badgeHeight: 22, tabHeight: 34 },
+      pendingBadgeHeight: 22,
       inset: 14,
       divisionInset: 3,
       linkInset: 5,
