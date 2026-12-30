@@ -285,7 +285,7 @@ function ModerationQueueRow({
   item,
 }: Readonly<{ item: StreamModerationItemResponse }>) {
   const { colors } = useTheme();
-  const match = item.match;
+  const { match, counts } = item;
   return (
     <Link
       href={{
@@ -301,11 +301,19 @@ function ModerationQueueRow({
         <ModerationMatchContext match={match} showMatchLink={false}>
           <View style={[styles.badges, { borderColor: colors.border }]}>
             {[
-              [item.counts.active, "actif"],
-              [item.counts.pending, "en attente"],
-              [item.counts.reports, "signalements"],
-              [item.counts.hidden, "masqué"],
-              [item.counts.rejected, "refusés (historique)"],
+              [counts.active, "actif"],
+              [counts.pending, "en attente"],
+              [
+                counts.reports,
+                counts.reports === 1 ? "signalement" : "signalements",
+              ],
+              [counts.hidden, "masqué"],
+              [
+                counts.rejected,
+                counts.rejected === 1
+                  ? "refusé (historique)"
+                  : "refusés (historique)",
+              ],
             ]
               .filter(([count]) => count !== 0)
               .map(([count, label]) => (
