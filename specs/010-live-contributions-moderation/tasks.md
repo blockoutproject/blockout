@@ -215,8 +215,8 @@ description: "Implementation tasks for F08 live contributions and moderation"
 
 ## Match entry
 
-- [ ] T072 [P] [US2] Check the [entry rules](spec.md#versions-ownership-and-proposals) in `apps/mobile/src/features/contributions/__tests__/contribution-entry.test.tsx`. Cover absence, proposal, exact owner, another author, guest, professional link, account change and unresolved ownership. Keep `apps/mobile/src/features/contributions/components/contribution-entry.tsx` as the sole role decision. Reuse its existing actions and remove unused presentation code only after checking consumers.
-- [ ] T073 [US4] With [F03 T282](../007-sporting-consultation/tasks.md#match-and-broadcast-access), run [Match entry cases](quickstart.md#reads-and-mobile) on iOS and Android. Check exact-version reporting and separate personal history, then verify return, Retry and no replay after sign-in. Record any unverified handoff.
+- [x] T072 [P] [US2] Check the [entry rules](spec.md#versions-ownership-and-proposals) in `apps/mobile/src/features/contributions/__tests__/contribution-entry.test.tsx`. Cover absence, proposal, exact owner, another author, guest, professional link, account change and unresolved ownership. Keep `apps/mobile/src/features/contributions/components/contribution-entry.tsx` as the sole role decision. Reuse its existing actions and remove unused presentation code only after checking consumers.
+- [x] T073 [US4] With [F03 T282](../007-sporting-consultation/tasks.md#match-and-broadcast-access), run [Match entry cases](quickstart.md#reads-and-mobile) on iOS and Android. Check exact-version reporting and separate personal history, then verify return, Retry and no replay after sign-in. Record any unverified handoff.
 
 ## Dependencies & Execution Order
 

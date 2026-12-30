@@ -135,13 +135,13 @@ Calendars consume [F13’s read and continuation convention](../003-shared-quali
 
 ### Match presentation
 
-Keep the summary and all set scores in the existing `PageScrollView`. Share the division gradient, round artwork and score treatment with the sporting identities and calendar. Use equal flexible team columns around the intrinsic center. Keep the two Team links in the summary and the exact Pool link in “Informations”. Reuse Club’s open rows and F13 section spacing. Omit absent sections and their gaps.
+Keep the summary and all set scores in the existing `PageScrollView`. Share the division gradient, round artwork and score treatment with the sporting identities and calendar. Give each team an equal column around the time, notation or score. Match and the calendar share the team layout, paired digits and accessible score. When text leaves too little width, align the center with the crests and let the names use the space beneath it. Preserve either published total independently. Keep the two Team links in the summary and the exact Pool link in “Informations”. Reuse Club’s open rows and F13 section spacing. Omit absent sections and their gaps.
 
-Use [F13’s opaque sporting header](../003-shared-quality/plan.md#native-paging-and-scroll-composition) with the existing page offset. In the compact `PageHeader`, reuse the summary’s `matchStatusLabel` between the ordered logos and in the accessible title with both team names. Retire the separate `matchHeaderLabel` score formatter.
+Use [F13’s opaque sporting header](../003-shared-quality/plan.md#native-paging-and-scroll-composition) with the existing page offset. In the compact `PageHeader`, reuse the summary’s `matchStatusLabel` between the ordered logos and in the accessible title with both team names. Measure the summary so that wrapping and text size determine when the compact identity takes over.
 
 Place `MatchLinks` at the curved transition, before available sets. Use [F08’s entry](../010-live-contributions-moderation/plan.md#mobile-state-and-failures) for ownership, optional eligibility, report and history. Withhold viewing until indispensable ownership is resolved. A failed required read uses Match recovery. Optional eligibility failure leaves public content usable. Preserve the existing safe URL and native handoff for the displayed version. Guests keep public viewing. Professional links stay independent.
 
-Use one ordered set sequence and size the groups from available width and enlarged text. Keep five together when legible, otherwise balance them under [FR-019](spec.md#results-standings-and-maps). Retain accessible set numbers and team order without duplicate team links. Remove unused panel, artwork and loading branches as their last consumers move.
+Use one ordered set sequence and size the groups from available width and enlarged text. Keep five together when legible, otherwise balance them under [FR-019](spec.md#results-standings-and-maps). Retain accessible set numbers and team order without duplicate team links.
 
 ### Calendar presentation
 
@@ -171,7 +171,7 @@ Map’s dedicated refresh uses the shared icon action and actual native progress
 
 Match details project the qualified calendar URL of the exact pool from F01/F02. The FFVB destination is its official pool calendar; the LNV destination is its official phase calendar and may be shared by several groups in that phase. The existing `officialCalendarUrl` and native Source action handle both. A match without a usable value omits the action.
 
-Information sheets are independent of results. Scoresheets and professional statistics PDFs require the published definitive result and their own qualified reference. An official result is definitive unless contrary source evidence exists; no extra confirmation stage is introduced. The statistics PDF is read as a document, not parsed into a new product feature.
+The mobile Match rows and the open reader use the same eligibility check on each update. Close the reader and release its file if eligibility ends, even when the reference remains. Information sheets are independent of results. Scoresheets and professional statistics PDFs require the published definitive result and their own qualified reference. An official result is definitive unless contrary source evidence exists; no extra confirmation stage is introduced. The statistics PDF is read as a document, not parsed into a new product feature.
 
 F01 reads the applicable LNV XML index once per eligible pass solely for document codes. Explicit verified team associations, season/championship context and unique exact participants/date qualify the link to the DataProject match. Preserve an established association through rescheduling until a qualified explicit withdrawal removes that named reference; never substitute this code for match identity. Missing mappings or unsupported historical coverage mean no reference. Published DataProject PDF links are extracted by ordinary HTTP form navigation; no browser runtime, guessed blob URL or extra scheduler.
 
