@@ -101,12 +101,16 @@ afterEach(async () => {
 it.each([
   {
     name: "before the match",
+    streamUrl: "https://www.youtube.com/watch?v=fixture-259&t=15",
+    provider: "YouTube",
     category: "upcoming",
     result: undefined,
     viewingAction: "Regarder le live",
   },
   {
     name: "with a provisional score",
+    streamUrl: "https://www.twitch.tv/fixture",
+    provider: "Twitch",
     viewingAction: "Regarder le live",
     category: "upcoming",
     result: {
@@ -118,12 +122,16 @@ it.each([
   },
   {
     name: "past the cutoff without a score",
+    streamUrl: "https://fb.watch/fixture",
+    provider: "Facebook",
     viewingAction: "Regarder la rediffusion",
     category: "completed",
     result: undefined,
   },
   {
     name: "with a final score",
+    streamUrl: "https://youtu.be/fixture-259",
+    provider: "YouTube",
     viewingAction: "Regarder la rediffusion",
     category: "completed",
     result: {
@@ -135,11 +143,11 @@ it.each([
   },
 ] as const)(
   "offers the match category’s viewing action $name",
-  async ({ category, result, viewingAction }) => {
+  async ({ category, result, viewingAction, streamUrl, provider }) => {
     // Given
     detail = {
       ...detail,
-      streamUrl: "https://www.youtube.com/watch?v=fixture-259&t=15",
+      streamUrl,
       streamContributionId: "00000000-0000-4000-8000-000000000259",
       match: { ...detail.match, category, result },
     };
@@ -152,11 +160,20 @@ it.each([
     await user.press(link);
 
     // Then
+    expect(screen.getAllByRole("link", { name: /^Regarder / })).toEqual([link]);
     expect(
-      screen.getByRole("header", { name: "Lien de diffusion" }),
-    ).toBeOnTheScreen();
+      screen.queryByRole("button", {
+        name: /^(Proposer un lien|Modifier le lien)$/,
+      }),
+    ).toBeNull();
+    expect(screen.queryByText("Lien de diffusion")).toBeNull();
     expect(
-      screen.getByHintText("Ouvrir le lien de diffusion en dehors de Blockout"),
+      screen.queryByText(new URL(streamUrl).hostname, { exact: false }),
+    ).toBeNull();
+    expect(
+      screen.getByHintText(
+        `Ouvrir le lien de diffusion sur ${provider} en dehors de Blockout`,
+      ),
     ).toBe(link);
     expect(open).toHaveBeenCalledWith(detail.streamUrl);
   },
@@ -199,11 +216,14 @@ it("offers only the published official calendar and no invented stream destinati
 
   // When
   await user.press(
-    await screen.findByRole("link", { name: /Source.*Calendrier officiel/ }),
+    await screen.findByRole("link", { name: "Calendrier officiel" }),
   );
 
   // Then
   expect(open).toHaveBeenCalledWith(detail.officialCalendarUrl);
+  expect(
+    screen.getByRole("header", { name: "Documents et liens" }),
+  ).toBeOnTheScreen();
   expect(
     screen.queryByRole("link", { name: /^Regarder / }),
   ).not.toBeOnTheScreen();

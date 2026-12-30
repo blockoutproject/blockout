@@ -8,6 +8,7 @@ import {
   screen,
   userEvent,
   waitFor,
+  within,
 } from "@testing-library/react-native";
 import { AppState, type AppStateStatus } from "react-native";
 import { layoutNativeTabs } from "@/shared/native/test-support/tab-view-native";
@@ -158,9 +159,7 @@ it("rereads the current match when its route regains focus and applies accepted 
   await opened.rerender(<MatchScreen matchId={sportingId} focused />);
 
   // Then
-  expect(
-    await screen.findByRole("link", { name: "Home - Score domicile : 3" }),
-  ).toBeOnTheScreen();
+  expect(await screen.findByLabelText("Score : 3 à 1")).toBeOnTheScreen();
   expect(screen.getAllByText(/2 novembre 2026/).length).toBeGreaterThan(0);
   expect(
     screen.getByRole("link", { name: "Regarder la rediffusion" }),
@@ -237,14 +236,24 @@ it("rereads on foreground only while focused, then applies result withdrawal on 
     observedAt: "2026-10-30T12:00:00Z",
   };
   detail.match.category = "completed";
+  detail.documents = [
+    {
+      kind: "information",
+      url: `/matches/${sportingId}/documents/information`,
+    },
+    { kind: "scoresheet", url: `/matches/${sportingId}/documents/scoresheet` },
+    { kind: "statistics", url: `/matches/${sportingId}/documents/statistics` },
+  ];
 
   // When
   await act(() => listeners.forEach((listener) => listener("active")));
 
   // Then
+  expect(await screen.findByLabelText("Score : 3 à 2")).toBeOnTheScreen();
   expect(
-    await screen.findByRole("link", { name: "Home - Score domicile : 3" }),
+    screen.getByRole("link", { name: "Feuille de match" }),
   ).toBeOnTheScreen();
+  expect(screen.getByRole("link", { name: "Statistiques" })).toBeOnTheScreen();
   expect(
     mockFetch.mock.calls.filter(([url]) =>
       String(url).endsWith(`/matches/${sportingId}`),
@@ -270,10 +279,20 @@ it("rereads on foreground only while focused, then applies result withdrawal on 
   await fireEvent(screen.getByLabelText("Actualiser les données"), "refresh");
 
   // Then
-  expect(await screen.findByText("Résultat indisponible")).toBeOnTheScreen();
   expect(
-    screen.queryByRole("link", { name: "Home - Score domicile : 3" }),
-  ).not.toBeOnTheScreen();
+    await screen.findByRole("header", {
+      name: "Home - Résultat indisponible - Away",
+    }),
+  ).toBeOnTheScreen();
+  const score = screen.getByLabelText("Score indisponible");
+  expect(within(score).getAllByText("-")).toHaveLength(2);
+  expect(screen.queryByLabelText("Score : 3 à 2")).not.toBeOnTheScreen();
+  expect(
+    screen.queryByRole("link", { name: /Feuille de match|Statistiques/ }),
+  ).toBeNull();
+  expect(
+    screen.getByRole("link", { name: "Fiche d’information" }),
+  ).toBeOnTheScreen();
 });
 
 it("withdraws refused match facts at foreground and keeps them absent if the next explicit read fails", async () => {
@@ -290,7 +309,8 @@ it("withdraws refused match facts at foreground and keeps them absent if the nex
 
   // When
   await act(() => listeners.forEach((listener) => listener("active")));
-  await screen.findByRole("alert");
+  await screen.findByRole("alert", { name: "Fiche indisponible" });
+  expect(screen.getByRole("header", { name: "Le match" })).toBeOnTheScreen();
   mockFetch.mockImplementation((url: string) =>
     url.endsWith(`/matches/${sportingId}`)
       ? Promise.reject(new TypeError("offline"))
@@ -309,8 +329,14 @@ it("withdraws refused match facts at foreground and keeps them absent if the nex
   expect(screen.getByRole("alert")).toBeOnTheScreen();
 });
 
-it("reveals Match information in the third slot when a covered read withdraws the score before entry", async () => {
+it("reveals Match documents in the third slot after a covered read withdraws the sets", async () => {
   // Given: the first read finishes after another route covers Match.
+  detail.documents = [
+    {
+      kind: "information",
+      url: `/matches/${sportingId}/documents/information`,
+    },
+  ];
   const firstRead = Promise.withResolvers<Response>();
   mockFetch.mockImplementation((url: string) =>
     url.endsWith(`/matches/${sportingId}`) ? firstRead.promise : reads(url),
@@ -321,6 +347,10 @@ it("reveals Match information in the third slot when a covered read withdraws th
     firstRead.resolve(
       Response.json({
         ...detail,
+        sets: {
+          items: [{ home: 25, away: 20 }],
+          observedAt: "2026-10-26T19:00:00Z",
+        },
         match: {
           ...detail.match,
           category: "completed",
@@ -334,9 +364,9 @@ it("reveals Match information in the third slot when a covered read withdraws th
       }),
     ),
   );
-  const score = await screen.findByText("Score");
+  const score = await screen.findByLabelText("Set 1 : 25 à 20");
 
-  // Native layout belongs to the enclosing card, its content and its scroll viewport.
+  // Native layout belongs to each section, the content and its scroll viewport.
   type Host = ReturnType<typeof screen.getByText>;
 
   function layoutHost(node: Host | null): Host {
@@ -349,32 +379,26 @@ it("reveals Match information in the third slot when a covered read withdraws th
     return node;
   }
 
-  const content = layoutHost(layoutHost(score).parent);
+  const information = layoutHost(screen.getByText("Informations"));
+  const content = layoutHost(information.parent);
   const motion = jest.spyOn(Reanimated, "withTiming");
-  const reportLayout = (node: Host, y: number, height: number) =>
+  const reportLayout = (node: Host | null, y: number, height: number) =>
     fireEvent.layout(layoutHost(node), { x: 0, y, width: 390, height });
-  await reportLayout(layoutHost(content.parent), 0, 844);
+  await reportLayout(content.parent, 0, 844);
   await reportLayout(content, 0, 650);
-  await reportLayout(screen.getByText("Home"), 0, 180);
-  await reportLayout(score, 200, 130);
-  await reportLayout(
-    screen.getByRole("header", { name: "Lien de diffusion" }),
-    350,
-    120,
-  );
-  await reportLayout(screen.getByText("Informations"), 490, 260);
+  // The summary and the set ribbon also measure themselves within their sections.
+  await reportLayout(layoutHost(screen.getByText("Home")).parent, 0, 180);
+  await reportLayout(layoutHost(score).parent, 200, 130);
+  await reportLayout(information, 350, 120);
+  await reportLayout(screen.getByText("Documents et liens"), 490, 160);
 
   // When: Query accepts the withdrawal on reconnect while Match is still covered.
   mockFetch.mockImplementation(reads);
   await act(() => onlineManager.setOnline(false));
   await act(() => onlineManager.setOnline(true));
-  await waitFor(() => expect(screen.queryByText("Score")).toBeNull());
-  await reportLayout(
-    screen.getByRole("header", { name: "Lien de diffusion" }),
-    200,
-    120,
-  );
-  await reportLayout(screen.getByText("Informations"), 340, 260);
+  await waitFor(() => expect(screen.queryByLabelText(/^Set \d/)).toBeNull());
+  await reportLayout(screen.getByText("Informations"), 200, 120);
+  await reportLayout(screen.getByText("Documents et liens"), 340, 160);
   expect(motion).not.toHaveBeenCalled();
   await opened.rerender(<MatchScreen matchId={sportingId} focused />);
 
@@ -449,7 +473,7 @@ it("retains an already loaded calendar across match focus/foreground reads witho
       <MatchScreen matchId={sportingId} focused />
     </>,
   );
-  await screen.findByRole("link", { name: "Home - Score domicile : 3" });
+  await screen.findByLabelText("Score : 3 à 0");
   await act(() => listeners.forEach((listener) => listener("active")));
   await waitFor(() => expect(client.isFetching()).toBe(0));
 

@@ -59,7 +59,8 @@ Compare the selected team with its standings row. On Map, verify the same rank o
 
 - Compare upcoming, provisional, unconfirmed, final and unavailable states. At the top, check the time or overall result, including zero, a missing total and exact special notation. Keep time out of the summary date when it occupies the center. Check each Team link, then the Pool name above its division in “Informations”. Match the badge color to the summary.
 - Scroll past the summary and the sets, then return to the top. Verify that neither the overall result nor any row of set scores stays pinned. The opaque compact header shows the same status between the ordered logos, including “Terminé” for a final result. Check both team names and the full status in its accessible title. Verify that Back and permitted actions stay available.
-- Check zero, four and five published sets. Enlarge text until wrapping occurs. Verify team order, four as two pairs and five as three then two when two rows suffice. Missing sets or stream actions leave no gap. Run [F08 role checks](../010-live-contributions-moderation/quickstart.md#reads-and-mobile) on the same Match.
+- Compare YouTube, Twitch and Facebook links with an unrecognized professional address. Check the mark, background color, spoken provider hint and exact opening target. Compare the rim with Team and Pool, the empty curve with Club and the gradient with and without Report. Scroll halfway in both directions and check that both crests stay whole.
+- Check every set count from zero to five. Include 320 dp at 140% text, where three columns may fit but the fourth set needs a second row. At 200%, compare the full team names and score with the originating calendar card. Verify team order, four as two pairs and five as three then two when two rows suffice. Missing sets or stream actions leave no gap. Run [F08 role checks](../010-live-contributions-moderation/quickstart.md#reads-and-mobile) on the same Match.
 
 ### Sporting recovery and match rereads
 
@@ -67,4 +68,4 @@ Compare refusal and network failure. Fail the common detail, a single tab and th
 
 ### Match document cases
 
-Check all three document kinds before and after a confirmed result, including withdrawal. Verify opening, scrolling, zoom, failure, Retry, Close, interruption and temporary-file cleanup. Missing references grant no action. Return to the same Match.
+Check all three document kinds before and after a confirmed result, including withdrawal. While a scoresheet is open, withdraw the definitive result and keep all references. Check that the reader closes, its file is released and only the information sheet remains available. Verify opening, scrolling, zoom, failure, Retry, Close, interruption and temporary-file cleanup. Missing references grant no action. Return to the same Match.

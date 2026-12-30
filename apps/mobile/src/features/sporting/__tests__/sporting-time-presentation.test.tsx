@@ -10,7 +10,7 @@ import { initializeV2Installation } from "@/features/onboarding/initialize-v2-in
 import { mockAuth0 } from "@/features/accounts/test-support/native-auth0";
 import { applicationAccessResponse } from "@/shared/api/test-support/application-access";
 import { matchDetail, sportingId } from "../test-support/consultation-data";
-import { MatchSummary } from "../components/match-summary";
+import { MatchContext } from "../components/match-context";
 import { MatchScreen } from "../screens/match-screen";
 
 jest.mock("@sentry/react-native", () => ({ captureException: jest.fn() }));
@@ -47,6 +47,7 @@ const NativeDateTimeFormat = Intl.DateTimeFormat;
 let deviceZone: string;
 let client: QueryClient;
 let publicClient: QueryClient;
+let detail = matchDetail();
 
 function captureClient(current: QueryClient) {
   client = current;
@@ -70,7 +71,18 @@ beforeEach(() => {
   process.env.EXPO_PUBLIC_AUTH0_CLIENT_ID = "test-client";
   jest.mocked(initializeV2Installation).mockResolvedValue(undefined);
   mockAuth0.hasValidCredentials.mockResolvedValue(false);
-  mockFetch.mockReset();
+  detail = matchDetail();
+  mockFetch
+    .mockReset()
+    .mockImplementation((url: string) =>
+      Promise.resolve(
+        Response.json(
+          new URL(url).pathname.endsWith("/application-access")
+            ? applicationAccessResponse()
+            : detail,
+        ),
+      ),
+    );
 });
 afterEach(async () => {
   await cleanup();
@@ -92,44 +104,38 @@ function Providers({ children }: Readonly<PropsWithChildren>) {
 
 it("renders a readable unchanged date and meaningful unknown-time label", async () => {
   // Given
-  const match = matchDetail().match;
-  match.schedule = {
+  detail.match.schedule = {
     localDate: "2026-09-20",
     observedAt: "2026-09-19T12:00:00Z",
   };
   deviceZone = "America/New_York";
-  mockFetch.mockResolvedValue(Response.json(applicationAccessResponse()));
 
   // When
-  await render(<MatchSummary match={match} />, { wrapper: Providers });
+  await render(<MatchScreen matchId={sportingId} />, { wrapper: Providers });
 
   // Then
-  expect(screen.getByText("20 septembre 2026")).toBeOnTheScreen();
+  expect(await screen.findByText("20 septembre 2026")).toBeOnTheScreen();
+  expect(
+    screen.getByLabelText(
+      /^Date et heure : 20 septembre 2026\s+Heure à définir$/,
+    ),
+  ).toBeOnTheScreen();
   expect(screen.getByText("Heure à définir")).toBeOnTheScreen();
   expect(screen.queryByText(/00h00/)).not.toBeOnTheScreen();
 });
 
 it("updates retained match detail to the current phone zone on foreground return", async () => {
   // Given: the actual screen and generated decoder consume a controlled public match.
-  const detail = matchDetail();
   detail.match.schedule = {
     localDate: "2026-09-20",
     instant: "2026-09-20T00:30:00+02:00",
     timeZone: "Europe/Paris",
     observedAt: "2026-09-19T12:00:00Z",
   };
-  mockFetch.mockImplementation((url: string) =>
-    Promise.resolve(
-      Response.json(
-        new URL(url).pathname.endsWith("/application-access")
-          ? applicationAccessResponse()
-          : detail,
-      ),
-    ),
-  );
   const events = jest.spyOn(AppState, "addEventListener");
   await render(<MatchScreen matchId={sportingId} />, { wrapper: Providers });
-  await screen.findAllByText("20 septembre 2026 à 00h30");
+  await screen.findByText("20 septembre 2026 à 00h30");
+  expect(screen.getByText("00h30")).toBeOnTheScreen();
   const requests = mockFetch.mock.calls.length;
 
   // When
@@ -143,7 +149,9 @@ it("updates retained match detail to the current phone zone on foreground return
   });
 
   // Then: formatting uses the current zone while the match owner also rereads on foreground.
-  expect(screen.getAllByText("19 septembre 2026 à 18h30")).toHaveLength(2);
+  expect(screen.getByText("19 septembre 2026 à 18h30")).toBeOnTheScreen();
+  expect(screen.getByText("19 septembre 2026")).toBeOnTheScreen();
+  expect(screen.getByText("18h30")).toBeOnTheScreen();
   expect(screen.queryByText("20 septembre 2026 à 00h30")).not.toBeOnTheScreen();
   expect(mockFetch).toHaveBeenCalledTimes(requests + 1);
 });
@@ -155,21 +163,16 @@ it.each([
   "keeps a contribution's match context informational at $expectedTime",
   async ({ instant, expectedTime }) => {
     // Given
-    const match = matchDetail().match;
+    const { match } = detail;
     match.schedule = {
       localDate: "2026-09-20",
       observedAt: "2026-09-19T12:00:00Z",
       instant,
     };
-    mockFetch.mockResolvedValue(Response.json(applicationAccessResponse()));
 
     // When
     await render(
-      <MatchSummary
-        match={match}
-        displayTimeZone="America/New_York"
-        presentation="context"
-      />,
+      <MatchContext match={match} displayTimeZone="America/New_York" />,
       { wrapper: Providers },
     );
 
@@ -183,49 +186,28 @@ it.each([
   },
 );
 
-it("announces both accepted scores on their team links when set detail is absent", async () => {
+it("keeps the known time beside the date when the result occupies the center", async () => {
   // Given
-  const match = matchDetail().match;
-  match.result = {
+  detail.match.category = "completed";
+  detail.match.schedule = {
+    localDate: "2026-12-19",
+    instant: "2026-12-19T20:00:00+01:00",
+    timeZone: "Europe/Paris",
+    observedAt: "2026-12-19T22:00:00Z",
+  };
+  detail.match.result = {
     state: "final",
     homeSets: 3,
     awaySets: 0,
-    observedAt: "2026-09-19T12:00:00Z",
+    observedAt: detail.match.schedule.observedAt,
   };
-  mockFetch.mockResolvedValue(Response.json(applicationAccessResponse()));
-
-  // When
-  await render(<MatchSummary match={match} />, { wrapper: Providers });
-
-  // Then
-  expect(
-    screen.getByRole("link", { name: "Home - Score domicile : 3" }),
-  ).toBeOnTheScreen();
-  expect(
-    screen.getByRole("link", { name: "Away - Score extérieur : 0" }),
-  ).toBeOnTheScreen();
-});
-
-it("does not introduce an empty score section on an upcoming match without accepted result or sets", async () => {
-  // Given
-  const detail = matchDetail();
-  mockFetch.mockImplementation((url: string) =>
-    Promise.resolve(
-      Response.json(
-        new URL(url).pathname.endsWith("/application-access")
-          ? applicationAccessResponse()
-          : detail,
-      ),
-    ),
-  );
 
   // When
   await render(<MatchScreen matchId={sportingId} />, { wrapper: Providers });
-  await screen.findByRole("link", {
-    name: `${detail.match.home.name} - Score domicile : indisponible`,
-  });
+  await screen.findByLabelText("Score : 3 à 0");
 
   // Then
-  expect(screen.getByText("À venir")).toBeOnTheScreen();
-  expect(screen.queryByRole("header", { name: "Score" })).not.toBeOnTheScreen();
+  expect(screen.getByText("19 décembre 2026 à 20h")).toBeOnTheScreen();
+  expect(screen.getByText("19 décembre 2026 à 20h00")).toBeOnTheScreen();
+  expect(screen.getByText("Date et heure")).toBeOnTheScreen();
 });

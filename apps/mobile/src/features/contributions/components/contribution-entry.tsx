@@ -1,6 +1,6 @@
 import { useOpenSignInInvitation } from "@/features/accounts/current-account";
 import { useRouter } from "expo-router";
-import { TextAction } from "@/shared/components/text-action";
+import { Plus, SquarePen } from "lucide-react-native";
 import { useOwnContributionsRead } from "../api/own-contributions";
 
 /** Keeps private read/refresh ownership mounted on the match; only the independent active projection proves public ownership. */
@@ -84,9 +84,17 @@ export function useContributionEntry(
     (session.status === "guest" || authorized);
   let primaryAction;
   if (ownsPublic) {
-    primaryAction = { label: "Modifier le lien", onPress: manage };
+    primaryAction = {
+      label: "Modifier le lien",
+      leadingIcon: SquarePen,
+      onPress: manage,
+    };
   } else if (!publicContributionUrl && canPropose) {
-    primaryAction = { label: "Proposer un lien", onPress: propose };
+    primaryAction = {
+      label: "Proposer un lien",
+      leadingIcon: Plus,
+      onPress: propose,
+    };
   }
   return {
     personalRead,
@@ -95,27 +103,4 @@ export function useContributionEntry(
     manage: hasProposals && !ownsPublic ? manage : undefined,
     report: canReport ? report : undefined,
   };
-}
-
-/** Places the compact personal-history or exact-version report action in the stream card. */
-export function ContributionActionLink({
-  label,
-  accessibilityLabel = label,
-  onPress,
-}: Readonly<{
-  label: string;
-  accessibilityLabel?: string;
-  onPress: () => void;
-}>) {
-  return (
-    <TextAction
-      label={label}
-      accessibilityLabel={accessibilityLabel}
-      onPress={onPress}
-      typography="body"
-      tone="muted"
-      underlined
-      size="compact"
-    />
-  );
 }

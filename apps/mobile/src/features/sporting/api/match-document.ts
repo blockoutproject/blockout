@@ -1,7 +1,10 @@
 import { randomUUID } from "expo-crypto";
 import { Directory, File, Paths } from "expo-file-system";
 import { getMatchDocument } from "../../../../.generated/mobile";
-import type { MatchDocumentKindEnum } from "../../../../.generated/schemas/index.zod";
+import type {
+  MatchDetailResponse,
+  MatchDocumentKindEnum,
+} from "../../../../.generated/schemas/index.zod";
 import { ApiError, type ApiFetchOptions } from "@/shared/api/api-fetch";
 
 /** The reader and match information share the canonical document-kind labels. */
@@ -10,6 +13,16 @@ export const matchDocumentLabels: Record<MatchDocumentKindEnum, string> = {
   scoresheet: "Feuille de match",
   statistics: "Statistiques",
 };
+
+/** An official result can be withdrawn while the underlying document references remain. */
+export function availableMatchDocuments({
+  match,
+  documents,
+}: MatchDetailResponse) {
+  return match.result?.state === "final"
+    ? documents
+    : documents.filter(({ kind }) => kind === "information");
+}
 
 /**
  * Uses only F13's generated binary transport. The caller owns cancellation and the returned file.

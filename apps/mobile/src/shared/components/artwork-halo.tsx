@@ -21,11 +21,8 @@ const leadingFade =
 const artworkWidth = 1 - leadingFade;
 const fadeEnd = 0.8;
 
-export type ArtworkHaloTreatment = "identity" | "crest";
-
 interface ArtworkHaloProps {
   uri: string;
-  treatment?: ArtworkHaloTreatment;
   testID?: string;
   /** Sporting halos blend after decoding and any required foreground display. */
   visible?: boolean;
@@ -34,7 +31,6 @@ interface ArtworkHaloProps {
 /** Uses the host's media alignment and keeps decode failure local to the current source. */
 export function ArtworkHalo({
   uri,
-  treatment = "identity",
   testID = "sporting-logo-atmosphere",
   visible,
 }: Readonly<ArtworkHaloProps>) {
@@ -54,9 +50,8 @@ export function ArtworkHalo({
   const fade = `${id}-fade`;
   const mask = `${id}-mask`;
   const radial = id + "-radial";
-  const crest = treatment === "crest";
-  const center = `${(leadingFade + artworkWidth * (crest ? 0.5 : 0.3)) * 100}%`;
-  const radiusX = `${artworkWidth * (crest ? 0.5 / fadeEnd : 0.78) * 100}%`;
+  const center = `${(leadingFade + artworkWidth * 0.3) * 100}%`;
+  const radiusX = `${artworkWidth * 0.78 * 100}%`;
   return (
     <Animated.View
       accessible={false}

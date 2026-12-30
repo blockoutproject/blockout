@@ -32,7 +32,7 @@ import {
 } from "@/features/accounts/current-account";
 
 import {
-  MatchSummary,
+  MatchContext,
   useConsultationQueries,
 } from "@/features/sporting/match-consultation";
 import { useContributionReport } from "../api/contribution-reports";
@@ -102,7 +102,7 @@ export function ReportContributionScreen({
         )}
         <PageContent style={blocked ? styles.hidden : undefined}>
           {match.data && !hasReadError(match) && (
-            <MatchSummary match={match.data.match} presentation="context" />
+            <MatchContext match={match.data.match} />
           )}
           <ReportForm
             key={`${reporting.session.subject}:${reporting.session.accountId}:${contributionId}`}

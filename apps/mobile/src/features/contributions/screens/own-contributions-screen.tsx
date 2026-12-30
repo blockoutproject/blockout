@@ -37,7 +37,7 @@ import {
 } from "@/features/accounts/current-account";
 
 import {
-  MatchSummary,
+  MatchContext,
   useConsultationQueries,
 } from "@/features/sporting/match-consultation";
 import { useOwnContributions } from "../api/own-contributions";
@@ -223,7 +223,7 @@ export function OwnContributionsScreen({
             )}
             <View style={blocked ? styles.hidden : styles.editor}>
               {match.data && !hasReadError(match) && (
-                <MatchSummary match={match.data.match} presentation="context" />
+                <MatchContext match={match.data.match} />
               )}
               {current && active && (
                 <ContributionForm

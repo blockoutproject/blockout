@@ -20,6 +20,7 @@ Exercise submissions, replacements and competing decisions using the real local 
 ## Reads and mobile
 
 - On [Match](../007-sporting-consultation/quickstart.md#match-recap-and-missing-facts), verify direct proposal when permitted, “Modifier le lien” alone for the exact owner and viewing for a different account. Only an eligible report targets that displayed version. Guest invitations never replay an action. Professional media grants no contribution rights.
+- Compare the match identity in the proposal, history, report, queue and moderation detail, including loading and missing artwork. Check that a long link stays readable before and after editing. Verify that only authorized detail offers a public Match destination.
 - Delay then fail mandatory ownership. Verify Match Retry without a premature Open action. Fail optional eligibility separately and keep public facts available. Retain input after a lost acknowledgement. A read retry cannot replay a write.
 
 ### Representative native cases — T049

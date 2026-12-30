@@ -1,308 +1,187 @@
-import { ScoreCell, ScoreSkeleton } from "@/shared/components/score-cell";
-import { divisionTextColor } from "../presentation";
-import { SportingLink } from "../link";
-import { Fragment } from "react";
-import { ChevronRight } from "lucide-react-native";
-import { StyleSheet, Text, View } from "react-native";
-import type { MatchSummaryResponse } from "../../../../.generated/schemas/index.zod";
+import { StyleSheet, Text, View, type ViewProps } from "react-native";
+import type {
+  MatchSummaryResponse,
+  SportingDivisionResponse,
+} from "../../../../.generated/schemas/index.zod";
 import { tokens } from "@/shared/theme/tokens";
 import { useTheme } from "@/shared/theme/theme-provider";
 import { LoadingGroup } from "@/shared/components/loading-group";
-import { LogoSkeleton } from "@/shared/components/skeleton";
+import { LogoSkeleton, Skeleton } from "@/shared/components/skeleton";
 import { TextSkeleton } from "@/shared/components/text-skeleton";
-import {
-  formatSportingSchedule,
-  formatSportingTime,
-} from "../model/sporting-time";
-import { MatchSurface } from "./match-surface";
-import {
-  MatchLogo,
-  SportingCoveredLogo,
-  SportingLogo,
-} from "./sporting-identity";
-import { SportingMedia } from "../media";
-import { DivisionPaint } from "./division-paint";
-import { matchStatusLabel } from "../model/match-presentation";
+import { divisionTextColor } from "../presentation";
+import { matchScoreLabel } from "../model/match-presentation";
+import { formatSportingSchedule } from "../model/sporting-time";
+import { MatchTeams, matchTeamStyles } from "./match-teams";
+import { ScorePair } from "./score-pair";
 
-/** Accepted identity/result facts; display zone changes text without changing calendar groups. */
-export interface MatchSummaryProps {
-  match: MatchSummaryResponse;
-  displayTimeZone?: string;
-  /** Contribution context keeps identities/time and known scores informational; summary retains sporting navigation. */
-  presentation?: "summary" | "context";
+const sizes = tokens.sporting.match;
+
+export function DivisionBadge({
+  division,
+}: Readonly<{ division: SportingDivisionResponse }>) {
+  return (
+    <Text
+      style={[
+        styles.division,
+        {
+          backgroundColor: division.color,
+          color: divisionTextColor(division.color),
+        },
+      ]}
+    >
+      {division.name}
+    </Text>
+  );
 }
 
-/** Shares accepted pool/team facts and their nominal media slots between consultation and informational contribution context. */
+/** The local time occupies the center until a result replaces it. Only team identities navigate. */
 export function MatchSummary({
   match,
   displayTimeZone,
-  presentation = "summary",
-}: Readonly<MatchSummaryProps>) {
-  /** Explains the accepted incomplete result without inventing a final score. */
-  function unavailableResultLabel() {
-    if (!contextual) {
-      return "Résultat définitif indisponible";
-    }
-    if (result?.state === "provisional") {
-      return "Résultat provisoire - Résultat définitif indisponible";
-    }
-    return "Résultat non confirmé - Résultat définitif indisponible";
-  }
-
-  const { colors, context } = useTheme();
+  onLayout,
+}: Readonly<{
+  match: MatchSummaryResponse;
+  displayTimeZone?: string;
+  onLayout?: ViewProps["onLayout"];
+}>) {
+  const { colors } = useTheme();
+  const { schedule, category, result } = match;
   const division = match.pool.classification.division;
-  const accent = division?.color ?? context.primary;
-  const onAccent = division ? divisionTextColor(accent) : context.onAction;
-  const result = match.result;
-  const contextual = presentation === "context";
-  const schedule = contextual
-    ? undefined
-    : formatSportingSchedule(match.schedule, displayTimeZone);
-  const poolContent = (
-    <>
-      {contextual && division && (
-        <DivisionPaint division={division} foreground={onAccent} />
-      )}
-      {!division && <SportingMedia identity={match.pool.pool} />}
-      {division &&
-        (contextual ? (
-          <SportingCoveredLogo key={division.id} division={division} />
-        ) : (
-          <MatchLogo kind="division" identity={division} />
-        ))}
-      <Text
-        accessibilityRole="header"
-        accessibilityLabel={match.pool.pool.name}
-        numberOfLines={2}
-        ellipsizeMode="tail"
-        style={[
-          styles.copy,
-          tokens.typography.strong,
-          { color: contextual ? onAccent : colors.text },
+  const backgroundColor = division?.color ?? colors.inverse;
+  const color = divisionTextColor(backgroundColor);
+  const { date, time } = formatSportingSchedule(schedule, displayTimeZone);
+  const showTime = !result && category === "upcoming";
+  const dateLine =
+    !showTime && schedule.instant
+      ? `${date} à ${time.replace(/h00$/, "h")}`
+      : date;
+  const { homeSets, awaySets, specialLabel } = result ?? {};
+  const score = matchScoreLabel(result);
+  const value = showTime ? time : !score && specialLabel;
+  const incomplete =
+    result && category === "completed" && result.state !== "final";
+  return (
+    <View style={styles.summary} onLayout={onLayout}>
+      <View style={styles.context}>
+        {division && <DivisionBadge division={division} />}
+        <Text style={[styles.date, { color: colors.secondaryText }]}>
+          {dateLine}
+        </Text>
+      </View>
+      <MatchTeams
+        match={match}
+        linkTeams
+        badgeLabel={
+          value || (score ? `Score : ${score}` : "Score indisponible")
+        }
+        badgeStyle={[
+          styles.badge,
+          { backgroundColor, boxShadow: colors.scoreShadow },
         ]}
       >
-        {match.pool.pool.name}
-      </Text>
-      {contextual && (
-        <Text style={[styles.metadataText, { color: onAccent }]}>
-          {formatSportingTime(match.schedule.instant, displayTimeZone)}
+        {value ? (
+          <Text
+            style={[
+              showTime && !schedule.instant
+                ? tokens.typography.strong
+                : tokens.typography.matchTime,
+              styles.center,
+              { color },
+            ]}
+          >
+            {value}
+          </Text>
+        ) : (
+          <ScorePair home={homeSets} away={awaySets} color={color} large />
+        )}
+      </MatchTeams>
+      {specialLabel && score && (
+        <Text style={[styles.note, { color: colors.text }]}>
+          {specialLabel}
         </Text>
       )}
-    </>
-  );
-  return (
-    <MatchSurface revealBlock={contextual ? undefined : "summary"}>
-      {contextual ? (
-        <View
-          style={[styles.pool, styles.contextPool, { backgroundColor: accent }]}
-        >
-          {poolContent}
-        </View>
-      ) : (
-        <SportingLink
-          kind="pool"
-          id={match.pool.pool.id}
-          label={match.pool.pool.name}
-          style={[styles.pool, colors.card.heading(division?.color)]}
-        >
-          {poolContent}
-          <ChevronRight
-            accessible={false}
-            size={tokens.size.icon.sm}
-            color={colors.icon}
-          />
-        </SportingLink>
-      )}
-      {schedule && (
-        <View style={[styles.metadata, { backgroundColor: colors.subtle }]}>
-          <View style={styles.status}>
-            <View
-              accessible={false}
-              style={[styles.dot, { backgroundColor: accent }]}
-            />
-            {/* Keep the status in its measured line when Android redraws text after a theme change. */}
-            <Text
-              numberOfLines={1}
-              style={[styles.metadataText, { color: colors.text }]}
-            >
-              {matchStatusLabel(match)}
-            </Text>
-          </View>
-          <View style={styles.date}>
-            <Text
-              style={[styles.metadataText, { color: colors.secondaryText }]}
-            >
-              {schedule.date}
-              {match.schedule.instant ? ` à ${schedule.time}` : ""}
-            </Text>
-            {!match.schedule.instant && (
-              <Text
-                style={[styles.metadataText, { color: colors.secondaryText }]}
-              >
-                {schedule.time}
-              </Text>
-            )}
-          </View>
-        </View>
-      )}
-      <View style={contextual ? styles.contextBody : undefined}>
-        {[
-          { team: match.home, score: result?.homeSets, side: "domicile" },
-          { team: match.away, score: result?.awaySets, side: "extérieur" },
-        ].map(({ team, score, side }, index) => {
-          const content = (
-            <>
-              <SportingLogo kind="team" identity={team} />
-              <Text
-                style={[
-                  styles.copy,
-                  tokens.typography.navigation,
-                  { color: colors.text },
-                ]}
-              >
-                {team.name}
-              </Text>
-              {(!contextual || score !== undefined) && (
-                <ScoreCell
-                  primary={accent}
-                  outlined={contextual}
-                  value={score}
-                  accessibilityLabel={`Score ${side} : ${score ?? "indisponible"}`}
-                />
-              )}
-            </>
-          );
-          return (
-            <View key={side}>
-              {index > 0 && (
-                <View
-                  style={[styles.separator, { backgroundColor: colors.border }]}
-                />
-              )}
-              {contextual ? (
-                <View style={[styles.team, styles.contextTeam]}>{content}</View>
-              ) : (
-                <SportingLink
-                  key={team.id}
-                  kind="team"
-                  id={team.id}
-                  style={styles.team}
-                  label={`${team.name} - Score ${side} : ${score ?? "indisponible"}`}
-                >
-                  {content}
-                </SportingLink>
-              )}
-            </View>
-          );
-        })}
-      </View>
-      {result && result.state !== "final" && (
-        <Text style={[styles.note, { color: colors.secondaryText }]}>
-          {unavailableResultLabel()}
+      {incomplete && (
+        <Text style={[styles.note, { color: colors.text }]}>
+          Résultat définitif indisponible
         </Text>
       )}
-      {result?.specialLabel && (
-        <Text style={[styles.note, { color: colors.secondaryText }]}>
-          {result.specialLabel}
-        </Text>
-      )}
-    </MatchSurface>
+    </View>
   );
 }
 
-/** Reserves the pool, schedule and teams without implying a match status. */
+/** One pending announcement. Neither an optional broadcast nor a set count is assumed. */
 export function MatchSummaryLoading() {
-  const { colors } = useTheme();
-  const media = <LogoSkeleton size={tokens.size.media.row} />;
+  const team = (
+    <View style={matchTeamStyles.team}>
+      <LogoSkeleton size={sizes.teamLogo} />
+      <View style={matchTeamStyles.teamName}>
+        <TextSkeleton width="84%" />
+      </View>
+    </View>
+  );
   return (
-    <LoadingGroup label="Chargement du match">
-      <MatchSurface>
-        <View style={styles.pool}>
-          {media}
-          <View style={styles.copy}>
-            <TextSkeleton width="85%" />
-          </View>
+    <LoadingGroup label="Chargement du match" style={styles.summary}>
+      <View style={styles.context}>
+        <Skeleton
+          width="36%"
+          height={tokens.typography.label.lineHeight + 2 * tokens.spacing.xs}
+        />
+        <TextSkeleton width="32%" role="metadata" />
+      </View>
+      <View style={matchTeamStyles.matchContent}>
+        {team}
+        <View style={styles.pending}>
+          <Skeleton
+            width={sizes.badgeWidth}
+            height={sizes.badgeHeight}
+            radius={tokens.radius.control}
+          />
         </View>
-        <View style={[styles.metadata, { justifyContent: "flex-end" }]}>
-          <TextSkeleton role="metadata" width="48%" />
-        </View>
-        {(["home", "away"] as const).map((side) => (
-          <Fragment key={side}>
-            {side === "away" && (
-              <View
-                style={[styles.separator, { backgroundColor: colors.border }]}
-              />
-            )}
-            <View style={styles.team}>
-              {media}
-              <View style={styles.copy}>
-                <TextSkeleton role="navigation" width="80%" />
-              </View>
-              <ScoreSkeleton />
-            </View>
-          </Fragment>
-        ))}
-      </MatchSurface>
+        {team}
+      </View>
     </LoadingGroup>
   );
 }
 
 const styles = StyleSheet.create({
-  pool: {
-    flexDirection: "row",
-    alignItems: "center",
-    minHeight: tokens.sporting.headerMinHeight,
-    paddingHorizontal: tokens.layout.surface.inset,
-    paddingVertical: tokens.spacing.md,
-    gap: tokens.layout.surface.gap,
-    overflow: "hidden",
-    borderTopLeftRadius: tokens.radius.panelInset,
-    borderTopRightRadius: tokens.radius.panelInset,
+  summary: {
+    paddingHorizontal: tokens.spacing.screen,
+    paddingTop: tokens.spacing.md,
+    paddingBottom: tokens.spacing.lg,
+    gap: tokens.spacing.lg,
   },
-  contextPool: { minHeight: 0 },
-  contextBody: { paddingVertical: tokens.spacing.md, gap: tokens.spacing.sm },
-  contextTeam: {
-    minHeight: 0,
-    paddingVertical: tokens.spacing.xs,
-    gap: tokens.spacing.sm,
-  },
-  copy: { flex: 1, minWidth: 0 },
-  metadata: {
+  context: {
     flexDirection: "row",
     flexWrap: "wrap",
     alignItems: "center",
     justifyContent: "space-between",
-    columnGap: tokens.spacing.sm,
-    rowGap: tokens.spacing.xs,
-    paddingHorizontal: tokens.layout.surface.inset,
-    paddingVertical: tokens.spacing.sm,
+    gap: tokens.spacing.sm,
   },
-  status: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: tokens.spacing.tight,
+  division: {
+    ...tokens.typography.label,
+    alignSelf: "flex-start",
+    maxWidth: "100%",
+    paddingHorizontal: tokens.spacing.tight,
+    paddingVertical: tokens.spacing.xs,
+    borderRadius: tokens.radius.sm,
+    overflow: "hidden",
+    transform: tokens.slant,
   },
-  dot: {
-    width: tokens.sporting.statusDot,
-    height: tokens.sporting.statusDot,
-    borderRadius: tokens.radius.full,
-  },
-  metadataText: { ...tokens.typography.metadata },
   date: {
-    alignItems: "flex-end",
-    minWidth: tokens.sporting.dateMinWidth,
-    flexShrink: 1,
+    ...tokens.typography.metadata,
+    marginLeft: "auto",
+    textAlign: "right",
   },
-  team: {
+  center: { textAlign: "center", flexShrink: 1 },
+  badge: {
+    ...tokens.sporting.scoreCell,
     flexDirection: "row",
-    alignItems: "center",
-    gap: tokens.layout.surface.gap,
-    minHeight: tokens.sporting.teamMinHeight,
-    paddingHorizontal: tokens.layout.surface.inset,
-    paddingVertical: tokens.spacing.md,
+    minHeight: sizes.badgeHeight,
+    minWidth: sizes.badgeWidth,
+    maxWidth: "46%",
+    gap: tokens.spacing.tight,
+    borderRadius: tokens.radius.control,
   },
-  separator: {
-    height: tokens.border.thin,
-  },
-  note: { ...tokens.typography.metadata, padding: tokens.spacing.md },
+  pending: { transform: tokens.slant },
+  note: { ...tokens.typography.strong, textAlign: "center" },
 });

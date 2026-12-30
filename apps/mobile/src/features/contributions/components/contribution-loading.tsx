@@ -1,3 +1,4 @@
+import { MatchContextSkeleton } from "@/features/sporting/match-consultation";
 import { StyleSheet, View } from "react-native";
 import { FieldSkeleton } from "@/shared/components/form-loading";
 import { LoadingGroup } from "@/shared/components/loading-group";
@@ -13,6 +14,7 @@ import { tokens } from "@/shared/theme/tokens";
 export function ContributionFormLoading() {
   return (
     <LoadingGroup label="Chargement du lien de diffusion" style={styles.stack}>
+      <MatchContextSkeleton />
       <Surface>
         <TextSkeleton role="title" width="58%" />
         <View style={styles.stack}>
@@ -28,6 +30,7 @@ export function ContributionFormLoading() {
 export function ContributionReportLoading() {
   return (
     <LoadingGroup label="Chargement du signalement" style={styles.stack}>
+      <MatchContextSkeleton />
       <Surface>
         <TextSkeleton role="title" width="58%" />
         <TextSkeleton width="85%" />
@@ -45,6 +48,7 @@ export function ContributionReportLoading() {
 export function ContributionProposalsLoading() {
   return (
     <LoadingGroup label="Chargement des propositions" style={styles.stack}>
+      <MatchContextSkeleton />
       {Array.from({ length: 2 }, (_, index) => (
         <View key={index} style={styles.proposal}>
           <TextSkeleton role="metadata" width="30%" />

@@ -120,6 +120,10 @@ function renderPage() {
   );
 }
 
+function informationSheet() {
+  return screen.findByRole("link", { name: "Fiche d’information" });
+}
+
 /** Observe exactly what the form receives from the confirmed visit. */
 function SupportRoute() {
   const { origin } = useSupportAccess();
@@ -220,23 +224,20 @@ it.each([
     venue: "with a known venue",
     venueName: "Gymnase fictif",
     category: "upcoming",
-    accessibleName: "Lieu : Gymnase fictif",
   },
   {
     venue: "without a known venue",
     venueName: undefined,
     category: "upcoming",
-    accessibleName: "Lieu : Fiche d’information",
   },
   {
     venue: "after completion without a definitive result",
     venueName: "Gymnase fictif",
     category: "completed",
-    accessibleName: "Lieu : Gymnase fictif",
   },
 ] as const)(
   "opens the local-only PDF $venue and releases it when returning to the same match",
-  async ({ venueName, category, accessibleName }) => {
+  async ({ venueName, category }) => {
     // Given
     detail.venueName = venueName;
     detail.match.category = category;
@@ -244,7 +245,12 @@ it.each([
     await renderPage();
 
     // When
-    await user.press(await screen.findByRole("link", { name: accessibleName }));
+    const sheet = await informationSheet();
+    expect(
+      screen.getByLabelText(`Lieu : ${venueName ?? "-"}`),
+    ).toBeOnTheScreen();
+    expect(screen.queryByRole("link", { name: /^Lieu :/ })).toBeNull();
+    await user.press(sheet);
     await screen.findByTestId("native-pdf");
 
     // Then
@@ -266,8 +272,7 @@ it.each([
   },
 );
 
-it("opens the venue sheet and the scoresheet from the same completed match", async () => {
-  // Given
+function publishFinalResult() {
   detail.match.category = "completed";
   detail.match.result = {
     state: "final",
@@ -275,44 +280,65 @@ it("opens the venue sheet and the scoresheet from the same completed match", asy
     awaySets: 1,
     observedAt: "2026-10-25T18:00:00Z",
   };
-  detail.documents.push({
-    kind: "scoresheet",
-    url: `/matches/${sportingId}/documents/scoresheet`,
-  });
+  detail.documents.push(
+    { kind: "scoresheet", url: `/matches/${sportingId}/documents/scoresheet` },
+    { kind: "statistics", url: `/matches/${sportingId}/documents/statistics` },
+  );
+}
+
+it("keeps all eligible PDFs distinct on the same completed match", async () => {
+  // Given
+  publishFinalResult();
   const user = userEvent.setup();
   await renderPage();
 
-  // When
+  for (const [kind, name] of [
+    ["information", "Fiche d’information"],
+    ["scoresheet", "Feuille de match"],
+    ["statistics", "Statistiques"],
+  ]) {
+    // When
+    await user.press(await screen.findByRole("link", { name }));
+
+    // Then
+    expect(await screen.findByRole("header", { name })).toBeOnTheScreen();
+    expect(await screen.findByTestId("native-pdf")).toBeOnTheScreen();
+    expect(mockFetch.mock.calls.map(([url]) => url)).toContain(
+      `https://api.example.invalid/matches/${sportingId}/documents/${kind}`,
+    );
+    await user.press(
+      screen.getByRole("button", { name: "Fermer le document" }),
+    );
+  }
+});
+
+it("closes a scoresheet on result withdrawal even if the reference remains", async () => {
+  // Given
+  publishFinalResult();
+  const user = userEvent.setup();
+  await renderPage();
   await user.press(
-    await screen.findByRole("link", { name: "Lieu : Gymnase fictif" }),
+    await screen.findByRole("link", { name: "Feuille de match" }),
+  );
+  await screen.findByTestId("native-pdf");
+
+  // When
+  delete detail.match.result;
+  await act(() =>
+    client.invalidateQueries({ queryKey: [`/matches/${sportingId}`] }),
   );
 
   // Then
-  expect(
-    await screen.findByRole("header", { name: "Fiche d’information" }),
-  ).toBeOnTheScreen();
-  expect(await screen.findByTestId("native-pdf")).toBeOnTheScreen();
-
-  // When
-  await user.press(screen.getByRole("button", { name: "Fermer le document" }));
-  await user.press(
-    screen.getByRole("link", { name: "Document : Feuille de match" }),
-  );
-
-  // Then
-  expect(
-    await screen.findByRole("header", { name: "Feuille de match" }),
-  ).toBeOnTheScreen();
-  expect(await screen.findByTestId("native-pdf")).toBeOnTheScreen();
-  expect(mockFetch.mock.calls.map(([url]) => url)).toContain(
-    `https://api.example.invalid/matches/${sportingId}/documents/scoresheet`,
-  );
+  await waitFor(() => expect(documentFiles[0].exists).toBe(false));
+  expect(await informationSheet()).toBeOnTheScreen();
+  expect(screen.queryByTestId("native-pdf")).not.toBeOnTheScreen();
+  expect(screen.queryByRole("link", { name: "Feuille de match" })).toBeNull();
 });
 
 it("rejects a reader route for a document missing from the current match", async () => {
   // Given
   await renderPage();
-  await screen.findByRole("link", { name: "Lieu : Gymnase fictif" });
+  await informationSheet();
 
   // When
   await act(() =>
@@ -337,9 +363,7 @@ it("reports the open document over a prior stream failure and keeps its native r
   await userEvent.press(
     await screen.findByRole("link", { name: "Regarder le live" }),
   );
-  await userEvent.press(
-    await screen.findByRole("link", { name: "Lieu : Gymnase fictif" }),
-  );
+  await userEvent.press(await informationSheet());
   const pdf = await screen.findByTestId("native-pdf");
 
   // When
@@ -394,9 +418,7 @@ it("keeps ordinary failure retry explicit and preserves the match reporting cont
   await renderPage();
 
   // When
-  await user.press(
-    await screen.findByRole("link", { name: "Lieu : Gymnase fictif" }),
-  );
+  await user.press(await informationSheet());
   await screen.findByRole("button", { name: "Réessayer" });
   await reportAndCheckOrigin("document");
 
@@ -440,9 +462,7 @@ it.each(["initial", "retry"])(
       return pending.promise;
     });
     await renderPage();
-    await user.press(
-      await screen.findByRole("link", { name: "Lieu : Gymnase fictif" }),
-    );
+    await user.press(await informationSheet());
     if (opening === "retry") {
       await user.press(
         await screen.findByRole("button", { name: "Réessayer" }),
@@ -487,9 +507,7 @@ it("releases a decoder failure before explicit retry", async () => {
   // Given
   const user = userEvent.setup();
   await renderPage();
-  await user.press(
-    await screen.findByRole("link", { name: "Lieu : Gymnase fictif" }),
-  );
+  await user.press(await informationSheet());
   const native = await screen.findByTestId("native-pdf");
 
   // When: the native renderer owns decode failure; no real PDF compatibility is claimed.
@@ -512,9 +530,7 @@ it("retains the reader card through a renewed failed download and native decode"
       : reads(url),
   );
   await renderPage();
-  await user.press(
-    await screen.findByRole("link", { name: "Lieu : Gymnase fictif" }),
-  );
+  await user.press(await informationSheet());
   await screen.findByRole("button", { name: "Réessayer" });
   mockFetch.mockImplementation((url: string) =>
     url.includes("/documents/") ? pending.promise : reads(url),
@@ -574,9 +590,7 @@ it("releases a refused document under assistance without closing the form or reo
   // Given
   const user = userEvent.setup();
   await renderPage();
-  await user.press(
-    await screen.findByRole("link", { name: "Lieu : Gymnase fictif" }),
-  );
+  await user.press(await informationSheet());
   await screen.findByTestId("native-pdf");
   await reportAndCheckOrigin("document");
   mockFetch.mockImplementation((url: string) =>
@@ -634,9 +648,7 @@ it("cancels a pending PDF when the SDK principal replaces the private tree", asy
   });
   const user = userEvent.setup();
   await renderPage();
-  await user.press(
-    await screen.findByRole("link", { name: "Lieu : Gymnase fictif" }),
-  );
+  await user.press(await informationSheet());
 
   // When
   mockAuth0.getCredentials.mockResolvedValue(credentialsFor("auth0|second"));
@@ -658,9 +670,7 @@ it("releases the original file when navigation selects another match without aut
   // Given
   const user = userEvent.setup();
   await renderPage();
-  await user.press(
-    await screen.findByRole("link", { name: "Lieu : Gymnase fictif" }),
-  );
+  await user.press(await informationSheet());
   await screen.findByTestId("native-pdf");
   const otherId = "00000000-0000-4000-8000-000000000260";
   detail = {
@@ -681,7 +691,10 @@ it("releases the original file when navigation selects another match without aut
   );
 
   // Then
-  await screen.findByRole("link", { name: /Lieu.*Autre gymnase/ });
+  await screen.findByLabelText("Lieu : Autre gymnase");
+  expect(
+    screen.getByRole("link", { name: "Fiche d’information" }),
+  ).toBeOnTheScreen();
   expect(documentFiles[0].exists).toBe(false);
   expect(screen.queryByTestId("native-pdf")).not.toBeOnTheScreen();
 });

@@ -56,8 +56,8 @@ import {
   credentialsFor,
   mockAuth0,
 } from "@/features/accounts/test-support/native-auth0";
-import { applicationAccessResponse } from "@/shared/api/test-support/application-access";
 import * as nativePreview from "@/shared/api/binary-image-preview";
+import { applicationAccessResponse } from "@/shared/api/test-support/application-access";
 import {
   clubDetail,
   matchDetail,
@@ -67,9 +67,8 @@ import { ClubScreen } from "../screens/club-screen";
 import { TeamScreen } from "../screens/team-screen";
 import { PoolScreen } from "../screens/pool-screen";
 import { MatchScreen } from "../screens/match-screen";
-import { MatchSummary } from "../components/match-summary";
-import { MatchSetScores } from "../components/match-set-scores";
-import { MatchLogo } from "../components/sporting-identity";
+import { SportingLogo } from "../components/sporting-identity";
+import { MatchContext } from "../components/match-context";
 import { SportingRow } from "../sporting-row";
 
 jest.mock("@sentry/react-native", () => ({ captureException: jest.fn() }));
@@ -1207,12 +1206,7 @@ it.each(["club", "team", "pool", "match"] as const)(
     }[kind];
     // When
     await renderPage(page);
-    await screen.findByRole("alert", {
-      name:
-        kind === "match"
-          ? "Oups, une erreur est survenue"
-          : "Fiche indisponible",
-    });
+    await screen.findByRole("alert", { name: "Fiche indisponible" });
 
     // Then
     expect(screen.getByRole("button", { name: "Retour" })).toBeEnabled();
@@ -1760,14 +1754,16 @@ it.each(["Équipes", "À venir", "Terminés"])(
 );
 
 it.each([
-  [404, "Fiche indisponible"],
-  [503, "Oups, une erreur est survenue"],
+  ["teams", 404, "Fiche indisponible"],
+  ["teams", 503, "Oups, une erreur est survenue"],
+  ["matches", 403, "Fiche indisponible"],
+  ["matches", 503, "Oups, une erreur est survenue"],
 ] as const)(
-  "distinguishes an unavailable detail from a technical failure (%s)",
-  async (status, title) => {
+  "distinguishes an unavailable detail from a technical failure on %s (%s)",
+  async (resource, status, title) => {
     // Given
     mockFetch.mockImplementation((url: string) =>
-      url.includes("/teams/")
+      new URL(url).pathname === `/${resource}/${sportingId}`
         ? Promise.resolve(
             Response.json(
               { type: "about:blank", title: "Unavailable", status },
@@ -1776,14 +1772,23 @@ it.each([
           )
         : reads(url),
     );
-    await renderPage(<TeamScreen teamId={sportingId} />);
+    const isMatch = resource === "matches";
+    await renderPage(
+      isMatch ? (
+        <MatchScreen matchId={sportingId} />
+      ) : (
+        <TeamScreen teamId={sportingId} />
+      ),
+    );
 
     // When
     const error = await screen.findByRole("alert");
 
     // Then
     expect(error).toHaveTextContent(title);
-    expect(screen.queryByText(team.team.team.name)).not.toBeOnTheScreen();
+    expect(
+      screen.queryByText(isMatch ? match.match.home.name : team.team.team.name),
+    ).not.toBeOnTheScreen();
     expect(screen.queryByLabelText("Actualiser les données")).toBeNull();
   },
 );
@@ -1828,8 +1833,10 @@ it.each([true, false])(
     // Then
     await screen.findByRole("header", { name: "Informations" });
     expect(readEligibility).not.toHaveBeenCalled();
-    expect(screen.getByRole("link", { name: "Pool" })).toBeOnTheScreen();
-    expect(screen.getByRole("header", { name: "Score" })).toBeOnTheScreen();
+    expect(
+      screen.getByRole("link", { name: "Poule : Pool" }),
+    ).toBeOnTheScreen();
+    expect(screen.getByLabelText("Score : 1 à 0")).toBeOnTheScreen();
     expect(
       screen.queryByRole("button", { name: "Proposer un lien" }),
     ).toBeNull();
@@ -1849,47 +1856,64 @@ it.each([true, false])(
         canSubmit,
       ),
     );
-    expect(!!screen.queryByRole("header", { name: "Lien de diffusion" })).toBe(
-      canSubmit,
-    );
+    expect(screen.queryByText("Lien de diffusion")).toBeNull();
     expect(
       screen.getByRole("header", { name: "Informations" }),
     ).toBeOnTheScreen();
   },
 );
 
-it("keeps match identities and independent missing sections without a zero score or guessed venue", async () => {
+it("opens both teams in order and their pool without inventing a score, venue or documents", async () => {
   // Given
+  const poolName =
+    "Championnat interdépartemental de la Vallée et des Montagnes · Poule A · Phase initiale";
+  match.match.pool.pool.name = poolName;
   const user = userEvent.setup();
   await renderPage(<MatchScreen matchId={sportingId} />);
+  await screen.findByRole("link", { name: "Home" });
   expect(screen.getByRole("button", { name: "Retour" })).toBeOnTheScreen();
   expect(
     screen.queryByRole("button", { name: "Signaler un problème" }),
-  ).not.toBeOnTheScreen();
+  ).toBeNull();
 
   // When
-  await user.press(
-    await screen.findByRole("link", {
-      name: "Home - Score domicile : indisponible",
-    }),
-  );
-  await user.press(screen.getByRole("link", { name: "Pool" }));
+  const links = screen.getAllByRole("link");
+  for (const link of links) {
+    await user.press(link);
+  }
 
   // Then
-  expect(mockPush).toHaveBeenCalledWith({
-    pathname: "/teams/[teamId]",
-    params: { teamId: sportingId },
-  });
-  expect(mockPush).toHaveBeenCalledWith({
-    pathname: "/pools/[poolId]",
-    params: { poolId: sportingId },
-  });
-  expect(screen.getByRole("link", { name: "Poule : Pool" })).toBeOnTheScreen();
-  expect(screen.getByText("Heure à définir")).toBeOnTheScreen();
-  expect(screen.getByText("À venir")).toBeOnTheScreen();
+  expect(links).toHaveLength(3);
+  expect(links[0]).toHaveAccessibleName("Home");
+  expect(links[1]).toHaveAccessibleName("Away");
+  expect(links[2]).toHaveAccessibleName(`Poule : ${poolName}`);
+  expect(within(links[2]).getByText(poolName)).toBeOnTheScreen();
+  expect(
+    within(links[2]).getByRole("image", { name: `Logo absent : ${poolName}` }),
+  ).toBeOnTheScreen();
+  expect(
+    mockFetch.mock.calls.some(([url]) =>
+      new URL(url).pathname.endsWith("/logo"),
+    ),
+  ).toBe(false);
+  expect(mockPush.mock.calls).toEqual([
+    [{ pathname: "/teams/[teamId]", params: { teamId: match.match.home.id } }],
+    [{ pathname: "/teams/[teamId]", params: { teamId: match.match.away.id } }],
+    [
+      {
+        pathname: "/pools/[poolId]",
+        params: { poolId: match.match.pool.pool.id },
+      },
+    ],
+  ]);
+  expect(
+    screen.getByRole("header", { name: "Home - À venir - Away" }),
+  ).toBeOnTheScreen();
   expect(screen.getByLabelText("Lieu : -")).toBeOnTheScreen();
-  expect(screen.getByLabelText("Arbitres : -")).toBeOnTheScreen();
-  expect(screen.queryByText("0")).not.toBeOnTheScreen();
+  expect(screen.getByLabelText("Arbitres : Non renseignés")).toBeOnTheScreen();
+  expect(screen.queryByText("0")).toBeNull();
+  expect(screen.queryByLabelText(/^Score :/)).toBeNull();
+  expect(screen.queryByText("Documents et liens")).toBeNull();
 });
 
 it("opens only effective safe contacts and labels the club municipality separately", async () => {
@@ -1943,133 +1967,109 @@ it("opens only effective safe contacts and labels the club municipality separate
   ).toBeOnTheScreen();
 });
 
-it.each(["provisional", "unconfirmed", "final"] as const)(
-  "preserves the %s result, published zero and special notation independently of absent sets",
-  async (state) => {
+it.each([
+  ["provisional", "Score provisoire"],
+  ["unconfirmed", "Résultat non confirmé"],
+  ["final", "Terminé"],
+] as const)(
+  "keeps a published zero and missing total in the body and only the %s status in the compact title",
+  async (state, status) => {
     // Given
-
-    /** Provides this scenario’s controlled response without replacing the real query owners. */
-    function scenarioResponse() {
-      if (state === "final") {
-        return "Terminé";
-      }
-      if (state === "provisional") {
-        return "Score provisoire";
-      }
-      return "Résultat non confirmé";
-    }
-
+    match.match.category = "completed";
     match.match.result = {
       state,
       homeSets: 0,
       specialLabel: "Forfait extérieur",
-      observedAt: "2026-10-24T14:00:00Z",
+      observedAt: match.match.schedule.observedAt,
     };
-    await renderPage(<MatchScreen matchId={sportingId} />);
 
     // When
-    const score = await screen.findByLabelText("Score domicile : 0");
+    await renderPage(<MatchScreen matchId={sportingId} />);
+    const score = await screen.findByLabelText("Score : 0 à indisponible");
 
     // Then
-    expect(score).toHaveTextContent("0");
-    expect(
-      screen.getByLabelText("Score extérieur : indisponible"),
-    ).toHaveTextContent("-");
+    expect(within(score).getByText("0")).toBeOnTheScreen();
+    expect(within(score).getByText("-")).toBeOnTheScreen();
     expect(screen.getByText("Forfait extérieur")).toBeOnTheScreen();
-    expect(screen.getByText(scenarioResponse())).toBeOnTheScreen();
     if (state !== "final") {
       expect(
         screen.getByText("Résultat définitif indisponible"),
       ).toBeOnTheScreen();
-      expect(
-        screen.queryByText(/ - Résultat définitif indisponible/),
-      ).not.toBeOnTheScreen();
     }
-    expect(screen.getByText("Détail des sets indisponible")).toBeOnTheScreen();
+    const header = screen.getByRole("header", {
+      name: `Home - ${status} - Away`,
+    });
+    expect(header).toHaveTextContent(status);
+    expect(screen.queryByLabelText(/^Set \d/)).toBeNull();
   },
 );
 
-it.each(["summary", "context"] as const)(
-  "keeps the %s pool logo slot without a division or an invented media read",
-  async (presentation) => {
-    // Given: the accepted pool has no associated division.
-    match.match.pool.classification = {};
-    match.match.pool.pool.name =
-      "Championnat interdépartemental de la Vallée et des Montagnes \u00B7 Poule A \u00B7 Phase initiale";
-
-    // When
-    await renderPage(
-      <MatchSummary match={match.match} presentation={presentation} />,
-    );
-
-    // Then: real identities remain readable without a fabricated division or logo request.
-    expect(
-      screen.getByRole("image", {
-        name: `Logo absent : ${match.match.pool.pool.name}`,
-      }),
-    ).toBeOnTheScreen();
-    expect(
-      screen.getByRole("header", { name: match.match.pool.pool.name }),
-    ).toBeOnTheScreen();
-    expect(screen.getByText(match.match.home.name)).toBeOnTheScreen();
-    expect(screen.getByText(match.match.away.name)).toBeOnTheScreen();
-    expect(
-      mockFetch.mock.calls.some(([url]) =>
-        new URL(url).pathname.endsWith("/logo"),
-      ),
-    ).toBe(false);
-  },
-);
-
-it("keeps the full Match summary readable when its competition badge fails to decode", async () => {
+it("uses the exact official notation without numeric totals and keeps it out of the compact title", async () => {
   // Given
-  const divisionId = "00000000-0000-4000-8000-000000000013";
-  const division = {
-    id: divisionId,
-    name: "Prénationale",
-    color: "#C74750",
-    gradient: null,
-    logoUrl: `/divisions/${divisionId}/logo`,
+  match.match.category = "completed";
+  match.match.result = {
+    state: "final",
+    specialLabel: "3/F",
+    observedAt: match.match.schedule.observedAt,
   };
-  match.match.pool.classification = { division };
+
+  // When
+  await renderPage(<MatchScreen matchId={sportingId} />);
+
+  // Then
+  expect(await screen.findByText("3/F")).toBeOnTheScreen();
+  expect(
+    screen.getByRole("header", {
+      name: "Home - Terminé - Away",
+    }),
+  ).toBeOnTheScreen();
+  expect(screen.queryByText("0")).toBeNull();
+});
+
+it("keeps the pool link and full result when its division logo fails to decode", async () => {
+  // Given
+  match.match.pool.classification = { division: teamDivision };
   match.match.category = "completed";
   match.match.result = {
     state: "final",
     homeSets: 3,
-    awaySets: 1,
-    observedAt: "2026-10-25T20:00:00Z",
+    awaySets: 0,
+    observedAt: match.match.schedule.observedAt,
   };
-  await renderPage(<MatchSummary match={match.match} />);
-  const badgeSlot = screen.getByRole("image", { name: "Logo : Prénationale" });
-  expect(screen.getByTestId("sporting-logo-atmosphere")).toBeOnTheScreen();
+  await renderPage(<MatchScreen matchId={sportingId} />);
+  const pool = await screen.findByRole("link", {
+    name: `Poule : Pool - ${teamDivision.name}`,
+  });
 
   // When
-  await fireEvent(
-    within(badgeSlot).getByTestId("sporting-logo-image"),
-    "error",
-    {
-      nativeEvent: { error: "Competition badge decoding failed" },
-    },
-  );
+  await fireEvent(within(pool).getByTestId("sporting-logo-image"), "error", {
+    nativeEvent: { error: "Competition badge decoding failed" },
+  });
 
   // Then
   expect(
-    screen.getByRole("image", { name: "Logo indisponible : Prénationale" }),
+    within(pool).getByRole("image", {
+      name: `Logo indisponible : ${teamDivision.name}`,
+    }),
   ).toBeOnTheScreen();
-  expect(
-    screen.queryByTestId("sporting-logo-atmosphere"),
-  ).not.toBeOnTheScreen();
-  expect(
-    screen.getByRole("header", { name: match.match.pool.pool.name }),
-  ).toBeOnTheScreen();
-  expect(screen.getByLabelText("Score domicile : 3")).toHaveTextContent("3");
-  expect(screen.getByLabelText("Score extérieur : 1")).toHaveTextContent("1");
+  expect(screen.getAllByText(teamDivision.name)).toHaveLength(2);
+  expect(screen.getByLabelText("Score : 3 à 0")).toBeOnTheScreen();
+  const header = screen.getByRole("header", {
+    name: "Home - Terminé - Away",
+  });
+  expect(header).toHaveTextContent(/^Terminé$/);
+  const logos = within(header).getAllByRole("image", {
+    includeHiddenElements: true,
+  });
+  expect(logos[0]).toHaveAccessibleName("Logo absent : Home");
+  expect(logos[1]).toHaveAccessibleName("Logo absent : Away");
 });
 
 it.each(["provisional", "unconfirmed"] as const)(
   "retains the full %s uncertainty when the contribution context has no status band",
   async (state) => {
     // Given
+    match.match.category = "completed";
     match.match.result = {
       state,
       homeSets: 2,
@@ -2078,9 +2078,7 @@ it.each(["provisional", "unconfirmed"] as const)(
     };
 
     // When
-    await renderPage(
-      <MatchSummary match={match.match} presentation="context" />,
-    );
+    await renderPage(<MatchContext match={match.match} />);
 
     // Then
     expect(
@@ -2096,117 +2094,52 @@ it.each(["provisional", "unconfirmed"] as const)(
   },
 );
 
-it("keeps a sharp Score crest when its same-source decorative light fails", async () => {
-  // Given: each score identity supplies its own current admitted logo.
-  match.match.home.logoUrl = `/teams/${match.match.home.id}/logo`;
-  match.match.away.logoUrl = `/teams/${match.match.away.id}/logo`;
-  await renderPage(
-    <MatchSetScores
-      match={match.match}
-      sets={{
-        observedAt: "2026-10-24T14:00:00Z",
-        items: [{ home: 25, away: 0 }],
-      }}
-    />,
-  );
-  const foregroundSlot = screen.getByRole("image", {
-    name: `Logo : ${match.match.home.name}`,
-  });
-  const foreground = within(foregroundSlot).getByTestId("sporting-logo-image");
-  const atmosphere = screen.getByTestId(
-    `match-score-atmosphere-${match.match.home.id}`,
-  );
-  const uri = `https://api.example.invalid${match.match.home.logoUrl}`;
-  expect(foreground).toHaveProp("source", expect.arrayContaining([{ uri }]));
-  expect(atmosphere).toHaveProp("source", { uri, cache: "reload" });
-  await fireEvent(foreground, "display");
-
-  // When
-  await fireEvent(atmosphere, "error", {
-    nativeEvent: { error: "Decorative image decoding failed" },
-  });
-  await userEvent.press(
-    screen.getByRole("link", {
-      name: `Ouvrir l’équipe ${match.match.home.name} - Domicile`,
-    }),
-  );
-
-  // Then
-  expect(
-    screen.queryByTestId(`match-score-atmosphere-${match.match.home.id}`),
-  ).not.toBeOnTheScreen();
-  expect(mockPush).toHaveBeenCalledWith({
-    pathname: "/teams/[teamId]",
-    params: { teamId: match.match.home.id },
-  });
-  expect(
-    screen.getByRole("link", {
-      name: `Ouvrir l’équipe ${match.match.away.name} - Extérieur`,
-    }),
-  ).toBeOnTheScreen();
-  expect(
-    screen.getByRole("image", {
-      name: `Logo : ${match.match.home.name}`,
-      busy: false,
-    }),
-  ).toBeOnTheScreen();
-  expect(
-    screen.getByTestId(`match-score-atmosphere-${match.match.away.id}`),
-  ).toBeOnTheScreen();
-  expect(screen.getByLabelText("Set 1 : 25 à 0")).toBeOnTheScreen();
-});
-
-it("withdraws only the failed Score crest and its associated halo", async () => {
+it("keeps both team destinations when one logo fails", async () => {
   // Given
   match.match.home.logoUrl = `/teams/${match.match.home.id}/logo`;
   match.match.away.logoUrl = `/teams/${match.match.away.id}/logo`;
-  await renderPage(
-    <MatchSetScores
-      match={match.match}
-      sets={{
-        observedAt: "2026-10-24T14:00:00Z",
-        items: [{ home: 25, away: 0 }],
-      }}
-    />,
-  );
-  const haloId = `match-score-atmosphere-${match.match.home.id}`;
-  expect(screen.getByTestId(haloId)).toBeOnTheScreen();
+  await renderPage(<MatchScreen matchId={sportingId} />);
+  const home = await screen.findByRole("link", { name: "Home" });
 
   // When
-  const crestSlot = screen.getByRole("image", {
-    name: `Logo : ${match.match.home.name}`,
+  await fireEvent(within(home).getByTestId("sporting-logo-image"), "error", {
+    nativeEvent: { error: "Crest decoding failed" },
   });
-  await fireEvent(
-    within(crestSlot).getByTestId("sporting-logo-image"),
-    "error",
+
+  // Then
+  expect(
+    within(home).getByRole("image", { name: "Logo indisponible : Home" }),
+  ).toBeOnTheScreen();
+  const away = screen.getByRole("link", { name: "Away" });
+  expect(
+    within(away).getByRole("image", { name: "Logo : Away" }),
+  ).toBeOnTheScreen();
+});
+
+it("orders the replay, published sets, venue and information sheet", async () => {
+  // Given
+  match.match.category = "completed";
+  match.match.result = {
+    state: "final",
+    homeSets: 3,
+    awaySets: 2,
+    observedAt: match.match.schedule.observedAt,
+  };
+  match.streamUrl = "https://stream.example.invalid/replay";
+  match.documents = [
     {
-      nativeEvent: { error: "Score crest decoding failed" },
+      kind: "information",
+      url: `/matches/${sportingId}/documents/information`,
     },
-  );
-
-  // Then
-  expect(screen.queryByTestId(haloId)).not.toBeOnTheScreen();
-  expect(
-    screen.getByRole("image", {
-      name: `Logo indisponible : ${match.match.home.name}`,
-    }),
-  ).toBeOnTheScreen();
-  expect(
-    screen.getByRole("image", { name: `Logo : ${match.match.away.name}` }),
-  ).toBeOnTheScreen();
-  expect(
-    screen.getByTestId(`match-score-atmosphere-${match.match.away.id}`),
-  ).toBeOnTheScreen();
-  expect(screen.getByLabelText("Set 1 : 25 à 0")).toBeOnTheScreen();
-});
-
-it("retains exact published set points and separates the match venue from a club municipality", async () => {
-  // Given
+  ];
   match.sets = {
     observedAt: "2026-10-24T14:00:00Z",
     items: [
       { home: 25, away: 0 },
       { home: 23, away: 25 },
+      { home: 22, away: 25 },
+      { home: 25, away: 18 },
+      { home: 16, away: 14 },
     ],
   };
   match.venueName = "Gymnase des Rives";
@@ -2217,15 +2150,27 @@ it("retains exact published set points and separates the match venue from a club
   await renderPage(<MatchScreen matchId={sportingId} />);
 
   // When
-  await user.press(
-    await screen.findByRole("link", {
-      name: "Lieu : Gymnase des Rives - 12 rue des Sports, Niort",
-    }),
-  );
+  const venue = await screen.findByRole("link", {
+    name: "Lieu : Gymnase des Rives - 12 rue des Sports, Niort",
+  });
+  await user.press(venue);
 
   // Then
-  expect(screen.getByLabelText("Set 1 : 25 à 0")).toBeOnTheScreen();
-  expect(screen.getByLabelText("Set 2 : 23 à 25")).toBeOnTheScreen();
+  expect(
+    screen.getAllByLabelText(
+      /^Regarder |^Set \d|^Lieu :|^Fiche d’information$/,
+    ),
+  ).toEqual([
+    screen.getByRole("link", { name: "Regarder la rediffusion" }),
+    screen.getByLabelText("Set 1 : 25 à 0"),
+    screen.getByLabelText("Set 2 : 23 à 25"),
+    screen.getByLabelText("Set 3 : 22 à 25"),
+    screen.getByLabelText("Set 4 : 25 à 18"),
+    screen.getByLabelText("Set 5 : 16 à 14"),
+    venue,
+    screen.getByRole("link", { name: "Fiche d’information" }),
+  ]);
+  expect(screen.queryByRole("header", { name: "Score" })).toBeNull();
   expect(
     screen.getByLabelText("Arbitres : Arbitre de démonstration"),
   ).toBeOnTheScreen();
@@ -2492,7 +2437,7 @@ const teamDivision = {
   logoUrl: `/divisions/${teamDivisionId}/logo`,
 };
 
-it("keeps the team and its division without requesting a decorative logo when the crest fails", async () => {
+it("keeps the team and its division when the crest fails", async () => {
   // Given: the team and its pool belong to the same division, with separate crest and division images.
   team.team.team.logoUrl = `/teams/${sportingId}/logo`;
   team.team.classification.division = teamDivision;
@@ -2513,14 +2458,13 @@ it("keeps the team and its division without requesting a decorative logo when th
   await screen.findByRole("image", {
     name: `Logo indisponible : ${team.team.team.name}`,
   });
-  expect(screen.queryByTestId("sporting-logo-atmosphere")).toBeNull();
   expect(screen.getByText(teamDivision.name)).toBeOnTheScreen();
   expect(screen.getByText(team.team.team.name)).toBeOnTheScreen();
   expect(
     mockFetch.mock.calls.filter(([url]) => String(url).includes("/logo")),
   ).toHaveLength(0);
 });
-it("shows the effective crest, classification and follow action without decorative artwork", async () => {
+it("shows the effective crest, classification and follow action", async () => {
   // Given: only HTTP and native image events are controlled; the page keeps its actual read owners.
   const user = userEvent.setup();
   const follow = jest.fn();
@@ -2547,9 +2491,6 @@ it("shows the effective crest, classification and follow action without decorati
   await fireEvent(within(slot).getByTestId("sporting-logo-image"), "display");
 
   // Then
-  expect(
-    screen.queryByTestId("sporting-logo-atmosphere"),
-  ).not.toBeOnTheScreen();
   expect(
     screen.getByRole("image", {
       name: `Logo : ${team.team.team.name}`,
@@ -2662,10 +2603,10 @@ it("shows a versioned replacement after an uncached legacy logo fails", async ()
   ).not.toBeOnTheScreen();
 });
 
-it("reuses one versioned download for a crest and its halo when reopening a card", async () => {
+it("reuses one versioned download for a division logo and its halo when reopening a card", async () => {
   // Given
-  const firstUrl = `/clubs/${sportingId}/logo?v=${"a".repeat(64)}`;
-  const replacementUrl = `/clubs/${sportingId}/logo?v=${"b".repeat(64)}`;
+  const firstUrl = `/divisions/${sportingId}/logo?v=${"a".repeat(64)}`;
+  const replacementUrl = `/divisions/${sportingId}/logo?v=${"b".repeat(64)}`;
   const firstImage = "data:image/png;base64,Zmlyc3Q=";
   const replacementImage = "data:image/png;base64,c2Vjb25k";
   jest
@@ -2673,7 +2614,7 @@ it("reuses one versioned download for a crest and its halo when reopening a card
     .mockResolvedValueOnce(firstImage)
     .mockResolvedValueOnce(replacementImage);
   mockFetch.mockImplementation((url: string, request?: RequestInit) =>
-    new URL(url).pathname === `/clubs/${sportingId}/logo`
+    new URL(url).pathname === `/divisions/${sportingId}/logo`
       ? Promise.resolve(
           new Response("synthetic image", {
             headers: { "Content-Type": "image/png" },
@@ -2682,9 +2623,15 @@ it("reuses one versioned download for a crest and its halo when reopening a card
       : reads(url, request),
   );
   const card = (logoUrl: string) => (
-    <MatchLogo
-      kind="club"
-      identity={{ id: sportingId, name: "Volley", logoUrl }}
+    <SportingLogo
+      kind="division"
+      identity={{ id: sportingId, name: "Prénationale", logoUrl }}
+      renderWithAtmosphere={(logo, halo) => (
+        <>
+          {halo}
+          {logo}
+        </>
+      )}
     />
   );
   const opened = await renderPage(card(firstUrl));
@@ -2716,7 +2663,9 @@ it("reuses one versioned download for a crest and its halo when reopening a card
   expect(
     mockFetch.mock.calls
       .map(([url]) => String(url))
-      .filter((url) => new URL(url).pathname === `/clubs/${sportingId}/logo`),
+      .filter(
+        (url) => new URL(url).pathname === `/divisions/${sportingId}/logo`,
+      ),
   ).toEqual([
     `https://api.example.invalid${firstUrl}`,
     `https://api.example.invalid${replacementUrl}`,
@@ -2760,7 +2709,6 @@ it.each([
         : "Volley des Rives, Division des Deux Rives, Féminin, 6 × 6, 2027/2028",
     );
     expect(screen.queryByRole("button")).toBeNull();
-    expect(screen.queryByTestId("sporting-logo-atmosphere")).toBeNull();
     const image = within(link).getByRole("image", { busy: true });
     expect(within(image).getByTestId("sporting-logo-fallback")).toBeVisible();
     const nativeLogo = within(image).getByTestId("sporting-logo-image");

@@ -132,13 +132,15 @@ A lost version-change response produces ordinary failure feedback; the server ma
 
 ## Approved design and evidence
 
-**Direction and final design.** The maintainer approved the integrated Match action and its final composition in the 2026-12-29 review. [F03](../007-sporting-consultation/plan.md#match-presentation) owns placement, provider presentation and opening. F08 supplies the existing roles without a new menu, request or permission. [Native checks](quickstart.md#reads-and-mobile) remain open.
+**Direction and final design.** The maintainer approved the integrated Match action and its final composition in the 2026-12-29 review. [F03](../007-sporting-consultation/plan.md#match-presentation) owns placement, provider presentation and opening. F08 supplies the existing roles without a new menu, request or permission. Run the [native checks](quickstart.md#reads-and-mobile) with F03.
 
 The approved proposal, prefilled editor, read-only history, withdrawal, report and abandonment flows retain their current forms and confirmations. The server owns `canSubmit` and quota checks. Do not expose quota counters or calculate eligibility on the phone.
 
 Moderation uses [F13’s shared search toolbar](../003-shared-quality/plan.md#shared-page-composition) above the [queue tabs](../003-shared-quality/plan.md#native-paging-and-scroll-composition). Retain local criteria, drafts, reads, keyboard and sheet navigation. Reset only the affected list and preserve other positions and mounted editors. Scope delayed feedback to the active criteria and route. Use F13 loading, disclosure, form and continuation patterns.
 
-Queue cards reuse the private Match context with the division ribbon, schedule, teams, optional score and moderation counts. Only the exact private detail opens. Keep the provider, one state badge and metadata together. Use the shared surface roles for disclosures and report entries. Keep paired decisions equally sized. The active editor retains opening, compact withdrawal and one replacement action. An explicit refresh may adopt a new command baseline while preserving input. A background read retains the original baseline.
+The editor, history, report and moderation pages share F03’s read-only `MatchContext` and loading layout. Show the pool identity, ordered teams and any published score. The personal context shows the time. Moderation retains a separate date line, including an unknown date. Only a publicly viewable match may link from private detail to Match.
+
+Queue cards add moderation counts and open only their exact private detail. Keep the provider, one state badge and metadata together. Use the shared surface roles for disclosures and report entries. Keep paired decisions equally sized. The active editor retains opening, compact withdrawal and one replacement action. An explicit refresh may adopt a new command baseline while preserving input. A background read retains the original baseline.
 
 Reports open the dedicated “Signalements” page for the exact version, including retained counts after erasure. Older versions remain under “Historique”. Source and replacement relationships remain server facts. Verify [moderation](quickstart.md#private-moderation) separately from Match.
 

@@ -700,7 +700,7 @@ it("keeps the notification tab without a counter after returning from the match 
   await openInbox();
   const user = userEvent.setup();
   await user.press(await screen.findByRole("link", { name: /non lue$/ }));
-  await screen.findByRole("header", { name: "Lien de diffusion" });
+  await screen.findByRole("header", { name: "Informations" });
 
   // When
   await user.press(screen.getByRole("button", { name: "Retour" }));

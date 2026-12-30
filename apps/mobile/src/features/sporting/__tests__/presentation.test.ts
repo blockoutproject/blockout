@@ -1,6 +1,5 @@
-import { appearanceColors } from "@/shared/theme/tokens";
 import { divisionGradient, divisionTextColor } from "../presentation";
-import { poolLabel } from "../model/resource-sections";
+import { poolLabel, poolSubtitle } from "../model/resource-sections";
 import { matchDetail } from "../test-support/consultation-data";
 
 it.each([
@@ -25,6 +24,20 @@ it.each([
 
   // Then
   expect(label).toBe(expected);
+});
+
+it("keeps the competition without repeating a phase already in the pool title", () => {
+  // Given
+  const pool = matchDetail().match.pool;
+  pool.pool.name = "Poule A · Phase finale";
+  pool.competitionName = "Championnat";
+  pool.phaseName = "Phase finale";
+
+  // When
+  const subtitle = poolSubtitle(pool);
+
+  // Then
+  expect(subtitle).toBe("Championnat");
 });
 
 it("preserves the authored palette while dropping an unreadable text gradient", () => {
@@ -68,17 +81,3 @@ it("preserves a readable authored gradient under white text", () => {
   // Then
   expect(ribbon).toBe(divisionGradient(division));
 });
-
-it.each(["light", "dark"] as const)(
-  "keeps the match heading neutral without a division in %s mode",
-  (scheme) => {
-    // Given
-    const { card } = appearanceColors[scheme];
-
-    // When
-    const heading = card.heading(undefined);
-
-    // Then
-    expect(heading).toBeUndefined();
-  },
-);

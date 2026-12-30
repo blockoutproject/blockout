@@ -6,18 +6,22 @@ import { PageHeader } from "@/shared/components/page-header";
 import { NavigationAccent } from "@/shared/components/navigation-accent";
 import { Page, PageScrollView, PageContent } from "@/shared/components/page";
 import {
+  RevealSection,
   SectionContentReveal,
   useSectionContentReveal,
 } from "@/shared/components/section-content-reveal";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
-import { AppState } from "react-native";
+import { sportingReadMessage } from "../components/sporting-read-error";
+import { useSharedValue } from "react-native-reanimated";
+import { useTheme } from "@/shared/theme/theme-provider";
+import { AppState, StyleSheet, View } from "react-native";
 import { useConsultationQueries } from "../api/use-consultation-queries";
 import { MatchSummary, MatchSummaryLoading } from "../components/match-summary";
 import { MatchPageHeader } from "../components/match-page-header";
 import { MatchSetScores } from "../components/match-set-scores";
 import { MatchInformation } from "../components/match-information";
-import { MatchLinks } from "../components/match-links";
+import { MatchLinkActions, MatchStreamAction } from "../components/match-links";
 import { currentSportingTimeZone } from "../model/sporting-time";
 
 /** Exact dated public match identity; contextual actions remain with their feature owners. */
@@ -32,31 +36,8 @@ export function MatchScreen({
   matchId,
   focused = true,
 }: Readonly<MatchScreenProps>) {
-  /** A required Match or public-link ownership failure replaces its dependent summary and actions. */
-  function renderMatchContent() {
-    if (blockingState) {
-      if (!failed && match.isPending) {
-        return <PageContent>{blockingState}</PageContent>;
-      }
-      return <ScreenState>{blockingState}</ScreenState>;
-    }
-    return (
-      <SectionContentReveal reveal={reveal}>
-        {data && (
-          <>
-            <MatchSummary
-              match={data.match}
-              displayTimeZone={displayTimeZone}
-            />
-            <MatchSetScores match={data.match} sets={data.sets} />
-            <MatchLinks detail={data} contribution={contribution} />
-            <MatchInformation detail={data} displayTimeZone={displayTimeZone} />
-          </>
-        )}
-      </SectionContentReveal>
-    );
-  }
-
+  const { colors } = useTheme();
+  const summaryHeight = useSharedValue(0);
   const [displayTimeZone, setDisplayTimeZone] = useState(
     currentSportingTimeZone,
   );
@@ -84,7 +65,7 @@ export function MatchScreen({
   const division = data?.match.pool.classification.division;
   const contribution = useContributionEntry(
     matchId,
-    !!data,
+    !!data && !hasReadError(match),
     data?.streamUrl ? data.streamContributionId : undefined,
     data?.streamUrl,
   );
@@ -109,6 +90,7 @@ export function MatchScreen({
       <ReadFeedback
         key={matchId}
         query={match}
+        errorMessage={sportingReadMessage(match.error)}
         loadingContent={<MatchSummaryLoading />}
       />
     ) : ownershipFailed ? (
@@ -120,11 +102,60 @@ export function MatchScreen({
       />
     ) : undefined;
   const reveal = useSectionContentReveal(focused && !!data && !blockingState);
+
+  /** A required Match or public-link ownership failure replaces its dependent summary and actions. */
+  function renderMatchContent() {
+    if (blockingState) {
+      if (!failed && match.isPending) {
+        return <PageContent style={styles.body}>{blockingState}</PageContent>;
+      }
+      return <ScreenState>{blockingState}</ScreenState>;
+    }
+    return (
+      <SectionContentReveal
+        reveal={reveal}
+        style={[styles.body, { backgroundColor: colors.page }]}
+      >
+        {data && (
+          <>
+            <RevealSection sectionKey="summary">
+              <View
+                style={
+                  division && {
+                    backgroundColor: division.color,
+                    backgroundImage: colors.sporting.division,
+                  }
+                }
+              >
+                <MatchSummary
+                  match={data.match}
+                  displayTimeZone={displayTimeZone}
+                  onLayout={({ nativeEvent }) =>
+                    summaryHeight.set(nativeEvent.layout.height)
+                  }
+                />
+                <MatchStreamAction detail={data} contribution={contribution} />
+              </View>
+              <MatchLinkActions
+                manage={contribution.manage}
+                report={contribution.report}
+              />
+            </RevealSection>
+            {data.sets?.items.length ? (
+              <MatchSetScores sets={data.sets.items} />
+            ) : null}
+            <MatchInformation detail={data} displayTimeZone={displayTimeZone} />
+          </>
+        )}
+      </SectionContentReveal>
+    );
+  }
+
   return (
     <Page
       header={
         data && !failed ? (
-          <MatchPageHeader match={data.match} />
+          <MatchPageHeader match={data.match} summaryHeight={summaryHeight} />
         ) : (
           <PageHeader title="Le match" titleAlignment="center" />
         )
@@ -147,3 +178,7 @@ export function MatchScreen({
     </Page>
   );
 }
+
+const styles = StyleSheet.create({
+  body: { paddingHorizontal: 0, paddingTop: 0, gap: 0 },
+});

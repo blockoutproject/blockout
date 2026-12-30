@@ -5,12 +5,10 @@ import { PagedTabCollapseContext } from "./paged-tab-context";
 import { ArrowLeft, ChevronLeft } from "lucide-react-native";
 import { Platform, StyleSheet, Text, View } from "react-native";
 import Animated, {
-  clamp,
   Easing,
   useAnimatedProps,
   useAnimatedStyle,
   useDerivedValue,
-  type SharedValue,
 } from "react-native-reanimated";
 import { useTheme } from "@/shared/theme/theme-provider";
 import { tokens } from "@/shared/theme/tokens";
@@ -33,8 +31,6 @@ export interface PageHeaderProps {
   titleAlignment?: "start" | "center";
   /** A nested destination can leave through its own stack instead of the global tab history. */
   onBack?: () => void;
-  /** Native scroll distance reveals only the identity; null keeps it hidden until a scroller is available. */
-  revealOffset?: SharedValue<number> | null;
 }
 
 export function PageHeader({
@@ -47,31 +43,19 @@ export function PageHeader({
   back = true,
   titleAlignment = "start",
   onBack,
-  revealOffset,
 }: Readonly<PageHeaderProps>) {
   const { colors, reducedMotion } = useTheme();
   const centered = titleAlignment === "center";
   const collapse = useContext(PagedTabCollapseContext);
-  const collapsible = revealOffset !== undefined || collapse !== null;
   const heading = subtitle && title ? `${title}, ${subtitle}` : title;
   const visibility = useDerivedValue(() => {
-    if (!collapsible) {
-      return 1;
-    }
-    const progress =
-      collapse?.get() ??
-      clamp(
-        (revealOffset?.get() ?? 0) /
-          tokens.motion.navigation.headerRevealDistance,
-        0,
-        1,
-      );
+    const progress = collapse?.get() ?? 1;
     return reducedMotion ? Number(progress >= 1) : Easing.quad(progress);
   });
   const reveal = useAnimatedStyle(() => ({ opacity: visibility.get() }));
   const accessibility = useAnimatedProps(() => {
     // The expanded heading remains accessible until the pager finishes folding.
-    const hidden = collapse ? collapse.get() < 1 : visibility.get() <= 0;
+    const hidden = !!collapse && collapse.get() < 1;
     return {
       accessible: !hidden && Boolean(heading),
       accessibilityElementsHidden: hidden,
@@ -109,7 +93,7 @@ export function PageHeader({
                   {titleArtwork}
                 </View>
               )}
-              <View aria-hidden={collapsible} style={styles.copy}>
+              <View aria-hidden={!!collapse} style={styles.copy}>
                 <Text
                   numberOfLines={1}
                   ellipsizeMode="tail"

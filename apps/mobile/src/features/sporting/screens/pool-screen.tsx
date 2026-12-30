@@ -18,6 +18,7 @@ import { hashKey, useQuery } from "@tanstack/react-query";
 import { useCallback, useState, type ReactNode } from "react";
 import type { SportingSeasonResponse } from "../../../../.generated/schemas/index.zod";
 import { useConsultationQueries } from "../api/use-consultation-queries";
+import { poolSubtitle } from "../model/resource-sections";
 
 /** Route-owned F06 composition receives the current season. */
 export interface PoolScreenProps {
@@ -88,9 +89,7 @@ function PoolPage({
           kind="pool"
           classification={data.pool.classification}
           season={data.pool.season}
-          subtitle={[data.pool.competitionName, data.pool.phaseName]
-            .filter(Boolean)
-            .join(" - ")}
+          subtitle={poolSubtitle(data.pool)}
           follow={renderFollow?.(data.pool.season)}
           tabs={tabs.map(({ id: value, label }) => {
             const category =

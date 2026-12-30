@@ -113,9 +113,17 @@ it("does not carry a late opening failure across destination changes, including 
   expect(screen.queryByRole("alert")).not.toBeOnTheScreen();
 });
 
-it.each(["contact", "information"] as const)(
-  "keeps the named %s action unavailable until native opening completes",
-  async (presentation) => {
+it.each([
+  { label: "Site", value: "Club A", name: "Site : Club A", external: false },
+  {
+    label: "Calendrier officiel",
+    value: undefined,
+    name: "Calendrier officiel",
+    external: true,
+  },
+])(
+  "keeps $name unavailable until native opening completes",
+  async ({ label, value, name, external }) => {
     // Given
     const opening = Promise.withResolvers<void>();
     const open = jest
@@ -125,19 +133,19 @@ it.each(["contact", "information"] as const)(
     const user = userEvent.setup();
     await render(
       <ContactLink
-        label="Site"
-        value="Club A"
+        label={label}
+        value={value}
         destination="https://a.example.invalid"
-        presentation={presentation}
+        external={external}
       />,
       { wrapper: Providers },
     );
 
     // When
-    await user.press(screen.getByRole("link", { name: "Site : Club A" }));
+    await user.press(screen.getByRole("link", { name }));
     await user.press(
       screen.getByRole("link", {
-        name: "Site : Club A",
+        name,
         disabled: true,
         busy: true,
       }),
@@ -148,7 +156,7 @@ it.each(["contact", "information"] as const)(
     await act(async () => opening.resolve());
     await user.press(
       screen.getByRole("link", {
-        name: "Site : Club A",
+        name,
         disabled: false,
         busy: false,
       }),

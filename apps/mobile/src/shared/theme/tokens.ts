@@ -9,6 +9,8 @@ import {
 } from "./finishes";
 
 /** Shared design roles are stable across appearances. Palette values are implementation details. */
+const lightDivisionTop = "#FFFFFFEB";
+const darkDivisionTop = "#181819F0";
 const reference = { white: "#FFFFFF", neutral900: "#171717" };
 const overlayScrim = "#1010127A";
 const border = { thin: 1, subtle: 1.5 };
@@ -55,8 +57,8 @@ export const appearanceColors = {
     sporting: {
       ink: "#39181E",
       club: "linear-gradient(180deg, #F3F5FA 10%, #EAEFF5 58%, #D9DEE8 93%)",
-      division:
-        "linear-gradient(180deg, #FFFFFFEB 10%, #FFFFFFE0 58%, #FFFFFFA3 93%)",
+      divisionTop: lightDivisionTop,
+      division: `linear-gradient(180deg, ${lightDivisionTop} 10%, #FFFFFFE0 58%, #FFFFFFA3 93%)`,
       attribute: "#FFFFFFC0",
     },
     surface: reference.white,
@@ -130,8 +132,8 @@ export const appearanceColors = {
     sporting: {
       ink: "#F7F7F8",
       club: "linear-gradient(180deg, #16171C 10%, #1D2028 58%, #2C303B 93%)",
-      division:
-        "linear-gradient(180deg, #181819F0 10%, #181819CC 58%, #18181980 93%)",
+      divisionTop: darkDivisionTop,
+      division: `linear-gradient(180deg, ${darkDivisionTop} 10%, #181819CC 58%, #18181980 93%)`,
       attribute: "#FFFFFF20",
     },
     surface: neutralSurface.dark,
@@ -307,7 +309,14 @@ export const tokens = {
   size: {
     control: { default: 48, compact: 36, season: 34 },
     icon: { sm: 16, entry: 18, md: 20, lg: 24 },
-    media: { row: 40, entity: 48, match: 32, profile: 64, mapMarker: 52 },
+    media: {
+      inline: 24,
+      row: 40,
+      entity: 48,
+      match: 32,
+      profile: 64,
+      mapMarker: 52,
+    },
   },
   touch,
   border,
@@ -334,7 +343,6 @@ export const tokens = {
     // Selection remains immediate while its decoration follows.
     navigation: {
       duration: 280,
-      headerRevealDistance: 240,
       iconScale: 1.04,
       iconLift: 1,
       accentEntryDuration: 330,
@@ -343,8 +351,22 @@ export const tokens = {
     },
   },
   sporting: {
-    headerMinHeight: 72,
-    teamMinHeight: 64,
+    stream: {
+      youtubeSize: 22,
+      youtube: "#DF0025",
+      twitch: "#6522C0",
+      facebook: "#0866D5",
+      foreground: reference.white,
+    },
+    match: {
+      teamLogo: 62,
+      actionHeight: 46,
+      badgeWidth: 92,
+      badgeHeight: 46,
+      digitWidth: 22,
+      statusHeight: 32,
+      setWidth: 67,
+    },
     scoreCell: {
       minWidth: scoreSize,
       minHeight: scoreSize,
@@ -368,9 +390,6 @@ export const tokens = {
       scoreDigit: 15,
       statusHeight: 28,
     },
-    dateMinWidth: 120,
-    statusDot: 4,
-    informationLabelWidth: 76,
     // The basemap remains native and dynamic.
     clubMapPreview: { width: 96, height: 88 },
     identity: {
@@ -382,15 +401,11 @@ export const tokens = {
       divisionInset: 3,
       linkInset: 5,
       followGap: 18,
-      followRim: spacing.sm,
+      actionRim: spacing.sm,
+      joinRadius: spacing["2xl"],
       followLabelWidth: 42,
       countWidth: 62,
     },
-    setTeamBottom: 18,
-    coverSize: 574,
-    coverBlur: 20,
-    coverOpacity: 0.32,
-    coverVeilOpacity: 0.28,
     row: {
       minHeight: 81,
       logoSize: 52,
@@ -515,13 +530,12 @@ export const tokens = {
       lineHeight: 16,
       letterSpacing: 0.24,
     },
-    // Pattern / Set Scores uses dedicated set-number and point typography.
-    setNumber: {
-      fontFamily: "Outfit-Medium",
-      fontSize: 10,
-      lineHeight: 13,
-      letterSpacing: 0.2,
+    matchTime: {
+      fontFamily: "Outfit-Bold",
+      fontSize: 24,
+      lineHeight: 30,
+      letterSpacing: -0.12,
     },
-    setScore: { fontFamily: "Outfit-Bold", fontSize: 24, lineHeight: 28.8 },
+    setScore: { fontFamily: "Outfit-Bold", fontSize: 18, lineHeight: 24 },
   } satisfies Record<string, TextStyle>,
 };

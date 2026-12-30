@@ -9,7 +9,7 @@ import {
 import { useState } from "react";
 import { TextInput, View } from "react-native";
 import { ThemeProvider } from "@/shared/theme/theme-provider";
-import { SportingCover, SportingMedia } from "../media";
+import { SportingMedia } from "../media";
 
 // Assert visibility ordering at the native animation boundary. Device recordings cover the blend.
 jest.mock("react-native-reanimated", () =>
@@ -271,36 +271,6 @@ it("retains caller content and ignores former events when an image source return
   expect(
     within(currentSlot).queryByTestId("sporting-logo-fallback"),
   ).toBeNull();
-});
-
-it("removes decorative artwork after a native decoding error event", async () => {
-  // Given
-  await render(
-    <ThemeProvider>
-      <SportingCover
-        uri="data:image/png;base64,bm90LWFuLWltYWdl"
-        primary="#F4C66A"
-      />
-    </ThemeProvider>,
-  );
-  const cover = screen.getByTestId("sporting-decorative-cover");
-  expect(cover).toHaveProp("source", {
-    uri: "data:image/png;base64,bm90LWFuLWltYWdl",
-    cache: "reload",
-  });
-  expect(cover).not.toBeVisible();
-  await fireEvent(cover, "load");
-  expect(screen.getByTestId("sporting-decorative-cover")).toBeVisible();
-
-  // When
-  await fireEvent(cover, "error", {
-    nativeEvent: { error: "Native decoder rejected the image" },
-  });
-
-  // Then
-  expect(
-    screen.queryByTestId("sporting-decorative-cover"),
-  ).not.toBeOnTheScreen();
 });
 
 it("retains the logo when its optional atmosphere fails to decode", async () => {

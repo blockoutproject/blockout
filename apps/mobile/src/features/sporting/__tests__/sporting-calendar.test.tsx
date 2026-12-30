@@ -230,6 +230,31 @@ it.each([
   },
 );
 
+it("preserves a published zero beside an unknown total and the official notation", async () => {
+  // Given
+  const match = matchDetail().match;
+  match.category = "completed";
+  match.result = {
+    state: "final",
+    homeSets: 0,
+    specialLabel: "Forfait",
+    observedAt: "2026-09-19T12:00:00Z",
+  };
+
+  // When
+  await renderMatch(match);
+
+  // Then
+  expect(screen.getByText("0")).toBeOnTheScreen();
+  expect(screen.getByText("-")).toBeOnTheScreen();
+  expect(screen.getByText("Forfait")).toBeOnTheScreen();
+  expect(
+    screen.getByRole("link", {
+      name: "Ouvrir le match Home - Away, 0 à indisponible, Forfait",
+    }),
+  ).toBeOnTheScreen();
+});
+
 it("opens the exact match from either team, either score and the final notation", async () => {
   // Given
   const match: MatchSummaryResponse = {

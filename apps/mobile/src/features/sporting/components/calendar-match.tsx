@@ -5,9 +5,10 @@ import { tokens } from "@/shared/theme/tokens";
 import { useTheme } from "@/shared/theme/theme-provider";
 import { divisionTextColor } from "../presentation";
 import { SportingLink } from "../link";
-import { matchStatusLabel } from "../model/match-presentation";
+import { matchScoreLabel, matchStatusLabel } from "../model/match-presentation";
 import { formatSportingTime } from "../model/sporting-time";
-import { SportingLogo } from "./sporting-identity";
+import { ScorePair } from "./score-pair";
+import { MatchTeams } from "./match-teams";
 import { calendarStyles } from "./calendar-styles";
 
 export interface CalendarMatchProps {
@@ -22,10 +23,7 @@ const { calendar } = tokens.sporting;
 function matchDetails(match: MatchSummaryResponse, zone: string) {
   const { result, category, schedule } = match;
   const completed = category === "completed";
-  const score =
-    result?.homeSets !== undefined && result.awaySets !== undefined
-      ? [result.homeSets, result.awaySets]
-      : undefined;
+  const score = matchScoreLabel(result);
   const qualified =
     result?.state === "provisional" || result?.state === "unconfirmed";
   const status = qualified
@@ -33,7 +31,7 @@ function matchDetails(match: MatchSummaryResponse, zone: string) {
       (completed ? " - Résultat définitif indisponible" : "")
     : undefined;
   const primary =
-    score?.join(" à ") ??
+    score ??
     result?.specialLabel ??
     (!completed && schedule.instant
       ? formatSportingTime(schedule.instant, zone)
@@ -75,10 +73,6 @@ export function CalendarMatch({
     match,
     displayTimeZone,
   );
-  const digit = [
-    tokens.typography.score,
-    { color, minWidth: calendar.scoreDigit * fontScale },
-  ];
   return (
     <SportingLink
       kind="match"
@@ -99,71 +93,41 @@ export function CalendarMatch({
           </Text>
         </View>
       )}
-      <View style={[calendarStyles.matchContent, compact && styles.compact]}>
-        <Team team={match.home} />
-        <View
-          style={[
-            styles.badge,
-            !score && styles.textBadge,
-            compact && styles.compact,
-            missing && { width: calendar.statusWidth * fontScale },
-            { backgroundColor, boxShadow: colors.scoreShadow },
-          ]}
-        >
-          {score ? (
-            <>
-              <Text style={digit}>{score[0]}</Text>
-              <View style={[styles.separator, { backgroundColor: color }]} />
-              <Text style={digit}>{score[1]}</Text>
-            </>
-          ) : (
-            <Text
-              android_hyphenationFrequency="normal"
-              style={[
-                missing ? tokens.typography.calendarStatus : styles.time,
-                styles.center,
-                { color },
-              ]}
-            >
-              {value}
-            </Text>
-          )}
-        </View>
-        <Team team={match.away} />
-      </View>
+      <MatchTeams
+        match={match}
+        badgeStyle={[
+          styles.badge,
+          !score && styles.textBadge,
+          compact && styles.compact,
+          missing && { width: calendar.statusWidth * fontScale },
+          { backgroundColor, boxShadow: colors.scoreShadow },
+        ]}
+      >
+        {score ? (
+          <ScorePair
+            home={match.result?.homeSets}
+            away={match.result?.awaySets}
+            color={color}
+          />
+        ) : (
+          <Text
+            android_hyphenationFrequency="normal"
+            style={[
+              missing ? tokens.typography.calendarStatus : styles.time,
+              styles.center,
+              { color },
+            ]}
+          >
+            {value}
+          </Text>
+        )}
+      </MatchTeams>
       {extra && (
         <Text style={[styles.special, { color: colors.secondaryText }]}>
           {extra}
         </Text>
       )}
     </SportingLink>
-  );
-}
-
-function Team({ team }: Readonly<{ team: MatchSummaryResponse["home"] }>) {
-  const { colors } = useTheme();
-  return (
-    <View style={calendarStyles.team}>
-      <SportingLogo
-        identity={team}
-        kind="team"
-        size={calendar.teamLogo}
-        themedFallback
-      />
-      <View style={calendarStyles.teamName}>
-        <Text
-          android_hyphenationFrequency="full"
-          textBreakStrategy="balanced"
-          style={[
-            tokens.typography.calendarTeam,
-            styles.center,
-            { color: colors.text },
-          ]}
-        >
-          {team.name}
-        </Text>
-      </View>
-    </View>
   );
 }
 
@@ -189,7 +153,6 @@ const styles = StyleSheet.create({
   center: { textAlign: "center", flexShrink: 1 },
   compact: { paddingHorizontal: tokens.spacing.xs },
   time: { ...tokens.typography.section, letterSpacing: -0.17 },
-  separator: { width: tokens.spacing.sm, height: tokens.border.thin },
   special: {
     ...tokens.typography.metadata,
     textAlign: "center",

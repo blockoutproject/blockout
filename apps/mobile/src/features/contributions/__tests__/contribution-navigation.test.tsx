@@ -173,7 +173,7 @@ it.each([
   { name: "terminal proposal", state: "rejected", canSubmit: false },
   { name: "published proposal", state: "active", canSubmit: false },
 ] as const)(
-  "opens the dedicated form or management screen from the match card for $name",
+  "opens the dedicated form or management screen from Match for $name",
   async ({ state, canSubmit }) => {
     // Given
     jest.replaceProperty(
@@ -265,20 +265,10 @@ it.each([
     const entry = await screen.findByRole("button", {
       name: entryLabel,
     });
+    expect(screen.queryByText("Lien de diffusion")).toBeNull();
     expect(
-      screen.getByRole("header", { name: "Lien de diffusion" }),
-    ).toBeOnTheScreen();
-    expect(screen.queryByText("Mes contributions")).not.toBeOnTheScreen();
-    expect(screen.queryByText("Gérer mes propositions")).not.toBeOnTheScreen();
-    expect(
-      screen.queryByRole("button", { name: "Lien de diffusion" }),
-    ).not.toBeOnTheScreen();
-    if (state !== "active") {
-      expect(
-        screen.getByText("Aucun lien disponible pour ce match."),
-      ).toBeOnTheScreen();
-    }
-
+      screen.queryByText("Aucun lien disponible pour ce match."),
+    ).toBeNull();
     expect(
       screen.queryByRole("link", { name: /^Regarder / }),
     ).not.toBeOnTheScreen();
@@ -338,7 +328,6 @@ it.each([
   {
     action: "Proposer un lien",
     publicLink: {},
-    description: "Aucun lien disponible pour ce match.",
     invitation: "Connectez-vous pour proposer un lien de diffusion",
   },
   {
@@ -347,23 +336,16 @@ it.each([
       streamUrl: "https://youtu.be/published",
       streamContributionId: "00000000-0000-4000-8000-000000000004",
     },
-    description: "youtu.be",
     invitation: "Connectez-vous pour signaler ce lien de diffusion",
   },
 ])(
   "signs in from the contextual $action invitation without replaying the protected action",
-  async ({ action, publicLink, description, invitation }) => {
+  async ({ action, publicLink, invitation }) => {
     // Given
     match = { ...match, ...publicLink };
     const user = userEvent.setup();
     await openGuestMatch();
     const entry = await screen.findByRole("button", { name: action });
-    const [firstSection, nextSection] = screen.getAllByRole("header", {
-      name: /^(Lien de diffusion|Informations)$/,
-    });
-    expect(firstSection).toHaveTextContent("Lien de diffusion");
-    expect(nextSection).toHaveTextContent("Informations");
-    expect(screen.getByText(description)).toBeOnTheScreen();
 
     // When
     await user.press(entry);
@@ -390,7 +372,7 @@ it.each([
       expect(screen).toHavePathname(`/matches/${match.match.id}`),
     );
     expect(
-      await screen.findByRole("header", { name: "Lien de diffusion" }),
+      await screen.findByRole("button", { name: action }),
     ).toBeOnTheScreen();
     expect(screen.queryByText(invitation)).not.toBeOnTheScreen();
     expect(
@@ -439,7 +421,7 @@ it("lets the active match keep navigation when a dismissed invitation settles", 
 
   // Then
   expect(
-    await screen.findByRole("header", { name: "Lien de diffusion" }),
+    await screen.findByRole("button", { name: "Proposer un lien" }),
   ).toBeOnTheScreen();
   expect(screen).toHavePathname(`/matches/${match.match.id}`);
   expect(screen.queryByRole("alert")).not.toBeOnTheScreen();

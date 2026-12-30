@@ -1,6 +1,7 @@
 import { fieldBorderColor } from "./control-styles";
 import { useState, type Ref } from "react";
 import {
+  Platform,
   StyleSheet,
   Text,
   TextInput,
@@ -36,6 +37,7 @@ export function TextField({
 }: Readonly<TextFieldProps>) {
   const { colors } = useTheme();
   const [focused, setFocused] = useState(false);
+  const url = input.keyboardType === "url" && !multiline;
   const isEditable = readOnly !== undefined ? !readOnly : editable;
   return (
     <View
@@ -45,6 +47,13 @@ export function TextField({
     >
       <Text style={[styles.label, { color: colors.text }]}>{label}</Text>
       <TextInput
+        // Keep the host visible at rest and let the native editor own the focused cursor.
+        lineBreakModeIOS={url ? "tail" : undefined}
+        selection={
+          url && !focused && Platform.OS === "android"
+            ? { start: 0 }
+            : undefined
+        }
         {...input}
         accessibilityLabel={label}
         accessibilityHint={error ?? helper}

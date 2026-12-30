@@ -1060,6 +1060,25 @@ it("exposes the moderation search and filters before the queue tabs", async () =
   expect(tab).toHaveAccessibleName("À traiter");
 });
 
+it.each([
+  [1, "1 signalement", "1 refusé (historique)"],
+  [2, "2 signalements", "2 refusés (historique)"],
+] as const)(
+  "labels queue counts in French when each count is %i",
+  async (count, reports, rejected) => {
+    // Given
+    detail.counts.reports = count;
+    detail.counts.rejected = count;
+
+    // When
+    await mount(<ModerationScreen filters={{}} />);
+
+    // Then
+    expect(await screen.findByText(reports)).toBeOnTheScreen();
+    expect(screen.getByText(rejected)).toBeOnTheScreen();
+  },
+);
+
 it("commits unbounded literal moderation text only on submit", async () => {
   // Given
   queueEmpty = true;
