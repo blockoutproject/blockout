@@ -145,14 +145,14 @@ const styles = StyleSheet.create({
   },
   title: {
     position: "absolute",
-    left: "9.62%",
+    left: "13%",
     top: "22.67%",
     width: "37.5%",
     aspectRatio: 128.6 / 122.7,
   },
   athlete: {
     position: "absolute",
-    left: "44.6%",
+    left: "41%",
     top: "-3.87%",
     width: "47.94%",
     aspectRatio: 2 / 3,
