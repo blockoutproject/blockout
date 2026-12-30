@@ -1,9 +1,11 @@
-import { Text } from "react-native";
+import type { ReactNode } from "react";
+import { StyleSheet, Text, View, useWindowDimensions } from "react-native";
 import type { AccountResponse } from "../../../../.generated/schemas/index.zod";
-import { IdentityArtwork } from "@/shared/components/identity-artwork";
-import { ArtworkHalo } from "@/shared/components/artwork-halo";
-import { IdentityCard } from "@/shared/components/identity-card";
+import { Image } from "expo-image";
+import { useNativeImageLifecycle } from "@/shared/images/use-native-image-lifecycle";
 import { ImageFallback } from "@/shared/components/image-fallback";
+import { LogoSkeleton } from "@/shared/components/skeleton";
+import { TextSkeleton } from "@/shared/components/text-skeleton";
 import { tokens } from "@/shared/theme/tokens";
 import { useTheme } from "@/shared/theme/theme-provider";
 import type { useProfilePhoto } from "../api/use-profile-editing";
@@ -12,46 +14,122 @@ import type { useProfilePhoto } from "../api/use-profile-editing";
 export interface ProfileIdentityProps {
   account: AccountResponse;
   photo: Pick<ReturnType<typeof useProfilePhoto>, "data" | "isFetching">;
+  proStatus?: ReactNode;
 }
 
-/** Authorized photo layers fail independently while the name and email remain readable. */
+/** Photo availability never gates the account details or membership status. */
 export function ProfileIdentity({
   account,
   photo,
+  proStatus,
 }: Readonly<ProfileIdentityProps>) {
-  const { colors, membership, proAccent } = useTheme();
-  const uri = account.hasPhoto ? (photo.data ?? undefined) : undefined;
+  const { colors } = useTheme();
   return (
-    <IdentityCard
-      borderColor={proAccent ? membership.border : undefined}
-      atmosphere={
-        uri ? (
-          <ArtworkHalo testID="profile-photo-atmosphere" uri={uri} />
-        ) : undefined
-      }
-      artwork={
-        <IdentityArtwork
-          uri={uri}
-          loading={account.hasPhoto && photo.isFetching}
-          label="Photo de profil"
-          fallback={
-            <ImageFallback
-              label={
-                account.hasPhoto
-                  ? "Photo de profil indisponible"
-                  : "Photo de profil absente"
-              }
-            />
-          }
-        />
-      }
-    >
-      <Text style={[tokens.typography.title, { color: colors.text }]}>
-        {account.username}
-      </Text>
-      <Text style={[tokens.typography.label, { color: colors.secondaryText }]}>
-        {account.email}
-      </Text>
-    </IdentityCard>
+    <View style={styles.identity}>
+      <ProfilePortrait account={account} photo={photo} />
+      <View style={styles.details}>
+        <View style={styles.copy}>
+          <Text style={[styles.name, { color: colors.text }]}>
+            {account.username}
+          </Text>
+          <Text style={[styles.email, { color: colors.secondaryText }]}>
+            {account.email}
+          </Text>
+        </View>
+        {proStatus}
+      </View>
+    </View>
   );
 }
+
+/** Keep the portrait slot covered until the native image is ready. */
+function ProfilePortrait({
+  account,
+  photo,
+}: Readonly<Pick<ProfileIdentityProps, "account" | "photo">>) {
+  const uri = account.hasPhoto ? (photo.data ?? undefined) : undefined;
+  const label = "Photo de profil";
+  const { colors } = useTheme();
+  const image = useNativeImageLifecycle(uri);
+  const pending = uri
+    ? image.status === "pending"
+    : account.hasPhoto && photo.isFetching;
+  return (
+    <View
+      style={[styles.portrait, { backgroundColor: colors.mediaPlaceholder }]}
+    >
+      {uri && image.status !== "failed" ? (
+        <Image
+          key={image.attemptKey}
+          accessible
+          accessibilityRole="image"
+          accessibilityLabel={label}
+          accessibilityState={{ busy: pending }}
+          source={{ uri }}
+          cachePolicy="none"
+          contentFit="cover"
+          style={StyleSheet.absoluteFill}
+          onDisplay={image.onDisplay}
+          onError={image.onError}
+        />
+      ) : (
+        !pending && (
+          <ImageFallback
+            label={
+              account.hasPhoto
+                ? "Photo de profil indisponible"
+                : "Photo de profil absente"
+            }
+          />
+        )
+      )}
+      {pending && (
+        <View
+          pointerEvents="none"
+          accessible={!uri}
+          accessibilityRole={!uri ? "image" : undefined}
+          accessibilityLabel={!uri ? label : undefined}
+          accessibilityState={{ busy: true }}
+          style={[
+            StyleSheet.absoluteFill,
+            { backgroundColor: colors.skeleton },
+          ]}
+        />
+      )}
+    </View>
+  );
+}
+
+export function ProfileIdentitySkeleton() {
+  const { fontScale } = useWindowDimensions();
+  return (
+    <View style={[styles.identity, { gap: 14 }]}>
+      <LogoSkeleton size={tokens.size.media.portrait} />
+      <View style={styles.copy}>
+        <TextSkeleton role="heading" width={142 * fontScale} />
+        <TextSkeleton role="body" width={132 * fontScale} />
+      </View>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  identity: {
+    alignItems: "center",
+    gap: tokens.spacing.md,
+    paddingTop: 5,
+    paddingBottom: tokens.spacing.tight,
+  },
+  portrait: {
+    alignItems: "center",
+    justifyContent: "center",
+    width: tokens.size.media.portrait,
+    height: tokens.size.media.portrait,
+    borderRadius: tokens.radius.full,
+    overflow: "hidden",
+  },
+  details: { alignItems: "center", gap: tokens.spacing.sm },
+  copy: { alignItems: "center", gap: tokens.spacing.xs },
+  name: { ...tokens.typography.profileName, textAlign: "center" },
+  email: { ...tokens.typography.profileEmail, textAlign: "center" },
+});

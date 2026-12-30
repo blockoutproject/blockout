@@ -9,7 +9,7 @@ import { createQueryClient } from "@/shared/query/query-client";
 import { ThemeProvider } from "@/shared/theme/theme-provider";
 import { applicationAccessResponse } from "@/shared/api/test-support/application-access";
 import { ApplicationAccessProvider } from "@/features/access/queries/use-application-access";
-import { PersonalScreen } from "@/features/following/screens/personal-screen";
+import { HomeScreen } from "@/features/following/screens/home-screen";
 import { NotificationsScreen } from "@/features/notifications/screens/notifications-screen";
 import { initializeV2Installation } from "@/features/onboarding/initialize-v2-installation";
 import { AccountSessionProvider } from "../session/account-session-provider";
@@ -68,7 +68,7 @@ afterEach(async () => {
 });
 
 it.each([
-  ["Home", PersonalScreen],
+  ["Home", HomeScreen],
   ["Inbox", NotificationsScreen],
 ] as const)(
   "%s exposes session recovery instead of an idle private-read skeleton",
@@ -108,7 +108,7 @@ it.each([
 );
 
 it.each([
-  ["Home", PersonalScreen],
+  ["Home", HomeScreen],
   ["Inbox", NotificationsScreen],
 ] as const)(
   "%s offers sign-in navigation after confirmed native credential expiry",

@@ -1,69 +1,40 @@
-import type { ComponentProps } from "react";
-import { StyleSheet } from "react-native";
+import type { PropsWithChildren } from "react";
+import { StyleSheet, type StyleProp, type ViewStyle } from "react-native";
 import Animated, {
-  type DerivedValue,
-  processColor,
   useAnimatedStyle,
+  type DerivedValue,
 } from "react-native-reanimated";
-import { accentGradient } from "@/shared/theme/finishes";
 import { tokens } from "@/shared/theme/tokens";
 
-interface SelectionIndicatorProps {
-  /** The control owns the geometry and supplies it once its bounds are available. */
-  style: ComponentProps<typeof Animated.View>["style"];
-  fill: string;
-  /** The capsule animates the fill. Its destination determines the sheen. */
-  animatedFill?: DerivedValue<string>;
-  radius?: number;
-}
+export const selectionSurface = {
+  position: "absolute",
+  borderRadius: tokens.layout.selection.tabRadius,
+  transform: tokens.slant,
+  overflow: "hidden",
+} satisfies ViewStyle;
 
-/** Decorative surface for tabs and layout selectors. Each owner supplies its measured bounds. */
+/** Clip the contrasting copy to the moving surface. Text and icons keep their own layout and touch target. */
 export function SelectionIndicator({
+  bounds,
   style,
-  fill,
-  animatedFill,
-  radius = tokens.layout.selection.capsuleRadius,
-}: Readonly<SelectionIndicatorProps>) {
-  const backgroundImage = accentGradient(fill);
+  children,
+}: PropsWithChildren<{
+  bounds: DerivedValue<{ left: number; width: number }>;
+  style: StyleProp<ViewStyle>;
+}>) {
+  const indicator = useAnimatedStyle(() => bounds.get());
+  const ink = useAnimatedStyle(() => ({ left: -bounds.get().left }));
   return (
     <Animated.View
-      accessible={false}
+      aria-hidden
       pointerEvents="none"
-      style={[
-        styles.indicator,
-        { backgroundColor: animatedFill ?? fill, borderRadius: radius },
-        !animatedFill && { backgroundImage },
-        style,
-      ]}
+      style={[selectionSurface, style, indicator]}
     >
-      {animatedFill && backgroundImage && (
-        <CapsuleSheen
-          current={animatedFill}
-          fill={fill}
-          style={{ backgroundImage, borderRadius: radius }}
-        />
-      )}
+      <Animated.View style={[styles.ink, ink]}>{children}</Animated.View>
     </Animated.View>
   );
 }
 
-/** The destination highlight can wash out the outgoing label while its background is changing. */
-function CapsuleSheen({
-  current,
-  fill,
-  style,
-}: Readonly<{
-  current: DerivedValue<string>;
-  fill: string;
-  style: { backgroundImage: string; borderRadius: number };
-}>) {
-  const target = processColor(fill);
-  const visibility = useAnimatedStyle(() => ({
-    opacity: processColor(current.value) === target ? 1 : 0,
-  }));
-  return <Animated.View style={[StyleSheet.absoluteFill, style, visibility]} />;
-}
-
 const styles = StyleSheet.create({
-  indicator: { position: "absolute" },
+  ink: { ...StyleSheet.absoluteFill, justifyContent: "center" },
 });

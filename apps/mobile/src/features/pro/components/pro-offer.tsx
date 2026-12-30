@@ -23,10 +23,11 @@ import { useAccountSession } from "@/features/accounts/current-account";
 import { actionState } from "@/shared/components/action";
 import { LoadingIndicator } from "@/shared/components/loading-indicator";
 import { useTheme } from "@/shared/theme/theme-provider";
-import { membershipColors, tokens } from "@/shared/theme/tokens";
+import { tokens } from "@/shared/theme/tokens";
 import { canShowProOffer } from "../pro-offering";
 import { usePro } from "../pro-provider";
 import { useOpenProEntry } from "../use-open-pro-entry";
+import { ProSignature } from "./pro-entry";
 
 const benefit = "Sans publicité";
 const captionInterval = 3420;
@@ -45,12 +46,11 @@ export function ProOffer() {
 }
 
 function EligibleProOffer() {
-  const { colors, scheme, reducedMotion } = useTheme();
+  const { colors, reducedMotion } = useTheme();
   const { loadBannerPrice } = usePro();
   const { fontScale } = useWindowDimensions();
   const stacked = fontScale >= 1.5;
   const { open, pending } = useOpenProEntry();
-  const premium = membershipColors.pro[scheme];
   const [price, setPrice] = useState<string | null>(null);
   const monthlyPrice = !reducedMotion && price ? `${price}/mois` : null;
 
@@ -76,52 +76,44 @@ function EligibleProOffer() {
       accessibilityValue={monthlyPrice ? { text: monthlyPrice } : undefined}
       {...actionState(false, pending)}
       onPress={open}
-      style={[
-        styles.offer,
-        stacked && styles.stackedOffer,
-        colors.card.raised,
-        {
-          backgroundImage: colors.capsule.backgroundImage,
-          borderColor: premium.border,
-        },
-      ]}
+      style={[styles.rim, { boxShadow: colors.scoreShadow }]}
     >
-      <Text
+      <View
         style={[
-          tokens.typography.label,
-          styles.wordmark,
-          { color: colors.text },
+          styles.offer,
+          stacked && styles.stackedOffer,
+          { backgroundColor: colors.surface },
         ]}
       >
-        Blockout <Text style={{ color: premium.text }}>Pro</Text>
-      </Text>
-      <View style={[styles.benefit, stacked && styles.stackedBenefit]}>
-        {monthlyPrice ? (
-          <RotatingCaption
-            key={monthlyPrice}
-            price={monthlyPrice}
-            color={colors.text}
-          />
-        ) : (
-          <Text
-            style={[
-              tokens.typography.label,
-              styles.benefitLabel,
-              { color: colors.text },
-            ]}
-          >
-            {benefit}
-          </Text>
-        )}
-        {pending ? (
-          <LoadingIndicator color={colors.icon} style={styles.chevron} />
-        ) : (
-          <ChevronRight
-            accessible={false}
-            size={tokens.size.icon.sm}
-            color={colors.icon}
-          />
-        )}
+        <ProSignature banner />
+        <View style={[styles.benefit, stacked && styles.stackedBenefit]}>
+          {monthlyPrice ? (
+            <RotatingCaption
+              key={monthlyPrice}
+              price={monthlyPrice}
+              color={colors.secondaryText}
+            />
+          ) : (
+            <Text
+              style={[
+                styles.benefitLabel,
+                styles.staticBenefit,
+                { color: colors.secondaryText },
+              ]}
+            >
+              {benefit}
+            </Text>
+          )}
+          {pending ? (
+            <LoadingIndicator color={colors.icon} style={styles.chevron} />
+          ) : (
+            <ChevronRight
+              accessible={false}
+              size={tokens.size.icon.sm}
+              color={colors.icon}
+            />
+          )}
+        </View>
       </View>
     </Pressable>
   );
@@ -232,7 +224,7 @@ function Caption({
     >
       <Text
         onLayout={({ nativeEvent }) => onMeasure(nativeEvent.layout.height)}
-        style={[tokens.typography.label, styles.benefitLabel, { color }]}
+        style={[styles.benefitLabel, { color }]}
       >
         {caption}
       </Text>
@@ -241,10 +233,14 @@ function Caption({
 }
 
 const styles = StyleSheet.create({
+  rim: {
+    ...tokens.pro.rim,
+    padding: tokens.border.thin,
+    borderRadius: tokens.radius.full,
+  },
   offer: {
-    minHeight: tokens.touch.minimum,
-    marginHorizontal: tokens.spacing.xs,
-    paddingHorizontal: tokens.spacing.md,
+    minHeight: tokens.size.control.default,
+    paddingHorizontal: tokens.spacing.lg,
     paddingVertical: tokens.spacing.sm,
     borderRadius: tokens.radius.full,
     flexDirection: "row",
@@ -252,7 +248,6 @@ const styles = StyleSheet.create({
     gap: tokens.spacing.sm,
   },
   stackedOffer: { flexDirection: "column", alignItems: "stretch" },
-  wordmark: { flexShrink: 1 },
   benefit: {
     flexDirection: "row",
     flex: 1,
@@ -262,7 +257,9 @@ const styles = StyleSheet.create({
   },
   stackedBenefit: { flex: 0 },
   chevron: { width: tokens.size.icon.sm, height: tokens.size.icon.sm },
-  benefitLabel: { flexShrink: 1, textAlign: "right" },
+  // Only the static caption shrinks horizontally. Animated rows measure their full height.
+  staticBenefit: { flexShrink: 1 },
+  benefitLabel: { ...tokens.typography.metadata, textAlign: "right" },
   captionWindow: { flex: 1, minWidth: 0, overflow: "hidden" },
   captionRow: { flexGrow: 1, justifyContent: "center" },
 });

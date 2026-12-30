@@ -37,6 +37,8 @@ it.each([
 );
 
 it.each([
+  "/notifications",
+  "/following",
   "/profile/edit",
   "/profile/erase",
   `blockout-local://matches/${entityId}/contribution`,

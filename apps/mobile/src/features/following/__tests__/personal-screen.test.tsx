@@ -17,11 +17,11 @@ import {
   waitFor,
   within,
 } from "@testing-library/react-native";
-import { AccessibilityInfo, Dimensions, Linking, View } from "react-native";
+import { AccessibilityInfo, Dimensions, View } from "react-native";
 import { getGetMyAccountQueryKey } from "../../../../.generated/mobile";
 import type { PersonalMatchCalendarResponse } from "../../../../.generated/schemas/index.zod";
 import { renderRouter } from "expo-router/testing-library";
-import { Stack } from "expo-router";
+import { Stack, router } from "expo-router";
 import { PersonalSeasonScreen } from "../screens/personal-season-screen";
 import {
   PersonalSeasonProvider,
@@ -64,7 +64,8 @@ import {
   matchDetail,
   simultaneousMatchDay,
 } from "@/features/sporting/test-support/consultation-data";
-import { PersonalScreen } from "../screens/personal-screen";
+import { HomeScreen } from "../screens/home-screen";
+import { FollowingScreen } from "../screens/following-screen";
 import { FollowTarget } from "../test-support/follow-target";
 import { followListKey, followOptionsKey } from "../api/following-keys";
 import { AdvertisingProviders } from "@/features/advertising/test-support/advertising-providers";
@@ -165,7 +166,6 @@ const environment = {
   EXPO_PUBLIC_API_URL: process.env.EXPO_PUBLIC_API_URL,
   EXPO_PUBLIC_AUTH0_DOMAIN: process.env.EXPO_PUBLIC_AUTH0_DOMAIN,
   EXPO_PUBLIC_AUTH0_CLIENT_ID: process.env.EXPO_PUBLIC_AUTH0_CLIENT_ID,
-  EXPO_PUBLIC_INSTAGRAM_URL: process.env.EXPO_PUBLIC_INSTAGRAM_URL,
 };
 let publicClient = createQueryClient();
 let client = publicClient;
@@ -205,7 +205,7 @@ function PersonalJourneyStack() {
 }
 
 /** Provides real feature/query/session owners without mounting the application root. */
-async function mount(extra?: ReactNode, proAccent = false) {
+async function mount(extra?: ReactNode, initialUrl = "/") {
   return renderRouter(
     {
       _layout: {
@@ -219,18 +219,24 @@ async function mount(extra?: ReactNode, proAccent = false) {
       "(tabs)/_layout": () => <Stack />,
       "(tabs)/index": () => (
         <>
-          <PersonalScreen />
+          <HomeScreen />
+          {extra}
+        </>
+      ),
+      "(tabs)/following": () => (
+        <>
+          <FollowingScreen />
           {extra}
         </>
       ),
       "(sheets)/season": PersonalSeasonScreen,
     },
     {
-      initialUrl: "/",
+      initialUrl,
       wrapper: ({ children }) => (
         <GestureHandlerRootView>
           <QueryClientProvider client={publicClient}>
-            <ThemeProvider proAccent={proAccent}>
+            <ThemeProvider>
               <ApplicationAccessProvider>
                 <AccountSessionProvider>
                   <AccountFeedbackProvider>
@@ -387,24 +393,19 @@ it("returns Home to Upcoming when its business UUID changes under the same nativ
   ).toHaveAccessibilityValue({ text: older.label });
 });
 
-it.each([
-  { proAccent: false, title: "Blockout", otherTitle: "Blockout Pro" },
-  { proAccent: true, title: "Blockout Pro", otherTitle: "Blockout" },
-])(
-  "shows the $title heading on Home",
-  async ({ proAccent, title, otherTitle }) => {
-    // Given: the theme supplies the current membership appearance.
+it("keeps a Notifications action beside the Home tabs and opens the inbox", async () => {
+  // Given
+  await mount();
+  const bell = await screen.findByRole("button", { name: "Notifications" });
 
-    // When
-    await mount(undefined, proAccent);
+  // When
+  await userEvent.press(bell);
 
-    // Then
-    expect(
-      await screen.findByRole("header", { name: title }),
-    ).toHaveTextContent(title);
-    expect(screen.queryByRole("header", { name: otherTitle })).toBeNull();
-  },
-);
+  // Then
+  expect(mockPush).toHaveBeenCalledWith("/notifications");
+  expect(screen.queryByRole("header", { name: /Blockout/ })).toBeNull();
+  expect(screen.queryByLabelText("Instagram")).toBeNull();
+});
 
 it("preserves tabs and season through a round trip to large text", async () => {
   const window = Dimensions.get("window");
@@ -419,13 +420,17 @@ it("preserves tabs and season through a round trip to large text", async () => {
   try {
     await resize(320, 1);
     await mount();
-    const season = await screen.findByRole("button", {
+    await screen.findByRole("button", {
       name: "Saison des suivis",
       disabled: false,
     });
+    expect(screen.queryByText("2025/26")).toBeNull();
     await resize(320, 3.2);
+    expect(
+      screen.getByRole("button", { name: "Saison des suivis" }),
+    ).toHaveAccessibilityValue({ text: older.label });
     await layoutNativeTabs();
-    for (const name of ["Terminés", "À venir", "Suivis"]) {
+    for (const name of ["Terminés", "À venir", "Terminés"]) {
       await userEvent.press(screen.getByRole("tab", { name }));
       expect(
         screen.getByRole("tab", { name, selected: true }),
@@ -434,9 +439,19 @@ it("preserves tabs and season through a round trip to large text", async () => {
     await resize(412, 1);
     await layoutNativeTabs();
     expect(
-      screen.getByRole("tab", { name: "Suivis", selected: true }),
+      screen.getByRole("tab", { name: "Terminés", selected: true }),
     ).toBeOnTheScreen();
-    expect(season).toHaveAccessibilityValue({ text: older.label });
+    expect(
+      screen.getByRole("button", { name: "Saison des suivis" }),
+    ).toHaveAccessibilityValue({ text: older.label });
+    expect(screen.getByText("2025/26")).toBeOnTheScreen();
+    await userEvent.press(
+      screen.getByRole("button", { name: "Saison des suivis" }),
+    );
+    await userEvent.press(
+      await screen.findByRole("radio", { name: "Toutes les saisons" }),
+    );
+    expect(screen.getByText("Toutes")).toBeOnTheScreen();
   } finally {
     await act(async () => Dimensions.set({ window, screen: display }));
   }
@@ -455,64 +470,6 @@ it("keeps support and the announcement shortcut off Home", async () => {
   expect(
     mockFetch.mock.calls.every(([, request]) => request?.method === "GET"),
   ).toBe(true);
-});
-
-it("opens the official Instagram profile directly from a legacy configured shortcut", async () => {
-  // Given
-  process.env.EXPO_PUBLIC_INSTAGRAM_URL =
-    "https://www.instagram.com/synthetic-blockout-profile/";
-  const handoff = Promise.withResolvers<void>();
-  const opening = jest
-    .spyOn(Linking, "openURL")
-    .mockReturnValue(handoff.promise);
-  await mount();
-  await screen.findByRole("button", {
-    name: "Saison des suivis",
-    disabled: false,
-  });
-  await layoutNativeTabs();
-  const user = userEvent.setup();
-
-  // When
-  const button = await screen.findByRole("button", { name: "Instagram" });
-  await user.press(button);
-  await user.press(button);
-
-  // Then
-  expect(opening).toHaveBeenCalledTimes(1);
-  expect(opening).toHaveBeenCalledWith(
-    "https://www.instagram.com/blockoutproject/",
-  );
-  expect(button).not.toBeBusy();
-  await act(async () => handoff.resolve());
-  expect(mockPush).not.toHaveBeenCalled();
-  expect(
-    mockFetch.mock.calls.every(([, request]) => request?.method === "GET"),
-  ).toBe(true);
-});
-
-it.each([
-  { config: "missing", destination: undefined },
-  { config: "empty", destination: "" },
-  { config: "insecure", destination: "http://www.instagram.com/example/" },
-  {
-    config: "on a different host",
-    destination: "https://instagram.com.example.invalid/example/",
-  },
-])("hides Instagram when the link is $config", async ({ destination }) => {
-  // Given
-  if (destination === undefined) {
-    delete process.env.EXPO_PUBLIC_INSTAGRAM_URL;
-  } else {
-    process.env.EXPO_PUBLIC_INSTAGRAM_URL = destination;
-  }
-
-  // When
-  await mount();
-  await screen.findByRole("button", { name: "Saison des suivis" });
-
-  // Then
-  expect(screen.queryByRole("button", { name: "Instagram" })).toBeNull();
 });
 
 it("shows separate current teams and pools in Following and opens their exact sporting destinations", async () => {
@@ -549,23 +506,29 @@ it("shows separate current teams and pools in Following and opens their exact sp
   ).toBe(false);
 
   // When
-  await layoutNativeTabs();
-  await userEvent.press(screen.getByRole("tab", { name: "Suivis" }));
+  await act(() => router.push("/following"));
   const teamLink = await screen.findByRole("link", { name: "Étoile" });
-  const poolLink = await screen.findByRole("link", { name: "Poule A" });
+
+  // Then
+  expect(screen.queryByLabelText("Notifications")).toBeNull();
+  expect(
+    screen.getByRole("tab", { name: "Équipes", selected: true }),
+  ).toBeOnTheScreen();
+  expect(
+    mockFetch.mock.calls.some(([url]) => url.includes("/pool-follows")),
+  ).toBe(false);
   expect(within(teamLink).queryByText(club.name)).toBeNull();
   expect(within(teamLink).queryByText(older.label)).toBeNull();
-  expect(within(poolLink).queryByText(older.label)).toBeNull();
+
+  // When
   await userEvent.press(teamLink);
+  await layoutNativeTabs();
+  await userEvent.press(screen.getByRole("tab", { name: "Poules" }));
+  const poolLink = await screen.findByRole("link", { name: "Poule A" });
+  expect(within(poolLink).queryByText(older.label)).toBeNull();
   await userEvent.press(poolLink);
 
   // Then
-  expect(
-    screen.getByRole("button", { name: "Équipes suivies", expanded: true }),
-  ).toBeOnTheScreen();
-  expect(
-    screen.getByRole("button", { name: "Poules suivies", expanded: true }),
-  ).toBeOnTheScreen();
   expect(mockPush).toHaveBeenCalledWith({
     pathname: "/teams/[teamId]",
     params: { teamId: team.id },
@@ -601,7 +564,7 @@ afterEach(async () => {
 it("keeps the selected season after an actual other-season follow invalidates current options", async () => {
   // Given
   const user = userEvent.setup();
-  await mount(<FollowTarget target={team} season={newer} />);
+  await mount(<FollowTarget target={team} season={newer} />, "/following");
   await waitFor(() =>
     expect(
       screen.getByRole("button", { name: "Saison des suivis" }),
@@ -610,8 +573,7 @@ it("keeps the selected season after an actual other-season follow invalidates cu
 
   // When
   await layoutNativeTabs();
-  await user.press(screen.getByRole("tab", { name: "Suivis" }));
-  await screen.findByRole("tab", { name: "Suivis", selected: true });
+  await user.press(screen.getByRole("tab", { name: "Poules" }));
   await user.press(
     screen.getByRole("button", { name: "Suivre", disabled: false }),
   );
@@ -628,198 +590,81 @@ it("keeps the selected season after an actual other-season follow invalidates cu
     screen.getByRole("button", { name: "Saison des suivis" }),
   ).toHaveAccessibilityValue({ text: older.label });
   expect(
-    screen.getByRole("tab", { name: "Suivis", selected: true }),
+    screen.getByRole("tab", { name: "Poules", selected: true }),
   ).toBeOnTheScreen();
 });
 
-it("keeps list failures distinct from emptiness and retains the accepted personal calendar", async () => {
-  // Given: list transport fails independently of the retained calendar and season.
+it("keeps personal reads separate while changing the shared season and returning to Home", async () => {
+  // Given
   const user = userEvent.setup();
   await mount();
-  await screen.findByRole("button", {
+  await screen.findByRole("link", { name: /Ouvrir le match Home - Away/ });
+  await layoutNativeTabs();
+  await user.press(screen.getByRole("tab", { name: "Terminés" }));
+  await user.press(screen.getByRole("button", { name: "Saison des suivis" }));
+  await user.press(await screen.findByRole("radio", { name: newer.label }));
+  await act(() => router.push("/following"));
+
+  // When
+  const season = await screen.findByRole("button", {
     name: "Saison des suivis",
     disabled: false,
   });
-  await layoutNativeTabs();
-  await screen.findByRole("link", { name: /Ouvrir le match Home - Away/ });
-  mockFetch.mockClear();
-  mockFetch.mockImplementation((url, request) =>
-    /\/(team|pool)-follows\?/.test(url)
-      ? Promise.reject(new TypeError("Synthetic list outage"))
-      : transport(url, request),
+  expect(season).toHaveAccessibilityValue({ text: newer.label });
+  await user.press(season);
+  await user.press(
+    await screen.findByRole("radio", { name: "Toutes les saisons" }),
   );
-
-  // When
-  await layoutNativeTabs();
-  await user.press(screen.getByRole("tab", { name: "Suivis" }));
-
-  // Then: the open collections share one Following card, with no false empty state.
   expect(
-    await screen.findAllByRole("button", { name: "Réessayer" }),
-  ).toHaveLength(1);
-  expect(screen.queryByLabelText("Actualiser les données")).toBeNull();
-  expect(screen.queryByText("C’est vide là-dedans")).not.toBeOnTheScreen();
-  expect(
-    screen.getByRole("tab", { name: "Suivis", selected: true }),
-  ).toBeOnTheScreen();
-  expect(
-    screen.getByRole("button", { name: "Saison des suivis", disabled: false }),
-  ).toHaveAccessibilityValue({ text: older.label });
-  expect(mockFetch).toHaveBeenCalledTimes(2);
-  mockFetch.mockClear();
+    screen.getByRole("button", { name: "Saison des suivis" }),
+  ).toHaveAccessibilityValue({ text: "Toutes les saisons" });
+  await act(() => router.back());
 
-  // When
-  await layoutNativeTabs();
-  await user.press(screen.getByRole("tab", { name: "À venir" }));
-
-  // Then: returning to the accepted context replays no calendar or list request.
+  // Then
   expect(
-    await screen.findByRole("link", { name: /Ouvrir le match Home - Away/ }),
+    screen.getByRole("tab", { name: "Terminés", selected: true }),
   ).toBeOnTheScreen();
   expect(
     screen.getByRole("button", { name: "Saison des suivis" }),
-  ).toHaveAccessibilityValue({ text: older.label });
-  expect(screen.queryByRole("alert")).not.toBeOnTheScreen();
-  expect(mockFetch).not.toHaveBeenCalled();
+  ).toHaveAccessibilityValue({ text: "Toutes les saisons" });
+  await screen.findByRole("link", { name: /Ouvrir le match Home - Away/ });
+  const calendar = mockFetch.mock.calls
+    .filter(([url]) => url.includes("/matches?"))
+    .at(-1);
+  expect(calendar?.[0]).toContain("category=completed");
+  expect(calendar?.[0]).not.toContain("seasonId=");
 });
 
-it("waits for a collapsed Following section before reading its reset collection", async () => {
-  // Given: the accepted sibling stays in Query while the collapsed pool traversal is reset.
-  await mount();
-  await screen.findByRole("button", {
-    name: "Saison des suivis",
-    disabled: false,
-  });
+it("keeps Teams usable while the first Pools read waits for explicit Retry", async () => {
+  // Given
+  const user = userEvent.setup();
+  await mount(undefined, "/following");
+  const team = await screen.findByRole("link", { name: "Étoile" });
   await layoutNativeTabs();
-  await userEvent.press(screen.getByRole("tab", { name: "Suivis" }));
-  await screen.findByRole("link", { name: /Étoile/ });
-  await screen.findByRole("link", { name: /Poule A/ });
-  await userEvent.press(
-    screen.getByRole("button", { name: "Poules suivies", expanded: true }),
-  );
-  mockFetch
-    .mockClear()
-    .mockImplementation((url, request) =>
-      new URL(url).pathname.endsWith("/pool-follows")
-        ? Promise.reject(new TypeError("Synthetic pool outage"))
-        : transport(url, request),
-    );
+  mockFetch.mockClear().mockRejectedValueOnce(new TypeError("Unavailable"));
 
   // When
-  await act(async () => {
-    await client.resetQueries({
-      queryKey: followListKey({ accountId, subject: session.subject }, "pool", {
-        seasonId: older.id,
-      }),
-      exact: true,
-    });
-  });
+  await user.press(screen.getByRole("tab", { name: "Poules" }));
+  await screen.findByRole("button", { name: "Réessayer" });
+  await user.press(screen.getByRole("tab", { name: "Équipes" }));
 
   // Then
-  expect(mockFetch).not.toHaveBeenCalled();
-  expect(screen.getByRole("link", { name: /Étoile/ })).toBeOnTheScreen();
-  expect(screen.queryByRole("button", { name: "Réessayer" })).toBeNull();
+  expect(team).toBeOnTheScreen();
+  expect(screen.getByRole("link", { name: "Étoile" })).toBe(team);
+  expect(screen.queryByRole("alert")).toBeNull();
 
   // When
-  await userEvent.press(
-    screen.getByRole("button", { name: "Poules suivies", expanded: false }),
-  );
-
-  // Then: the necessary open-section failure owns the whole Following content.
-  await screen.findByRole("button", { name: "Réessayer" });
-  expect(screen.queryByRole("link", { name: /Étoile/ })).toBeNull();
+  await user.press(screen.getByRole("tab", { name: "Poules" }));
   expect(mockFetch).toHaveBeenCalledTimes(1);
+  await user.press(screen.getByRole("button", { name: "Réessayer" }));
+
+  // Then
+  await screen.findByRole("link", { name: "Poule A" });
+  expect(mockFetch).toHaveBeenCalledTimes(2);
+  expect(
+    mockFetch.mock.calls.every(([url]) => url.includes("/pool-follows?")),
+  ).toBe(true);
 });
-
-it("keeps one Following card through a paused multi-read Retry and until its last failed section succeeds", async () => {
-  // Given: both open collections fail after the shared account and season are usable.
-  const teamRetry = Promise.withResolvers<Response>();
-  const poolRetry = Promise.withResolvers<Response>();
-  await mount();
-  await screen.findByRole("button", {
-    name: "Saison des suivis",
-    disabled: false,
-  });
-  await layoutNativeTabs();
-  mockFetch.mockImplementation((url, request) =>
-    /\/(team|pool)-follows\?/.test(url)
-      ? Promise.reject(new TypeError("Synthetic collection outage"))
-      : transport(url, request),
-  );
-  await userEvent.press(screen.getByRole("tab", { name: "Suivis" }));
-  await screen.findByRole("button", { name: "Réessayer", busy: false });
-  mockFetch.mockClear().mockImplementation((url, request) => {
-    const pathname = new URL(url).pathname;
-    if (pathname.endsWith("/team-follows")) {
-      return teamRetry.promise;
-    }
-    if (pathname.endsWith("/pool-follows")) {
-      return poolRetry.promise;
-    }
-    return transport(url, request);
-  });
-
-  try {
-    // When: Query pauses the explicit attempt while offline.
-    await act(() => onlineManager.setOnline(false));
-    await userEvent.press(screen.getByRole("button", { name: "Réessayer" }));
-
-    // Then
-    expect(
-      screen.getByRole("button", { name: "Réessayer", busy: false }),
-    ).toBeOnTheScreen();
-    expect(mockFetch).not.toHaveBeenCalled();
-
-    // When
-    await act(() => onlineManager.setOnline(true));
-    await screen.findByRole("button", { name: "Réessayer", busy: true });
-    await act(async () =>
-      teamRetry.resolve(
-        await transport(
-          `https://api.example.invalid/accounts/${accountId}/team-follows`,
-        ),
-      ),
-    );
-
-    // Then: resolving one read does not replace the shared card or stop its real remaining progress.
-    await screen.findByRole("button", { name: "Réessayer", busy: true });
-    expect(screen.queryByRole("link", { name: /Étoile/ })).toBeNull();
-
-    // When
-    await act(async () =>
-      poolRetry.resolve(
-        await transport(
-          `https://api.example.invalid/accounts/${accountId}/pool-follows`,
-        ),
-      ),
-    );
-
-    // Then
-    await screen.findByRole("link", { name: /Étoile/ });
-    await screen.findByRole("link", { name: /Poule A/ });
-    expect(screen.queryByRole("button", { name: "Réessayer" })).toBeNull();
-    expect(
-      mockFetch.mock.calls.filter(([url]) =>
-        /\/(team|pool)-follows\?/.test(url),
-      ),
-    ).toHaveLength(2);
-  } finally {
-    await act(async () => {
-      onlineManager.setOnline(true);
-      teamRetry.resolve(
-        await transport(
-          `https://api.example.invalid/accounts/${accountId}/team-follows`,
-        ),
-      );
-      poolRetry.resolve(
-        await transport(
-          `https://api.example.invalid/accounts/${accountId}/pool-follows`,
-        ),
-      );
-    });
-  }
-});
-
 it("replaces failed season choices with their read card and restores the retained selection after Retry", async () => {
   // Given
   const user = userEvent.setup();
@@ -980,7 +825,7 @@ it.each([401, 403, 404])(
   },
 );
 
-it("suspends season reads during native logout and retains the choice if logout is cancelled", async () => {
+it("suspends season reads during native logout and retains the tab and season after cancellation", async () => {
   // Given: Home, its sheet and the private Query client share the confirmed season selection.
   const browser = Promise.withResolvers<void>();
   mockAuth0.webAuthLogout.mockReturnValueOnce(browser.promise);
@@ -993,6 +838,8 @@ it("suspends season reads during native logout and retains the choice if logout 
     }),
   );
   await user.press(await screen.findByRole("radio", { name: newer.label }));
+  await layoutNativeTabs();
+  await user.press(screen.getByRole("tab", { name: "Terminés" }));
   await user.press(screen.getByRole("button", { name: "Saison des suivis" }));
   await screen.findByRole("radio", { name: newer.label, checked: true });
   let logout: Promise<void> | undefined;
@@ -1011,6 +858,7 @@ it("suspends season reads during native logout and retains the choice if logout 
   );
 
   // Then
+  expect(screen.queryByRole("tab")).toBeNull();
   const pathDuringLogout = view.getPathname();
   const optionsReadsDuringLogout = mockFetch.mock.calls.filter(([url]) =>
     url.endsWith("/follow-options"),
@@ -1027,6 +875,9 @@ it("suspends season reads during native logout and retains the choice if logout 
 
   // Then
   expect(optionsReadsDuringLogout).toBe(0);
+  expect(
+    await screen.findByRole("tab", { name: "Terminés", selected: true }),
+  ).toBeVisible();
   expect(pathDuringLogout).toBe("/");
   expect(
     await screen.findByRole("button", {
@@ -1036,9 +887,8 @@ it("suspends season reads during native logout and retains the choice if logout 
   ).toHaveAccessibilityValue({ text: newer.label });
 });
 
-it("removes the personal selector when its actual session signs out and uses the shared invitation", async () => {
+it("releases personal data on sign-out and leaves the guest redirect to the route", async () => {
   // Given
-  const user = userEvent.setup();
   await mount();
   await waitFor(() =>
     expect(
@@ -1052,7 +902,7 @@ it("removes the personal selector when its actual session signs out and uses the
 
   // When
   await act(async () => session.signOut());
-  await user.press(await screen.findByRole("button", { name: "Se connecter" }));
+  await waitFor(() => expect(session.status).toBe("guest"));
 
   // Then
   expect(
@@ -1061,10 +911,8 @@ it("removes the personal selector when its actual session signs out and uses the
   expect(
     screen.queryByRole("link", { name: /Ouvrir le match Home - Away/ }),
   ).not.toBeOnTheScreen();
-  expect(mockPush).toHaveBeenCalledWith({
-    pathname: "/sign-in-invitation",
-    params: { reason: "follow", returnTo: "/" },
-  });
+  expect(screen.queryByRole("button", { name: "Se connecter" })).toBeNull();
+  expect(mockPush).not.toHaveBeenCalled();
   expect(client).not.toBe(originalClient);
   expect(originalClient.getQueryCache().getAll()).toHaveLength(0);
 });
@@ -1275,7 +1123,8 @@ it("keeps initial account recovery local and active only for its explicit Retry 
   await layoutNativeTabs();
   await screen.findByRole("progressbar", { name: "Chargement de l'accueil" });
   expect(screen.getAllByRole("progressbar")).toHaveLength(1);
-  expect(screen.getAllByRole("tab")).toHaveLength(3);
+  expect(screen.getAllByRole("tab")).toHaveLength(2);
+  expect(screen.getByRole("button", { name: "Notifications" })).toBeEnabled();
   expect(
     screen.getByRole("button", { name: "Saison des suivis", disabled: true }),
   ).toBeOnTheScreen();
@@ -1323,7 +1172,8 @@ it("keeps initial account recovery local and active only for its explicit Retry 
       mockFetch.mock.calls.filter(([url]) => url.endsWith("/accounts/me")),
     ).toHaveLength(2);
 
-    // When
+    // When: the first UUID arrives on the second tab.
+    await scrollNativeTabs(1, true);
     await act(() => retry.resolve(Response.json(profile)));
 
     // Then: matching account success permits the ordinary personal prerequisites.
@@ -1334,6 +1184,9 @@ it("keeps initial account recovery local and active only for its explicit Retry 
       }),
     ).toBeOnTheScreen();
     expect(screen.queryByRole("alert")).toBeNull();
+    expect(
+      screen.getByRole("tab", { name: "Terminés", selected: true }),
+    ).toBeOnTheScreen();
   } finally {
     await act(() => {
       initial.resolve(Response.json(profile));
@@ -1342,110 +1195,134 @@ it("keeps initial account recovery local and active only for its explicit Retry 
   }
 });
 
-it("keeps all Home pages during the first common read, failure and active Retry without premature collection reads", async () => {
-  // Given: Query, generated validation and PagedTabs are real; HTTP completion and native pager I/O are controlled.
-  const initial = Promise.withResolvers<Response>();
-  const retry = Promise.withResolvers<Response>();
-  mockFetch.mockImplementation((url, request) =>
-    url.endsWith("/follow-options") ? initial.promise : transport(url, request),
-  );
-  await mount();
-  await waitFor(() => expect(session.accountId).toBe(accountId));
-  await screen.findByRole("button", {
-    name: "Saison des suivis",
-    disabled: true,
-  });
-
-  try {
-    // Then: an active first read retains the native gesture owner and defers every dependent read.
-    await layoutNativeTabs();
-    const pager = screen.getByTestId("native-tabs-pager");
-    expect(pager).toBeOnTheScreen();
-    expect(screen.getAllByRole("tab")).toHaveLength(3);
-    expect(
-      screen.getByRole("progressbar", { name: "Chargement des matchs" }),
-    ).toBeOnTheScreen();
-    expect(screen.getAllByRole("progressbar")).toHaveLength(1);
-    expect(
-      mockFetch.mock.calls.filter(([url]) =>
-        /\/(matches|team-follows|pool-follows)\?/.test(url),
-      ),
-    ).toHaveLength(0);
-
-    // When
-    await act(() => initial.resolve(new Response(null, { status: 503 })));
-    await screen.findByRole("button", { name: "Réessayer", busy: false });
-    await scrollNativeTabs(1, true);
-
-    // Then
-    expect(pager).toBeOnTheScreen();
-    expect(
-      screen.getByRole("tab", { name: "Terminés", selected: true }),
-    ).toBeOnTheScreen();
-    expect(screen.getByRole("button", { name: "Réessayer" })).toBeOnTheScreen();
-    await userEvent.press(screen.getByRole("tab", { name: "Suivis" }));
-    expect(screen.getByRole("button", { name: "Réessayer" })).toBeOnTheScreen();
-    expect(
-      screen.getByRole("button", { name: "Saison des suivis", disabled: true }),
-    ).toHaveAccessibilityValue({ text: "Saison" });
-    expect(
-      mockFetch.mock.calls.filter(([url]) => url.endsWith("/follow-options")),
-    ).toHaveLength(1);
-    expect(
-      mockFetch.mock.calls.filter(([url]) =>
-        /\/(matches|team-follows|pool-follows)\?/.test(url),
-      ),
-    ).toHaveLength(0);
-
-    // When: a no-data Retry returns Query to pending, retaining the card in its initiating scene.
+it.each([
+  { path: "/", tab: "Terminés", loading: "Chargement des matchs" },
+  { path: "/following", tab: "Poules", loading: "Chargement des suivis" },
+])(
+  "keeps the $path pager during the first common read, failure and active Retry without premature collection reads",
+  async ({ path, tab, loading }) => {
+    // Given: Query, generated validation and PagedTabs are real; HTTP completion and native pager I/O are controlled.
+    const initial = Promise.withResolvers<Response>();
+    const retry = Promise.withResolvers<Response>();
     mockFetch.mockImplementation((url, request) =>
       url.endsWith("/follow-options")
-        ? retry.promise
-        : /\/(team|pool)-follows\?/.test(url)
-          ? Promise.resolve(Response.json({ items: [] }))
-          : transport(url, request),
+        ? initial.promise
+        : transport(url, request),
     );
-    await userEvent.press(screen.getByRole("button", { name: "Réessayer" }));
-    await screen.findByRole("button", { name: "Réessayer", busy: true });
-    await scrollNativeTabs(0, true);
-
-    // Then: the shared request does not animate another scene's idle action or start a collection.
-    expect(
-      screen.getByRole("button", { name: "Réessayer", busy: false }),
-    ).toBeOnTheScreen();
-    await userEvent.press(screen.getByRole("tab", { name: "Suivis" }));
-    expect(
-      screen.getByRole("button", { name: "Réessayer", busy: true }),
-    ).toBeOnTheScreen();
-    expect(
-      mockFetch.mock.calls.filter(([url]) => url.endsWith("/follow-options")),
-    ).toHaveLength(2);
-    expect(
-      mockFetch.mock.calls.filter(([url]) =>
-        /\/(matches|team-follows|pool-follows)\?/.test(url),
-      ),
-    ).toHaveLength(0);
-
-    // When
-    await act(() => retry.resolve(Response.json({ seasons: [] })));
-
-    // Then: only a successful common result admits the selected collections and confirmed Empty.
+    await mount(undefined, path);
+    await waitFor(() => expect(session.accountId).toBe(accountId));
     await screen.findByRole("button", {
       name: "Saison des suivis",
-      disabled: false,
+      disabled: true,
     });
-    await screen.findByText("C’est vide là-dedans");
-    expect(
-      screen.getByRole("tab", { name: "Suivis", selected: true }),
-    ).toBeOnTheScreen();
-    expect(screen.queryByRole("button", { name: "Réessayer" })).toBeNull();
-  } finally {
-    await act(() => {
-      initial.resolve(Response.json({ seasons: [] }));
-      retry.resolve(Response.json({ seasons: [] }));
-    });
-  }
-});
+
+    try {
+      // Then: an active first read retains the native gesture owner and defers every dependent read.
+      await layoutNativeTabs();
+      const pager = screen.getByTestId("native-tabs-pager");
+      expect(pager).toBeOnTheScreen();
+      expect(screen.getAllByRole("tab")).toHaveLength(2);
+      expect(
+        screen.getByRole("progressbar", { name: loading }),
+      ).toBeOnTheScreen();
+      expect(screen.getAllByRole("progressbar")).toHaveLength(1);
+      expect(
+        mockFetch.mock.calls.filter(([url]) =>
+          /\/(matches|team-follows|pool-follows)\?/.test(url),
+        ),
+      ).toHaveLength(0);
+
+      // When
+      await act(() => initial.resolve(new Response(null, { status: 503 })));
+      await screen.findByRole("button", { name: "Réessayer", busy: false });
+      await scrollNativeTabs(1, true);
+
+      // Then
+      expect(pager).toBeOnTheScreen();
+      expect(
+        screen.getByRole("tab", { name: tab, selected: true }),
+      ).toBeOnTheScreen();
+      expect(
+        screen.getByRole("button", { name: "Réessayer" }),
+      ).toBeOnTheScreen();
+      if (path === "/") {
+        expect(
+          screen.getByRole("button", { name: "Notifications" }),
+        ).toBeEnabled();
+      } else {
+        expect(screen.queryByLabelText("Notifications")).toBeNull();
+      }
+      expect(
+        screen.getByRole("button", {
+          name: "Saison des suivis",
+          disabled: true,
+        }),
+      ).toHaveAccessibilityValue({ text: "Saison" });
+      expect(
+        mockFetch.mock.calls.filter(([url]) => url.endsWith("/follow-options")),
+      ).toHaveLength(1);
+      expect(
+        mockFetch.mock.calls.filter(([url]) =>
+          /\/(matches|team-follows|pool-follows)\?/.test(url),
+        ),
+      ).toHaveLength(0);
+
+      // When: a no-data Retry returns Query to pending, retaining the card in its initiating scene.
+      mockFetch.mockImplementation((url, request) =>
+        url.endsWith("/follow-options")
+          ? retry.promise
+          : /\/(team|pool)-follows\?/.test(url)
+            ? Promise.resolve(Response.json({ items: [] }))
+            : transport(url, request),
+      );
+      await userEvent.press(screen.getByRole("button", { name: "Réessayer" }));
+      await screen.findByRole("button", { name: "Réessayer", busy: true });
+      await scrollNativeTabs(0, true);
+
+      // Then: the shared request does not animate another scene's idle action or start a collection.
+      expect(
+        screen.getByRole("button", { name: "Réessayer", busy: false }),
+      ).toBeOnTheScreen();
+      await userEvent.press(screen.getByRole("tab", { name: tab }));
+      expect(
+        screen.getByRole("button", { name: "Réessayer", busy: true }),
+      ).toBeOnTheScreen();
+      expect(
+        mockFetch.mock.calls.filter(([url]) => url.endsWith("/follow-options")),
+      ).toHaveLength(2);
+      expect(
+        mockFetch.mock.calls.filter(([url]) =>
+          /\/(matches|team-follows|pool-follows)\?/.test(url),
+        ),
+      ).toHaveLength(0);
+
+      // When
+      await act(() => retry.resolve(Response.json({ seasons: [] })));
+
+      // Then: only a successful common result admits the selected collections and confirmed Empty.
+      await screen.findByRole("button", {
+        name: "Saison des suivis",
+        disabled: false,
+      });
+      if (path === "/") {
+        await screen.findByRole("link", {
+          name: /Ouvrir le match Home - Away/,
+        });
+      } else {
+        await screen.findByText("Aucun suivi à afficher");
+      }
+      expect(
+        screen.getByRole("tab", { name: tab, selected: true }),
+      ).toBeOnTheScreen();
+      expect(screen.queryByRole("button", { name: "Réessayer" })).toBeNull();
+    } finally {
+      await act(() => {
+        initial.resolve(Response.json({ seasons: [] }));
+        retry.resolve(Response.json({ seasons: [] }));
+      });
+    }
+  },
+);
 
 it("keeps the Home season and selected page through suspended Retry, repeated common failure and recovery", async () => {
   // Given
@@ -1522,7 +1399,7 @@ it("keeps the Home season and selected page through suspended Retry, repeated co
     // When
     await act(() => repeated.resolve(new Response(null, { status: 503 })));
     await screen.findByRole("button", { name: "Réessayer", busy: false });
-    await userEvent.press(screen.getByRole("tab", { name: "Suivis" }));
+
     mockFetch.mockImplementation((url, request) =>
       url.endsWith("/follow-options")
         ? recovered.promise
@@ -1588,7 +1465,7 @@ it("shows the real season selector after successful empty options", async () => 
         name: "Saison des suivis",
         disabled: false,
       }),
-    ).toHaveAccessibilityValue({ text: "Toutes saisons" }),
+    ).toHaveAccessibilityValue({ text: "Toutes les saisons" }),
   );
 
   // When
@@ -1757,13 +1634,13 @@ it.each([false, true])(
     await screen.findByText(
       hasAvailableFollows
         ? "Pas de match pour cette sélection"
-        : "C’est vide là-dedans",
+        : "Aucun suivi à afficher",
     );
     expect(screen.getByLabelText("Actualiser les données")).toBeDisabled();
     if (!hasAvailableFollows) {
       await userEvent.press(
         screen.getByRole("button", {
-          name: "Rechercher une équipe ou une poule",
+          name: "Rechercher",
         }),
       );
       expect(mockPush).toHaveBeenCalledWith("/search");
@@ -2312,7 +2189,7 @@ it("withdraws obsolete personal rows when a successful continuation establishes 
 
   // Then
   await screen.findByRole("button", {
-    name: "Rechercher une équipe ou une poule",
+    name: "Rechercher",
   });
   expect(
     screen.queryByRole("link", { name: /Ouvrir le match Home - Away/ }),
@@ -2396,7 +2273,7 @@ it("retains a visited public category until its own ordinary refresh", async () 
 
   // When
   await fireEvent(screen.getByLabelText("Actualiser les données"), "refresh");
-  await screen.findByText("C’est vide là-dedans");
+  await screen.findByText("Aucun suivi à afficher");
   mockFetch.mockClear();
   await layoutNativeTabs();
   await userEvent.press(screen.getByRole("tab", { name: "À venir" }));
@@ -2411,7 +2288,7 @@ it("retains a visited public category until its own ordinary refresh", async () 
   await fireEvent(screen.getByLabelText("Actualiser les données"), "refresh");
 
   // Then
-  await screen.findByText("C’est vide là-dedans");
+  await screen.findByText("Aucun suivi à afficher");
   expect(
     screen.queryByRole("link", { name: /Ouvrir le match Home - Away/ }),
   ).not.toBeOnTheScreen();
@@ -2534,7 +2411,7 @@ it("opens the native season route and returns to Home with the same owner's acce
 
 it.each([
   ["À venir", "matches", "catalog"],
-  ["Suivis", "team-follows", "empty"],
+  ["Équipes", "team-follows", "empty"],
 ])(
   "reconciles a disappeared season after opening the selector following %s/%s failure with %s options",
   async (tab, collection, fallback) => {
@@ -2580,16 +2457,15 @@ it.each([
       }
       return transport(url, request);
     });
-    await mount();
+    await mount(undefined, tab === "Équipes" ? "/following" : "/");
     await screen.findByRole("button", {
       name: "Saison des suivis",
       disabled: false,
     });
     await layoutNativeTabs();
-    await layoutNativeTabs();
-    await userEvent.press(screen.getByRole("tab", { name: tab }));
+
     await screen.findByRole("link", {
-      name: tab === "Suivis" ? /Étoile/ : /Ouvrir le match Home - Away/,
+      name: tab === "Équipes" ? /Étoile/ : /Ouvrir le match Home - Away/,
     });
     mockFetch.mockClear();
 
@@ -2615,7 +2491,7 @@ it.each([
     await userEvent.press(screen.getByRole("button", { name: "Fermer" }));
 
     // Then: successful omission applies the ordinary default to every personal view.
-    const label = fallback === "catalog" ? newer.label : "Toutes saisons";
+    const label = fallback === "catalog" ? newer.label : "Toutes les saisons";
     await waitFor(() =>
       expect(
         screen.getByRole("button", { name: "Saison des suivis" }),
@@ -2625,10 +2501,12 @@ it.each([
       mockFetch.mock.calls.filter(([url]) => url.endsWith("/follow-options")),
     ).toHaveLength(1);
     mockFetch.mockClear();
-    for (const destination of ["À venir", "Terminés", "Suivis"]) {
+    for (const destination of tab === "Équipes"
+      ? ["Équipes", "Poules"]
+      : ["À venir", "Terminés"]) {
       await layoutNativeTabs();
       await userEvent.press(screen.getByRole("tab", { name: destination }));
-      await screen.findByText("C’est vide là-dedans");
+      await screen.findByText("Aucun suivi à afficher");
       expect(
         screen.queryByRole("link", {
           name: /Étoile|Ouvrir le match Home - Away/,
@@ -2652,76 +2530,50 @@ it.each([
   },
 );
 
-it.each([false, true])(
-  "keeps a failed previously empty team list recoverable when the pool list is empty=%s",
-  async (emptyPools) => {
-    // Given
-    let failed = false;
-    mockFetch.mockImplementation((url, request) => {
-      const pathname = new URL(url).pathname;
-      if (pathname === `/accounts/${accountId}/team-follows`) {
-        return failed
-          ? Promise.reject(new TypeError("Synthetic empty-list outage"))
-          : Promise.resolve(Response.json({ items: [] }));
-      }
-      if (emptyPools && pathname === `/accounts/${accountId}/pool-follows`) {
-        return Promise.resolve(Response.json({ items: [] }));
-      }
-      return transport(url, request);
+it("recovers a failed refresh of a previously empty Teams list", async () => {
+  // Given
+  let failed = false;
+  mockFetch.mockImplementation((url, request) => {
+    const pathname = new URL(url).pathname;
+    if (pathname === `/accounts/${accountId}/team-follows`) {
+      return failed
+        ? Promise.reject(new TypeError("Synthetic empty-list outage"))
+        : Promise.resolve(Response.json({ items: [] }));
+    }
+
+    return transport(url, request);
+  });
+  await mount(undefined, "/following");
+  await screen.findByText("Aucun suivi à afficher");
+
+  // When
+  failed = true;
+  await act(async () => {
+    await client.invalidateQueries({
+      queryKey: followListKey({ accountId, subject: session.subject }, "team", {
+        seasonId: older.id,
+      }),
+      exact: true,
     });
-    await mount();
-    await screen.findByRole("button", {
-      name: "Saison des suivis",
-      disabled: false,
-    });
-    await layoutNativeTabs();
-    await userEvent.press(screen.getByRole("tab", { name: "Suivis" }));
-    await screen.findByText("C’est vide là-dedans");
+  });
 
-    // When
-    failed = true;
-    if (emptyPools) {
-      await act(async () => {
-        await client.invalidateQueries({
-          queryKey: followListKey(
-            { accountId, subject: session.subject },
-            "team",
-            { seasonId: older.id },
-          ),
-          exact: true,
-        });
-      });
-    } else {
-      await fireEvent(
-        screen.getByLabelText("Actualiser les données"),
-        "refresh",
-      );
-    }
+  // Then
+  await screen.findByRole("button", { name: "Réessayer" });
+  expect(screen.queryByText(TECHNICAL_ERROR)).not.toBeOnTheScreen();
+  expect(screen.queryByText("Aucun suivi à afficher")).toBeNull();
 
-    // Then
-    await screen.findByRole("button", { name: "Réessayer" });
-    expect(screen.queryByText(TECHNICAL_ERROR)).not.toBeOnTheScreen();
-    if (!emptyPools) {
-      expect(screen.queryByRole("link", { name: /Poule A/ })).toBeNull();
-      expect(screen.queryByText("C’est vide là-dedans")).not.toBeOnTheScreen();
-    }
+  // When
+  failed = false;
+  await userEvent.press(screen.getByRole("button", { name: "Réessayer" }));
 
-    // When
-    failed = false;
-    await userEvent.press(screen.getByRole("button", { name: "Réessayer" }));
-
-    // Then
-    await screen.findByText("C’est vide là-dedans");
-    expect(screen.queryByRole("button", { name: "Réessayer" })).toBeNull();
-    if (!emptyPools) {
-      expect(screen.getByRole("link", { name: /Poule A/ })).toBeOnTheScreen();
-    }
-  },
-);
+  // Then
+  await screen.findByText("Aucun suivi à afficher");
+  expect(screen.queryByRole("button", { name: "Réessayer" })).toBeNull();
+});
 
 it("labels both followed lists under All seasons even when only one season is represented", async () => {
   // Given
-  await mount();
+  await mount(undefined, "/following");
   await userEvent.press(
     await screen.findByRole("button", {
       name: "Saison des suivis",
@@ -2732,12 +2584,14 @@ it("labels both followed lists under All seasons even when only one season is re
     await screen.findByRole("radio", { name: "Toutes les saisons" }),
   );
   await layoutNativeTabs();
+  for (const [tab, name] of [
+    ["Équipes", "Étoile"],
+    ["Poules", "Poule A"],
+  ]) {
+    // When
+    await userEvent.press(screen.getByRole("tab", { name: tab }));
 
-  // When
-  await userEvent.press(screen.getByRole("tab", { name: "Suivis" }));
-
-  // Then
-  for (const name of ["Étoile", "Poule A"]) {
+    // Then
     const row = await screen.findByRole("link", {
       name: `${name}, ${older.label}`,
     });
@@ -2782,13 +2636,8 @@ it("retains pages on append failure, deduplicates UUIDs and keeps homonyms disti
       ),
     );
   });
-  await mount();
-  await screen.findByRole("button", {
-    name: "Saison des suivis",
-    disabled: false,
-  });
+  await mount(undefined, "/following");
   await layoutNativeTabs();
-  await userEvent.press(screen.getByRole("tab", { name: "Suivis" }));
   const firstLink = await screen.findByRole("link", {
     name: "Étoile, 6 × 6",
   });
@@ -2799,21 +2648,19 @@ it("retains pages on append failure, deduplicates UUIDs and keeps homonyms disti
 
   // Then
   expect(screen.getByRole("link", { name: /Étoile/ })).toBeOnTheScreen();
-  expect(screen.getByRole("link", { name: /Poule A/ })).toBeOnTheScreen();
-  expect(
-    screen.getByRole("button", { name: "Équipes suivies" }),
-  ).toBeOnTheScreen();
-  expect(
-    screen.getByRole("button", { name: "Poules suivies" }),
-  ).toBeOnTheScreen();
-  expect(screen.queryByText("C’est vide là-dedans")).not.toBeOnTheScreen();
+
+  expect(screen.queryByText("Aucun suivi à afficher")).not.toBeOnTheScreen();
   expect(
     screen.queryByRole("alert", { name: TECHNICAL_ERROR }),
   ).not.toBeOnTheScreen();
 
-  // When: another native edge may continue the unaffected section, but cannot repeat the failed team page.
-  await fireEvent(screen.getByRole("link", { name: /Étoile/ }), "endReached");
-
+  // When: Pools paginates independently without repeating the failed Teams page.
+  await fireEvent(firstLink, "endReached");
+  await userEvent.press(screen.getByRole("tab", { name: "Poules" }));
+  const pool = await screen.findByRole("link", { name: "Poule A" });
+  await fireEvent(pool, "endReached");
+  await waitFor(() => expect(client.isFetching()).toBe(0));
+  await fireEvent(pool, "endReached");
   // Then
   await waitFor(() =>
     expect(
@@ -2830,6 +2677,8 @@ it("retains pages on append failure, deduplicates UUIDs and keeps homonyms disti
 
   // When
   failAppend = false;
+  await userEvent.press(screen.getByRole("tab", { name: "Équipes" }));
+  expect(firstLink).toBeOnTheScreen();
   await userEvent.press(screen.getByRole("button", { name: "Réessayer" }));
   const secondLink = await screen.findByRole("link", {
     name: "Étoile, 4 × 4",
@@ -2855,15 +2704,15 @@ it("retains pages on append failure, deduplicates UUIDs and keeps homonyms disti
   ).toEqual(["0", "1", "1"]);
 });
 
-it("retains populated Following on return and defers mutation resets while Home is covered", async () => {
+it("retains populated Following on return and defers mutation resets while covered", async () => {
   // Given
-  await mount(<FollowTarget target={team} season={older} />);
+  await mount(<FollowTarget target={team} season={older} />, "/following");
   await screen.findByRole("button", {
     name: "Saison des suivis",
     disabled: false,
   });
   await layoutNativeTabs();
-  await userEvent.press(screen.getByRole("tab", { name: "Suivis" }));
+
   await screen.findByRole("link", { name: /Étoile/ });
   await act(async () => {
     mockFocus.focused = false;
@@ -2871,7 +2720,7 @@ it("retains populated Following on return and defers mutation resets while Home 
   });
   mockFetch.mockClear();
 
-  // When: an ordinary detail return leaves both collections populated.
+  // When: an ordinary detail return leaves the active collection populated.
   await act(async () => {
     mockFocus.focused = true;
     mockFocus.listeners.forEach((listener) => listener());
@@ -2902,6 +2751,7 @@ it("retains populated Following on return and defers mutation resets while Home 
     mockFocus.listeners.forEach((listener) => listener());
   });
   await screen.findByRole("link", { name: /Étoile/ });
+  await userEvent.press(screen.getByRole("tab", { name: "Poules" }));
   await screen.findByRole("link", { name: /Poule A/ });
 
   // Then
@@ -2937,11 +2787,13 @@ it("shares All seasons across both lists and offers Search only after successful
   mockFetch.mockClear();
 
   // When
+  await act(() => router.push("/following"));
+  await screen.findByText("Aucun suivi à afficher");
   await layoutNativeTabs();
-  await userEvent.press(screen.getByRole("tab", { name: "Suivis" }));
+  await userEvent.press(screen.getByRole("tab", { name: "Poules" }));
   await userEvent.press(
     await screen.findByRole("button", {
-      name: "Rechercher une équipe ou une poule",
+      name: "Rechercher",
     }),
   );
 
@@ -2973,16 +2825,14 @@ it.each(["team", "pool"] as const)(
       const response = await transport(url, request);
       return Response.json({ ...(await response.json()), nextPage: 1 });
     });
-    await mount();
-    await screen.findByRole("button", {
-      name: "Saison des suivis",
-      disabled: false,
-    });
-    await layoutNativeTabs();
-    await userEvent.press(screen.getByRole("tab", { name: "Suivis" }));
+    await mount(undefined, "/following");
     await screen.findByRole("link", { name: /Étoile/ });
-    await screen.findByRole("link", { name: /Poule A/ });
-    await fireEvent(screen.getByRole("link", { name: /Étoile/ }), "endReached");
+    await layoutNativeTabs();
+    if (type === "pool") {
+      await userEvent.press(screen.getByRole("tab", { name: "Poules" }));
+    }
+    const name = type === "team" ? "Étoile" : "Poule A";
+    await fireEvent(await screen.findByRole("link", { name }), "endReached");
     await screen.findByRole("button", { name: "Réessayer" });
     const refreshRead = Promise.withResolvers<Response>();
     mockFetch.mockImplementation((url, request) =>
@@ -2998,14 +2848,7 @@ it.each(["team", "pool"] as const)(
     await waitFor(() =>
       expect(screen.getByLabelText("Actualiser les données")).toBeBusy(),
     );
-    expect(screen.getByRole("link", { name: /Étoile/ })).toBeOnTheScreen();
-    expect(screen.getByRole("link", { name: /Poule A/ })).toBeOnTheScreen();
-    expect(
-      screen.getByRole("button", { name: "Équipes suivies" }),
-    ).toBeOnTheScreen();
-    expect(
-      screen.getByRole("button", { name: "Poules suivies" }),
-    ).toBeOnTheScreen();
+    expect(screen.getByRole("link", { name })).toBeOnTheScreen();
     expect(screen.queryByRole("alert", { name: ERROR_CARD_TITLE })).toBeNull();
 
     // When: that full read actually fails.
@@ -3037,94 +2880,8 @@ it.each(["team", "pool"] as const)(
     await act(() => retryRead.resolve(recovered));
 
     // Then
-    expect(
-      await screen.findByRole("link", { name: /Étoile/ }),
-    ).toBeOnTheScreen();
-    expect(screen.getByRole("link", { name: /Poule A/ })).toBeOnTheScreen();
+    expect(await screen.findByRole("link", { name })).toBeOnTheScreen();
     expect(screen.queryByRole("alert", { name: ERROR_CARD_TITLE })).toBeNull();
-  },
-);
-
-it.each(["team", "pool"] as const)(
-  "shows one Following card when the %s refresh fails before the other collection",
-  async (first) => {
-    // Given
-    const teamRead = Promise.withResolvers<Response>();
-    const poolRead = Promise.withResolvers<Response>();
-    const announce = jest.spyOn(AccessibilityInfo, "announceForAccessibility");
-    await mount();
-    await screen.findByRole("button", {
-      name: "Saison des suivis",
-      disabled: false,
-    });
-    await layoutNativeTabs();
-    await userEvent.press(screen.getByRole("tab", { name: "Suivis" }));
-    await screen.findByRole("link", { name: /Étoile/ });
-    await screen.findByRole("link", { name: /Poule A/ });
-    mockFetch.mockClear().mockImplementation((url, request) => {
-      const path = new URL(url).pathname;
-      if (path.endsWith("/team-follows")) {
-        return teamRead.promise;
-      }
-      if (path.endsWith("/pool-follows")) {
-        return poolRead.promise;
-      }
-      return transport(url, request);
-    });
-
-    try {
-      // When: a paused pull keeps content without announcing active native progress.
-      await act(() => onlineManager.setOnline(false));
-      await fireEvent(
-        screen.getByLabelText("Actualiser les données"),
-        "refresh",
-      );
-      expect(screen.getByLabelText("Actualiser les données")).not.toBeBusy();
-      expect(screen.getByRole("link", { name: /Étoile/ })).toBeOnTheScreen();
-      expect(mockFetch).not.toHaveBeenCalled();
-
-      // When: Query resumes its same reads online.
-      await act(() => onlineManager.setOnline(true));
-      await waitFor(() =>
-        expect(screen.getByLabelText("Actualiser les données")).toBeBusy(),
-      );
-      await act(async () =>
-        (first === "team" ? teamRead : poolRead).reject(
-          new TypeError("Unavailable"),
-        ),
-      );
-      await screen.findByRole("button", { name: "Réessayer", busy: false });
-      // The sibling read remains Query-owned; its pending operation is not a card click.
-      expect(screen.queryByLabelText("Actualiser les données")).toBeNull();
-      expect(screen.queryByRole("link", { name: /Étoile/ })).toBeNull();
-      expect(screen.queryByRole("link", { name: /Poule A/ })).toBeNull();
-      await act(async () =>
-        (first === "team" ? poolRead : teamRead).reject(
-          new TypeError("Unavailable"),
-        ),
-      );
-      await waitFor(() => expect(client.isFetching()).toBe(0));
-
-      // Then
-      expect(announce).not.toHaveBeenCalled();
-      expect(screen.getAllByRole("button", { name: "Réessayer" })).toHaveLength(
-        1,
-      );
-      expect(
-        screen.getByRole("button", { name: "Saison des suivis" }),
-      ).toHaveAccessibilityValue({ text: older.label });
-      expect(
-        mockFetch.mock.calls.every(
-          ([, request]) => !request?.method || request.method === "GET",
-        ),
-      ).toBe(true);
-    } finally {
-      await act(async () => {
-        onlineManager.setOnline(true);
-        teamRead.resolve(Response.json({ items: [] }));
-        poolRead.resolve(Response.json({ items: [] }));
-      });
-    }
   },
 );
 
@@ -3142,13 +2899,7 @@ it("retries a failed Following refresh from its card before reopening native con
     const response = await transport(url, request);
     return Response.json({ ...(await response.json()), nextPage: 1 });
   });
-  await mount();
-  await screen.findByRole("button", {
-    name: "Saison des suivis",
-    disabled: false,
-  });
-  await layoutNativeTabs();
-  await userEvent.press(screen.getByRole("tab", { name: "Suivis" }));
+  await mount(undefined, "/following");
   await screen.findByRole("link", { name: /Étoile/ });
   unavailable = true;
 
@@ -3173,7 +2924,7 @@ it("retries a failed Following refresh from its card before reopening native con
     mockFetch.mock.calls.filter(([url]) =>
       new URL(url).pathname.endsWith("/pool-follows"),
     ),
-  ).toHaveLength(2);
+  ).toHaveLength(0);
 
   // When: successful card recovery reopens native continuation.
   unavailable = false;
@@ -3187,7 +2938,7 @@ it("retries a failed Following refresh from its card before reopening native con
     mockFetch.mock.calls.filter(([url]) =>
       new URL(url).pathname.endsWith("/pool-follows"),
     ),
-  ).toHaveLength(2);
+  ).toHaveLength(0);
   mockFetch.mockClear();
   await fireEvent(screen.getByRole("link", { name: /Étoile/ }), "endReached");
 

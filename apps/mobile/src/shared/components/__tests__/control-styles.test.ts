@@ -1,6 +1,5 @@
 import { convertToRGBA } from "react-native-reanimated";
 import { solidForeground } from "@/shared/theme/solid-foreground";
-import { accentGradient } from "@/shared/theme/finishes";
 import {
   appearanceColors,
   neutralContext,
@@ -70,22 +69,6 @@ it("keeps progress legible even when the owner also disables submission", () => 
   // Then
   expect(pending).toBe(controlOpacity(false));
   expect(disabled).toBe(tokens.opacity.disabled);
-});
-
-it.each(["#707070", "#777777", "#2021240F"])(
-  "keeps a flat fill on translucent or contrast-sensitive accents like %s",
-  (accent) => {
-    // When
-    const gradient = accentGradient(accent);
-
-    // Then
-    expect(gradient).toBeUndefined();
-  },
-);
-
-it("keeps a readable highlight on the light neutral selection", () => {
-  const fill = neutralContext.dark.primary;
-  expect(accentGradient(fill)).toContain(fill);
 });
 
 it.each(["#C74750", "#F2A900", "#0746AF", "#808080"])(

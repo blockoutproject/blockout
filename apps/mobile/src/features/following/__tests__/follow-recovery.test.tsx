@@ -18,7 +18,7 @@ import { followingFixture } from "../test-support/following-fixture";
 import { FollowerCount } from "../components/follower-count";
 import { TeamScreen } from "@/features/sporting/screens/team-screen";
 import { PoolScreen } from "@/features/sporting/screens/pool-screen";
-import TeamRoute from "@/app/(ordinary)/(tabs)/(discovery,home,notifications,profile)/teams/[teamId]";
+import TeamRoute from "@/app/(ordinary)/(tabs)/(discovery,following,home,profile)/teams/[teamId]";
 import { FollowTarget } from "../test-support/follow-target";
 import {
   SportingActions,

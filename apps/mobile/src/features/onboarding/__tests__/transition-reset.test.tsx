@@ -19,7 +19,7 @@ import { SignInScreen } from "@/features/accounts/screens/sign-in-screen";
 import { AdvertisingProviders } from "@/features/advertising/test-support/advertising-providers";
 import { FollowTarget } from "@/features/following/test-support/follow-target";
 import { PersonalSeasonProvider } from "@/features/following/components/personal-season-provider";
-import { PersonalScreen } from "@/features/following/screens/personal-screen";
+import { FollowingScreen } from "@/features/following/screens/following-screen";
 import { followingFixture } from "@/features/following/test-support/following-fixture";
 import { NotificationsScreen } from "@/features/notifications/screens/notifications-screen";
 import { NotificationState } from "@/features/notifications/state/notification-state";
@@ -238,7 +238,7 @@ it("establishes a fresh profile and honest empty follows/inbox without choosing 
   // When
   await view.rerender(
     <Consumers>
-      <PersonalScreen />
+      <FollowingScreen />
     </Consumers>,
   );
   await screen.findByRole("button", {
@@ -246,13 +246,10 @@ it("establishes a fresh profile and honest empty follows/inbox without choosing 
     disabled: false,
   });
   await layoutNativeTabs();
-  await user.press(screen.getByRole("tab", { name: "Suivis" }));
 
   // Then
-  expect(await screen.findByText("C’est vide là-dedans")).toBeOnTheScreen();
-  expect(
-    screen.getByRole("button", { name: "Rechercher une équipe ou une poule" }),
-  ).toBeEnabled();
+  expect(await screen.findByText("Aucun suivi à afficher")).toBeOnTheScreen();
+  expect(screen.getByRole("button", { name: "Rechercher" })).toBeEnabled();
 
   // When
   await view.rerender(
@@ -332,15 +329,15 @@ it("keeps A’s issued follow callback and private data outside guest, B and a l
   const guestRequests = mockFetch.mock.calls.length;
   await view.rerender(
     <Consumers>
-      <PersonalScreen />
+      <FollowingScreen />
     </Consumers>,
   );
 
   // Then
+  expect(screen.queryByRole("tab")).toBeNull();
   expect(
-    await screen.findByRole("button", { name: "Se connecter" }),
-  ).toBeOnTheScreen();
-  expect(screen.queryByRole("tab", { name: "Suivis" })).toBeNull();
+    screen.queryByRole("button", { name: "Saison des suivis" }),
+  ).toBeNull();
   expect(
     mockFetch.mock.calls
       .slice(guestRequests)

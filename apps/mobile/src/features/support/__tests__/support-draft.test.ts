@@ -182,7 +182,7 @@ it.each([
   });
 });
 
-it("limits Search and general help to the current screen", () => {
+it("limits Search, Following and general help to the current screen", () => {
   const extra = {
     targetId: id,
     action: "stream",
@@ -195,6 +195,9 @@ it("limits Search and general help to the current screen", () => {
   });
   expect(supportContext(routeOrigin("/search/choice"))).toEqual({
     screen: "Recherche",
+  });
+  expect(supportContext(routeOrigin("/following"))).toEqual({
+    screen: "Suivis",
   });
   expect(supportContext({ ...extra, screen: "collection-bilan" })).toEqual({
     screen: "Bilan",

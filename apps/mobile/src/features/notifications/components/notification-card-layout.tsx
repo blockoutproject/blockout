@@ -1,78 +1,73 @@
-import type { PropsWithChildren } from "react";
+import type { ReactNode } from "react";
 import { StyleSheet, useWindowDimensions, View } from "react-native";
-import { useTheme } from "@/shared/theme/theme-provider";
 import { tokens } from "@/shared/theme/tokens";
+import { useTheme } from "@/shared/theme/theme-provider";
 
-export const notificationTeamLines = 2;
+const { media } = tokens.size;
 
-/** Equal rows keep the independent match action's scores aligned at the device's text size. */
-export function useNotificationTeamHeight() {
-  const { fontScale } = useWindowDimensions();
-  return Math.max(
-    tokens.touch.minimum,
-    tokens.typography.label.lineHeight * notificationTeamLines * fontScale,
-  );
-}
-
-export function NotificationCard({
-  divisionColor,
+/** Keep the two logos, the team names and the receipt aligned while labels grow. */
+export function NotificationRow({
+  homeLogo,
+  awayLogo,
   children,
-}: Readonly<PropsWithChildren<{ divisionColor?: string }>>) {
+  details,
+}: Readonly<{
+  homeLogo: ReactNode;
+  awayLogo: ReactNode;
+  children: ReactNode;
+  details: ReactNode;
+}>) {
   const { colors } = useTheme();
+  const edge = { borderColor: colors.border };
+  const { width, fontScale } = useWindowDimensions();
+  const stacked = width / fontScale < tokens.layout.width.compact;
   return (
-    <View
-      style={[
-        notificationCardLayout.card,
-        colors.card.raised,
-        divisionColor && {
-          borderColor: colors.card.contextBorder(divisionColor),
-        },
-      ]}
-    >
-      {children}
+    <View style={styles.row}>
+      <View style={styles.logos} aria-hidden>
+        <View style={[styles.logo, edge]}>{homeLogo}</View>
+        <View style={[styles.logo, styles.away, edge]}>{awayLogo}</View>
+      </View>
+      <View style={[styles.content, !stacked && styles.inline]}>
+        <View style={!stacked && styles.copy}>{children}</View>
+        {details && (
+          <View style={stacked ? styles.stackedDetails : styles.details}>
+            {details}
+          </View>
+        )}
+      </View>
     </View>
   );
 }
 
-export const notificationCardLayout = StyleSheet.create({
-  card: {
-    borderRadius: tokens.radius.panelInset,
-    overflow: "hidden",
-    gap: tokens.spacing.optical,
+export const notificationLogoSize = media.match - tokens.border.thin * 2;
+
+const styles = StyleSheet.create({
+  row: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: tokens.spacing.sm,
     paddingVertical: tokens.spacing.tight,
   },
-  header: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: tokens.spacing.sm,
-    paddingHorizontal: tokens.spacing.md,
+  logos: {
+    width: media.entity,
+    height: media.entity,
+    alignItems: "flex-start",
   },
-  inset: { marginHorizontal: tokens.spacing.md },
-  pool: {
-    flex: 1,
-    minWidth: 0,
-    minHeight: tokens.touch.minimum,
+  logo: { borderWidth: tokens.border.thin, borderRadius: tokens.radius.full },
+  away: { position: "absolute", bottom: 0, end: 0 },
+  content: { flex: 1, gap: tokens.spacing.sm },
+  inline: { flexDirection: "row", alignItems: "center" },
+  copy: { flex: 1, minWidth: 0 },
+  stackedDetails: {
     flexDirection: "row",
-    alignItems: "center",
-    gap: tokens.spacing.compact,
-  },
-  identity: { flex: 1, minWidth: 0, gap: tokens.spacing.optical },
-  participants: { flexDirection: "row", gap: tokens.spacing.sm },
-  teams: { flex: 1, minWidth: 0 },
-  team: {
-    flexDirection: "row",
+    flexWrap: "wrap",
     alignItems: "center",
     gap: tokens.spacing.sm,
   },
-  teamCopy: { flex: 1, minWidth: 0 },
-  match: {
-    alignSelf: "stretch",
-    flexDirection: "row",
+  details: {
+    minWidth: tokens.sporting.calendar.badgeWidth + tokens.spacing.optical,
+    maxWidth: "44%",
     alignItems: "center",
-    justifyContent: "flex-end",
     gap: tokens.spacing.xs,
-    minWidth: tokens.touch.minimum,
   },
-  scores: { alignSelf: "stretch" },
-  scoreSlot: { flex: 1, justifyContent: "center" },
 });

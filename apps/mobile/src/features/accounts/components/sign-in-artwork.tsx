@@ -1,3 +1,4 @@
+import { useFonts } from "expo-font";
 import { Image } from "expo-image";
 import { useState } from "react";
 import { StyleSheet, View } from "react-native";
@@ -9,10 +10,15 @@ import { signInAppearance } from "./sign-in-appearance";
 
 // Visible title-and-athlete bounds, excluding the source images' transparent margins.
 const artworkAspectRatio = 426.4913 / 365.883;
+const handwrittenFamily = "Caveat-SemiBold";
+const versionFonts = {
+  [handwrittenFamily]: require("../../../../assets/fonts/Caveat-SemiBold.ttf"),
+};
 
 /** Centers the artwork and places the installed version in the gap below it. */
 export function SignInArtwork() {
-  const { scheme } = useTheme();
+  const { scheme, colors } = useTheme();
+  const [handwritingLoaded] = useFonts(versionFonts);
   const { athlete, ink } = signInAppearance[scheme];
   const [space, setSpace] = useState({ width: 0, height: 0 });
   const [versionHeight, setVersionHeight] = useState(0);
@@ -60,6 +66,12 @@ export function SignInArtwork() {
           </View>
           <View style={styles.gap}>
             <AppVersionLabel
+              style={{
+                color: colors.text,
+                fontFamily: handwritingLoaded
+                  ? handwrittenFamily
+                  : tokens.typography.metadata.fontFamily,
+              }}
               onLayout={({ nativeEvent: { layout } }) =>
                 setVersionHeight(layout.height)
               }

@@ -1,3 +1,4 @@
+import { CalendarDays } from "lucide-react-native";
 import type { FollowOptionsResponse } from "../../../../.generated/schemas/index.zod";
 import { Button } from "@/shared/components/button";
 import { SelectionList } from "@/shared/components/selection-list";
@@ -23,6 +24,7 @@ export function PersonalSeasonChoices({
     <>
       <SelectionList
         variant="open"
+        icon={CalendarDays}
         options={[
           ...options.seasons.map(({ id, label }) => ({ value: id, label })),
           { value: undefined, label: "Toutes les saisons" },

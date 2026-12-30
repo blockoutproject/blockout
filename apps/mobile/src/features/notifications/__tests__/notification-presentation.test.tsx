@@ -1,4 +1,5 @@
 import type { PropsWithChildren } from "react";
+import { Dimensions } from "react-native";
 import { QueryClientProvider } from "@tanstack/react-query";
 import {
   cleanup,
@@ -14,8 +15,6 @@ import { mockAuth0 } from "@/features/accounts/test-support/native-auth0";
 import { initializeV2Installation } from "@/features/onboarding/initialize-v2-installation";
 import { ApplicationAccessProvider } from "@/features/access/queries/use-application-access";
 import { applicationAccessResponse } from "@/shared/api/test-support/application-access";
-import { AccountFeedbackProvider } from "@/features/accounts/test-support/account-feedback-provider";
-import { AdvertisingProviders } from "@/features/advertising/test-support/advertising-providers";
 import { NotificationItem } from "../components/notification-item";
 import { notificationResponse } from "../test-support/notification-data";
 
@@ -28,16 +27,6 @@ jest.mock("@react-native-async-storage/async-storage", () =>
     "@react-native-async-storage/async-storage/jest/async-storage-mock",
   ),
 );
-jest.mock("react-native-purchases", () => ({
-  __esModule: true,
-  default: jest.requireActual("@/features/pro/test-support/native-purchases")
-    .mockPurchases,
-}));
-jest.mock("expo-router", () => ({
-  ...jest.requireActual("expo-router"),
-  useRouter: () => ({ push: jest.fn() }),
-  useNavigation: () => ({ isFocused: () => true }),
-}));
 jest.mock("react-native-auth0", () => {
   jest.requireActual("react-native").NativeModules.A0Auth0 = jest.requireActual(
     "@/features/accounts/test-support/native-auth0",
@@ -88,21 +77,17 @@ function Providers({ children }: Readonly<PropsWithChildren>) {
     <QueryClientProvider client={client}>
       <ThemeProvider>
         <ApplicationAccessProvider>
-          <AccountSessionProvider>
-            <AccountFeedbackProvider>
-              <AdvertisingProviders>{children}</AdvertisingProviders>
-            </AccountFeedbackProvider>
-          </AccountSessionProvider>
+          <AccountSessionProvider>{children}</AccountSessionProvider>
         </ApplicationAccessProvider>
       </ThemeProvider>
     </QueryClientProvider>
   );
 }
 
-it("presents a numeric final result once without starting a read", async () => {
+it("offers one Match link with the full receipt, current score and no pool action", async () => {
   // Given
   const row = notificationResponse();
-  row.title = "";
+  row.title = "Score final : 3-1.";
   row.match.home.name = "Nantes";
   row.match.away.name = "Tours";
   row.match.result = {
@@ -111,45 +96,32 @@ it("presents a numeric final result once without starting a read", async () => {
     awaySets: 1,
     observedAt: row.createdAt,
   };
-  const accepted = NotificationResponse.parse(row);
   const onPress = jest.fn();
 
   // When
-  const view = await render(
-    <NotificationItem notification={accepted} onPress={onPress} />,
-    {
-      wrapper: Providers,
-    },
-  );
+  await render(<NotificationItem notification={row} onPress={onPress} />, {
+    wrapper: Providers,
+  });
 
   // Then
-  expect(screen.queryByText(/résultat|score final/i)).toBeNull();
-  expect(screen.getByRole("link", { name: /non lue$/ })).toHaveAccessibleName(
-    "Poule A. Nantes, Score domicile : 3. Tours, Score extérieur : 1. 24 oct. 2026 à 03h02 - non lue",
+  const link = screen.getByRole("link");
+  expect(link).toHaveAccessibleName(
+    "Nantes - Tours, 3 à 1. 24 octobre 2026 à 03h02 - non lue",
   );
-  expect(screen.getByText("3")).toBeOnTheScreen();
-  expect(screen.getByText("1")).toBeOnTheScreen();
+  expect(screen.getByHintText("Ouvrir la fiche du match")).toBe(link);
+  expect(screen.getByText("3")).toBeVisible();
+  expect(screen.getByText("1")).toBeVisible();
+  expect(screen.queryByText(/Poule A|résultat|score final/i)).toBeNull();
+  expect(screen.queryByRole("button")).toBeNull();
   expect(onPress).not.toHaveBeenCalled();
-  expect(
-    screen.queryByText(/en direct|replay vérifié|gratuit|victoire/i),
-  ).toBeNull();
-  expect(
-    screen.queryByRole("button", {
-      name: /supprimer|archiver|réglages|campagne/i,
-    }),
-  ).toBeNull();
-
-  await view.rerender(
-    <NotificationItem
-      notification={{ ...accepted, title: "Score final : 3-1." }}
-      onPress={onPress}
-    />,
-  );
-  expect(screen.queryByText("Score final : 3-1.")).toBeNull();
 });
 
-it("keeps the special notation, availability and set totals together", async () => {
+it("keeps official notation, replay and zero sets on one link with enlarged text", async () => {
   // Given
+  const window = Dimensions.get("window");
+  jest
+    .spyOn(Dimensions, "get")
+    .mockReturnValue({ ...window, width: 320, fontScale: 2 });
   const row = notificationResponse();
   row.family = "result-with-link";
   row.title = "F/P\nRediffusion disponible.";
@@ -167,29 +139,24 @@ it("keeps the special notation, availability and set totals together", async () 
   });
 
   // Then
-  expect(
-    screen.getByText(/^F\/P\s+Rediffusion disponible\.$/),
-  ).toBeOnTheScreen();
-  expect(
-    screen.getByRole("link", {
-      name: /^F\/P\s+Rediffusion disponible\..*3.*0.*non lue$/,
-    }),
-  ).toBeOnTheScreen();
+  expect(screen.getByText("F/P")).toBeVisible();
+  expect(screen.getByText("Replay")).toBeVisible();
+  expect(screen.getByText("0")).toBeVisible();
+  expect(screen.getByRole("link")).toHaveAccessibleName(
+    /3 à 0, F\/P, Replay\./,
+  );
 });
 
-it.each(["F/P", undefined])(
-  "keeps a special or unknown result without a numeric score: %s",
-  async (specialLabel) => {
+it.each([{ homeSets: 0 }, { awaySets: 3 }, { specialLabel: "F/P" }, {}])(
+  "omits missing facts without completing a partial score: %j",
+  async (result) => {
     // Given
     const row = notificationResponse();
-    row.title = specialLabel ?? "";
+    row.family = "result-with-link";
+    row.title = result.specialLabel ?? "";
     row.match.home.name = "";
     row.match.away.name = " ";
-    row.match.result = {
-      state: "final",
-      specialLabel,
-      observedAt: row.createdAt,
-    };
+    row.match.result = { state: "final", observedAt: row.createdAt, ...result };
 
     // When
     await render(
@@ -201,31 +168,25 @@ it.each(["F/P", undefined])(
     );
 
     // Then
-    if (specialLabel) {
-      expect(screen.getByText(specialLabel)).toBeOnTheScreen();
+    if (row.title) {
+      expect(screen.getByText(row.title)).toBeVisible();
     }
-    expect(
-      screen.queryByText(/Score indisponible|Résultat particulier/),
-    ).toBeNull();
+    expect(screen.queryByText("Replay")).toBeNull();
     expect(screen.getAllByText("Nom indisponible")).toHaveLength(2);
+    expect(screen.getByRole("link")).toHaveAccessibleName(
+      /Nom indisponible - Nom indisponible.*non lue$/,
+    );
     expect(
-      screen.queryByRole("link", { name: "Voir l’équipe Nom indisponible" }),
+      screen.queryByText(/^(0|3|Score indisponible|Résultat particulier)$/),
     ).toBeNull();
-    expect(
-      screen.getByRole("link", { name: /Nom indisponible.*non lue$/ }),
-    ).toBeOnTheScreen();
-    expect(screen.queryByText("0")).toBeNull();
-    expect(screen.queryByText("3")).toBeNull();
   },
 );
 
-it("replaces corrected names, removes a withdrawn score/link and keeps read intent explicit", async () => {
+it("uses the corrected names, confirmed read state and withdrawn score and link", async () => {
   // Given
   const row = notificationResponse();
   row.family = "result-with-link";
   row.title = "Rediffusion disponible.";
-  row.match.home.name = "Nantes";
-  row.match.away.name = "Tours";
   row.match.result = {
     state: "final",
     homeSets: 3,
@@ -233,22 +194,11 @@ it("replaces corrected names, removes a withdrawn score/link and keeps read inte
     observedAt: row.createdAt,
   };
   const onPress = jest.fn();
-  const user = userEvent.setup();
   const view = await render(
-    <NotificationItem
-      notification={NotificationResponse.parse(row)}
-      onPress={onPress}
-    />,
+    <NotificationItem notification={row} onPress={onPress} />,
     { wrapper: Providers },
   );
-  expect(screen.getByText(row.title)).toBeOnTheScreen();
-  expect(
-    screen.getByRole("link", {
-      name: /Score domicile : 3.*Score extérieur : 0/,
-    }),
-  ).toBeOnTheScreen();
-
-  // When: the same entry receives current server facts and confirmed reading.
+  expect(screen.getByRole("link")).toHaveAccessibleName(/3 à 0, Replay/);
   const corrected = NotificationResponse.parse({
     ...row,
     read: true,
@@ -259,177 +209,132 @@ it("replaces corrected names, removes a withdrawn score/link and keeps read inte
       result: { ...row.match.result, state: "unconfirmed" },
     },
   });
+
+  // When
   await view.rerender(
     <NotificationItem notification={corrected} onPress={onPress} />,
   );
 
   // Then
-  const link = screen.getByRole("link", {
-    name: /^Poule A\. Rezé\. Tours\..*- lue$/,
-  });
-  expect(
-    screen.queryByText(
-      /Rediffusion disponible|Lien indisponible|Résultat non confirmé/,
-    ),
-  ).toBeNull();
-  expect(screen.getByText("Rezé")).toBeOnTheScreen();
-  expect(screen.queryByText("Nantes")).toBeNull();
-  expect(screen.queryByText("3")).toBeNull();
-  expect(screen.queryByText("0")).toBeNull();
-  expect(screen.getByHintText("Ouvrir la fiche du match")).toBe(link);
+  const link = screen.getByRole("link");
+  expect(link).toHaveAccessibleName(/^Rezé - Équipe B\. .*- lue$/);
+  expect(screen.queryByText(/Replay|Équipe A|^3$|^0$/)).toBeNull();
   expect(onPress).not.toHaveBeenCalled();
-
-  // When
-  await user.press(link);
-
-  // Then
-  expect(onPress).toHaveBeenCalledTimes(1);
 });
 
-it.each([{ homeSets: 0 }, { awaySets: 3 }])(
-  "does not complete an incomplete final score: %j",
-  async (totals) => {
-    // Given
-    const row = notificationResponse();
-    row.title = "";
-    row.match.result = { state: "final", observedAt: row.createdAt, ...totals };
-
-    // When
-    await render(
-      <NotificationItem
-        notification={NotificationResponse.parse(row)}
-        onPress={jest.fn()}
-      />,
-      { wrapper: Providers },
-    );
-
-    // Then
-    expect(screen.queryByText("Score indisponible.")).toBeNull();
-    expect(screen.queryByText("0")).toBeNull();
-    expect(screen.queryByText("3")).toBeNull();
-    expect(
-      screen.getByRole("link", {
-        name: /^Poule A\. Équipe A\. Équipe B\..*non lue$/,
-      }),
-    ).toBeOnTheScreen();
-  },
-);
-
 it.each([
-  ["live-link", false, "Live disponible."],
-  ["live-link", true, ""],
-  ["post-result-link", true, "Rediffusion disponible."],
+  ["live-link", false, "Live disponible.", "Direct"],
+  ["live-link", true, "Live disponible.", null],
+  ["post-result-link", true, "Rediffusion disponible.", "Replay"],
+  ["result-with-link", true, "", null],
 ] as const)(
-  "shows the %s status with finalized result %s",
-  async (family, finalized, status) => {
+  "uses current video wording for %s with finalized result %s",
+  async (family, finalized, title, video) => {
     // Given
     const row = notificationResponse();
     row.family = family;
-    row.title = status;
-    if (finalized) {
-      row.match.result = { state: "final", observedAt: row.createdAt };
-    } else {
-      delete row.match.result;
-    }
+    row.title = title;
+    row.match.result = finalized
+      ? { state: "final", observedAt: row.createdAt }
+      : undefined;
 
     // When
-    await render(
-      <NotificationItem
-        notification={NotificationResponse.parse(row)}
-        onPress={jest.fn()}
-      />,
-      { wrapper: Providers },
-    );
+    await render(<NotificationItem notification={row} onPress={jest.fn()} />, {
+      wrapper: Providers,
+    });
 
     // Then
-    if (status) {
-      expect(screen.getByText(status)).toBeOnTheScreen();
+    if (video) {
+      expect(screen.getByText(video)).toBeVisible();
+      expect(screen.getByRole("link")).toHaveAccessibleName(new RegExp(video));
     } else {
-      expect(
-        screen.queryByText(/Live disponible|Rediffusion disponible/),
-      ).toBeNull();
+      expect(screen.queryByText(/Direct|Replay/)).toBeNull();
     }
-    expect(
-      screen.getByHintText("Ouvrir la fiche du match"),
-    ).toHaveAccessibleName(
-      [status, "Poule A. Équipe A. Équipe B. 24 oct. 2026 à 03h02 - non lue"]
-        .filter(Boolean)
-        .join(" "),
-    );
+    expect(screen.queryByText(/disponible\./)).toBeNull();
   },
 );
 
 it.each([
-  ["2026-03-29T01:30:00Z", "29 mars 2026 à 03h30", "28 mars 2026 à 21h30"],
-])(
-  "presents original instant %s in Paris then New York without changing editorial or reading",
-  async (createdAt, paris, newYork) => {
+  ["2026-03-30T00:03:00+02:00", "Aujourd’hui", "12 min"],
+  ["2026-03-30T00:00:00+02:00", "Aujourd’hui", "15 min"],
+  ["2026-03-29T23:59:00+02:00", "Hier", null],
+  ["2026-03-28T23:59:00+01:00", "7 derniers jours", "28 mars"],
+  ["2026-03-24T00:00:00+01:00", "7 derniers jours", "24 mars"],
+  ["2026-03-23T23:59:00+01:00", "Plus tôt", "23 mars"],
+] as const)(
+  "groups %s by local creation day across the spring clock change",
+  async (createdAt, heading, receipt) => {
     // Given
-    const row = NotificationResponse.parse({
-      ...notificationResponse(),
-      createdAt,
-    });
-    const onPress = jest.fn();
-    const view = await render(
-      <NotificationItem notification={row} onPress={onPress} />,
-      { wrapper: Providers },
-    );
-    expect(screen.getByText(paris)).toBeOnTheScreen();
+    jest.setSystemTime(new Date("2026-03-30T00:15:00+02:00"));
+    const row = { ...notificationResponse(), createdAt };
 
     // When
-    deviceZone = "America/New_York";
-    await view.rerender(
-      <NotificationItem notification={row} onPress={onPress} />,
-    );
+    await render(<NotificationItem notification={row} onPress={jest.fn()} />, {
+      wrapper: Providers,
+    });
 
     // Then
-    expect(screen.getByText(newYork)).toBeOnTheScreen();
-    expect(screen.getByText(row.title)).toBeOnTheScreen();
-    expect(screen.getByRole("link", { name: /non lue$/ })).toBeOnTheScreen();
-    expect(row.createdAt).toBe(createdAt);
-    expect(onPress).not.toHaveBeenCalled();
+    expect(screen.getByRole("header")).toHaveAccessibleName(heading);
+    const link = screen.getByRole("link");
+    if (receipt) {
+      expect(screen.getByText(receipt)).toBeVisible();
+    } else {
+      expect(link).toHaveTextContent(/^Équipe A\s*Équipe B\s*F\/P$/);
+    }
   },
 );
 
-it("exposes full names and reading state while a tap is pending", async () => {
+it("moves the same receipt between local periods when the phone zone changes", async () => {
+  // Given
+  jest.setSystemTime(new Date("2026-03-29T04:30:00Z"));
+  const row = { ...notificationResponse(), createdAt: "2026-03-29T01:30:00Z" };
+  const onPress = jest.fn();
+  const view = await render(
+    <NotificationItem notification={row} onPress={onPress} />,
+    { wrapper: Providers },
+  );
+  expect(screen.getByRole("header")).toHaveAccessibleName("Aujourd’hui");
+  expect(screen.getByText("3 h")).toBeVisible();
+  expect(screen.getByRole("link")).toHaveAccessibleName(/29 mars 2026 à 03h30/);
+
+  // When
+  deviceZone = "America/New_York";
+  await view.rerender(
+    <NotificationItem notification={row} onPress={onPress} />,
+  );
+
+  // Then
+  expect(screen.getByRole("header")).toHaveAccessibleName("Hier");
+  expect(screen.queryByText("3 h")).toBeNull();
+  expect(screen.getByRole("link")).toHaveAccessibleName(
+    /28 mars 2026 à 21h30 - non lue$/,
+  );
+  expect(onPress).not.toHaveBeenCalled();
+});
+
+it("exposes full team names and blocks a second tap while reading", async () => {
   // Given
   const row = notificationResponse();
   const home = "Volley des Deux Rives et de la Vallée";
   const away = "Club de Volley des Hautes Plaines et des Lacs";
-  row.family = "result-with-link";
-  row.title = "Rediffusion disponible.";
   row.match.home.name = home;
   row.match.away.name = away;
-  row.match.pool.pool.name = "Poule de Prénationale au libellé complet";
-  row.match.result = {
-    state: "final",
-    homeSets: 3,
-    awaySets: 0,
-    observedAt: row.createdAt,
-  };
   const onPress = jest.fn();
   const user = userEvent.setup();
 
   // When
   await render(
-    <NotificationItem
-      notification={NotificationResponse.parse(row)}
-      onPress={onPress}
-      pending
-    />,
+    <NotificationItem notification={row} onPress={onPress} pending />,
     { wrapper: Providers },
   );
-  const link = screen.getByHintText("Ouvrir la fiche du match");
+  const link = screen.getByRole("link");
   await user.press(link);
 
   // Then
   expect(link).toHaveAccessibleName(
-    `${row.title} ${row.match.pool.pool.name}. ${home}, Score domicile : 3. ${away}, Score extérieur : 0. 24 oct. 2026 à 03h02 - non lue`,
+    `${home} - ${away}, F/P. 24 octobre 2026 à 03h02 - non lue`,
   );
-  expect(screen.getByText(row.title)).toBeOnTheScreen();
-  expect(screen.getByText("3")).toBeOnTheScreen();
-  expect(screen.getByText("0")).toBeOnTheScreen();
   expect(link).toBeDisabled();
-  expect(screen.getByRole("link", { busy: true, disabled: true })).toBe(link);
+  expect(link).toBeBusy();
   expect(onPress).not.toHaveBeenCalled();
 });

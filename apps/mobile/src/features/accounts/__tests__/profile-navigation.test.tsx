@@ -1,4 +1,4 @@
-import { useLayoutEffect, type PropsWithChildren } from "react";
+import { useLayoutEffect, type PropsWithChildren, type ReactNode } from "react";
 import { useQueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   TECHNICAL_ERROR,
@@ -17,7 +17,7 @@ import {
   userEvent,
   waitFor,
 } from "@testing-library/react-native";
-import { Alert, Pressable, Text } from "react-native";
+import { Alert, Linking, Pressable, Text } from "react-native";
 import { CredentialsManagerErrorCodes } from "react-native-auth0";
 import { nativeAlertAction } from "@/shared/native/test-support/native-alert";
 import { Stack, router } from "expo-router";
@@ -25,7 +25,7 @@ import { SupportProvider, useSupportAccess } from "@/features/support";
 import TabsLayout from "@/app/(ordinary)/(tabs)/_layout";
 import SharedTabLayout, {
   unstable_settings as sharedTabSettings,
-} from "@/app/(ordinary)/(tabs)/(discovery,home,notifications,profile)/_layout";
+} from "@/app/(ordinary)/(tabs)/(discovery,following,home,profile)/_layout";
 import HomeLayout, {
   unstable_settings as homeStackSettings,
 } from "@/app/(ordinary)/(tabs)/(home)/(personal)/_layout";
@@ -43,6 +43,8 @@ import { ProfileEditScreen } from "../screens/profile-edit-screen";
 import { EraseAccountScreen } from "../screens/erase-account-screen";
 import { credentialsFor, mockAuth0 } from "../test-support/native-auth0";
 import { ProProvider } from "@/features/pro";
+import { ProEntry } from "@/features/pro/presentation";
+import { AdvertisingChoicesEntry } from "@/features/privacy/components/advertising-choices-entry";
 import * as proSessionModule from "@/features/pro/pro-session";
 import { prepareProNativeIO } from "@/features/pro/test-support/pro-harness";
 
@@ -60,6 +62,7 @@ jest.mock("react-native-auth0", () => {
   return jest.requireActual("react-native-auth0");
 });
 jest.mock("@sentry/react-native", () => ({ captureException: jest.fn() }));
+jest.mock("expo-application", () => ({ nativeApplicationVersion: "2.9.3" }));
 jest.mock("expo-constants", () => ({
   __esModule: true,
   default: {
@@ -84,7 +87,13 @@ const mockFetch = jest.fn<
 >();
 let publicClient = createQueryClient();
 let client = publicClient;
-const previousEnvironment = { ...process.env };
+const previousEnvironment = {
+  EXPO_PUBLIC_API_URL: process.env.EXPO_PUBLIC_API_URL,
+  EXPO_PUBLIC_AUTH0_DOMAIN: process.env.EXPO_PUBLIC_AUTH0_DOMAIN,
+  EXPO_PUBLIC_AUTH0_CLIENT_ID: process.env.EXPO_PUBLIC_AUTH0_CLIENT_ID,
+  EXPO_PUBLIC_AUTH0_AUDIENCE: process.env.EXPO_PUBLIC_AUTH0_AUDIENCE,
+  EXPO_PUBLIC_INSTAGRAM_URL: process.env.EXPO_PUBLIC_INSTAGRAM_URL,
+};
 const account = accountResponse({
   accountId: "00000000-0000-4000-8000-000000000569",
   username: "Original",
@@ -121,7 +130,7 @@ afterEach(async () => {
   await cleanup();
   client.clear();
   publicClient.clear();
-  process.env = { ...previousEnvironment };
+  Object.assign(process.env, previousEnvironment);
   jest.restoreAllMocks();
 });
 
@@ -143,8 +152,11 @@ function SupportProbe() {
   );
 }
 
-/** Uses real Router history and shared providers, with unrelated Pro/privacy destinations omitted. */
-async function openProfile(initialUrl = "/profile") {
+/** Uses real Router history and shared providers, with installation-specific privacy choices supplied by the caller. */
+async function openProfile(
+  initialUrl = "/profile",
+  advertisingChoices?: ReactNode,
+) {
   await renderRouter(
     {
       _layout: () => (
@@ -166,7 +178,7 @@ async function openProfile(initialUrl = "/profile") {
         <Stack screenOptions={{ headerShown: false, animation: "none" }} />
       ),
       "(ordinary)/(tabs)/_layout": TabsLayout,
-      "(ordinary)/(tabs)/(discovery,home,notifications,profile)/_layout": {
+      "(ordinary)/(tabs)/(discovery,following,home,profile)/_layout": {
         default: SharedTabLayout,
         unstable_settings: sharedTabSettings,
       },
@@ -177,15 +189,19 @@ async function openProfile(initialUrl = "/profile") {
       "(ordinary)/(tabs)/(home)/(personal)/index": () => (
         <Text>Accueil ouvert</Text>
       ),
-      "(ordinary)/(tabs)/(notifications)/notifications": () => (
-        <Text>Notifications</Text>
+      "(ordinary)/(tabs)/(following)/following": () => (
+        <Text>Following destination</Text>
       ),
       "(ordinary)/(tabs)/(profile)/profile/_layout": {
         default: ProfileLayout,
         unstable_settings: profileStackSettings,
       },
       "(ordinary)/(tabs)/(profile)/profile/index": () => (
-        <ProfileScreen admitted proEntry={null} />
+        <ProfileScreen
+          admitted
+          proEntry={<ProEntry />}
+          advertisingChoices={advertisingChoices}
+        />
       ),
       "(ordinary)/(tabs)/(profile)/profile/(forms)/edit": () => (
         <ProfileEditScreen admitted />
@@ -236,6 +252,59 @@ it("opens the profile overview without mounting its editor", async () => {
     screen.queryByRole("button", { name: "Continuer en tant qu’invité" }),
   ).not.toBeOnTheScreen();
 });
+
+it("keeps the guest Instagram shortcut available without an installed version and opens it once", async () => {
+  // Given
+  mockAuth0.hasValidCredentials.mockResolvedValue(false);
+  jest.replaceProperty(
+    jest.requireMock("expo-application"),
+    "nativeApplicationVersion",
+    null,
+  );
+  process.env.EXPO_PUBLIC_INSTAGRAM_URL =
+    "https://www.instagram.com/blockoutproject/";
+  const handoff = Promise.withResolvers<void>();
+  const opening = jest
+    .spyOn(Linking, "openURL")
+    .mockReturnValue(handoff.promise);
+  const user = userEvent.setup();
+  await openProfile();
+
+  // When
+  const link = await screen.findByRole("link", { name: "Instagram" });
+  await user.press(link);
+  await user.press(link);
+
+  // Then
+  expect(opening).toHaveBeenCalledTimes(1);
+  expect(opening).toHaveBeenCalledWith(
+    "https://www.instagram.com/blockoutproject/",
+  );
+  expect(link).not.toBeBusy();
+  expect(screen.queryByText(/^V\d/)).toBeNull();
+  await act(() => handoff.resolve());
+});
+
+it.each([
+  "",
+  "http://www.instagram.com/blockoutproject/",
+  "https://instagram.com.example.invalid/blockoutproject/",
+  "https://www.instagram.com/another-profile/",
+])(
+  "keeps only the installed version for invalid Instagram configuration %s",
+  async (destination) => {
+    // Given
+    process.env.EXPO_PUBLIC_INSTAGRAM_URL = destination;
+
+    // When
+    await openProfile();
+    await screen.findByText(account.username);
+
+    // Then
+    expect(screen.getByText("V2.9.3")).toBeOnTheScreen();
+    expect(screen.queryByLabelText("Instagram")).toBeNull();
+  },
+);
 
 it("opens and cancels the separate editor without ending the account session", async () => {
   // Given
@@ -634,6 +703,18 @@ it("offers sign-in and independent public links to a guest without profile-editi
   expect(mockAuth0.webAuth).toHaveBeenCalledTimes(1);
 });
 
+function expectGuestNavigation() {
+  expect(
+    screen.getByRole("button", { name: "Profil", selected: true }),
+  ).toBeVisible();
+  expect(
+    screen.getByRole("button", { name: "Rechercher", selected: false }),
+  ).toBeVisible();
+  expect(
+    screen.queryAllByRole("button", { name: /^(Accueil|Suivis)$/ }),
+  ).toHaveLength(0);
+}
+
 it.each([
   {
     name: "native cancellation",
@@ -642,27 +723,41 @@ it.each([
   },
   { name: "a native failure", code: "a0.network_error", showsError: true },
 ])(
-  "keeps the guest Profile invitation after $name",
+  "keeps guest navigation during sign-in and the Profile invitation after $name",
   async ({ code, showsError }) => {
     // Given
     mockAuth0.hasValidCredentials.mockResolvedValue(false);
-    mockAuth0.webAuth.mockRejectedValueOnce({
-      code,
-      message: "Private provider detail",
-    });
+    const authorization = Promise.withResolvers<never>();
+    mockAuth0.webAuth.mockReturnValueOnce(authorization.promise);
     const user = userEvent.setup();
     await openProfile();
     const signIn = await screen.findByRole("button", { name: "Se connecter" });
+    expectGuestNavigation();
 
     // When
     await user.press(signIn);
+    await waitFor(() => expect(mockAuth0.webAuth).toHaveBeenCalledTimes(1));
+
+    try {
+      // Then
+      await screen.findByRole("button", { name: "Se connecter", busy: true });
+      expectGuestNavigation();
+    } finally {
+      // When
+      await act(() =>
+        authorization.reject({ code, message: "Private provider detail" }),
+      );
+    }
 
     // Then
-    await waitFor(() => expect(mockAuth0.webAuth).toHaveBeenCalledTimes(1));
+    await screen.findByRole("button", {
+      name: "Se connecter",
+      disabled: false,
+    });
+    expectGuestNavigation();
     expect(screen).toHavePathname("/profile");
-    expect(
-      await screen.findByRole("button", { name: "Se connecter" }),
-    ).toBeEnabled();
+    expect(screen.getByText("Vos équipes, à vos côtés.")).toBeOnTheScreen();
+    expect(screen.queryByText("Vos suivis réunis au même endroit")).toBeNull();
     if (showsError) {
       expect(
         await screen.findByRole("alert", { name: `${TECHNICAL_ERROR_TITLE}.` }),
@@ -1090,9 +1185,6 @@ it.each([503, 403])(
       expect(
         screen.queryByRole("alert", { name: "Oups, une erreur est survenue" }),
       ).not.toBeOnTheScreen();
-      expect(
-        screen.queryByTestId("profile-photo-atmosphere"),
-      ).not.toBeOnTheScreen();
 
       // When
       const png = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
@@ -1171,8 +1263,18 @@ it.each([401, 403, 404])(
 
 it("replaces the overview body with scoped recovery after a required account refresh fails", async () => {
   // Given
-  await openProfile();
+  process.env.EXPO_PUBLIC_INSTAGRAM_URL =
+    "https://instagram.com/blockoutproject";
+  const showPrivacyOptions = jest.fn<Promise<void>, []>().mockResolvedValue();
+  await openProfile(
+    "/profile",
+    <AdvertisingChoicesEntry
+      pending={false}
+      showPrivacyOptions={showPrivacyOptions}
+    />,
+  );
   await screen.findByText(account.username);
+  expect(screen.getByRole("link", { name: "Instagram" })).toBeEnabled();
   mockFetch.mockRejectedValue(new TypeError("Network unavailable"));
 
   // When
@@ -1182,11 +1284,24 @@ it("replaces the overview body with scoped recovery after a required account ref
   await screen.findByRole("alert", { name: "Oups, une erreur est survenue" });
   expect(screen.queryByText(TECHNICAL_ERROR)).not.toBeOnTheScreen();
   expect(screen.queryByText(account.username)).not.toBeOnTheScreen();
+  expect(screen.queryByLabelText("Instagram")).toBeNull();
+  expect(screen.queryByText("V2.9.3")).toBeNull();
+  expect(
+    screen.getByRole("button", { name: "Signaler un problème" }),
+  ).toBeEnabled();
   expect(screen.getByRole("header", { name: "Mon profil" })).toBeOnTheScreen();
   expect(screen.getByRole("button", { name: "Réessayer" })).toBeEnabled();
   expect(
     screen.getByRole("button", { name: "Modifier mon profil" }),
   ).toBeEnabled();
+
+  // When
+  await userEvent.press(
+    screen.getByRole("button", { name: "Choix publicitaires" }),
+  );
+
+  // Then
+  expect(showPrivacyOptions).toHaveBeenCalledTimes(1);
 });
 
 /** Captures private query access without replacing the fixture's separately owned public cache. */

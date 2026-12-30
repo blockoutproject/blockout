@@ -6,7 +6,7 @@ import { hasReadError, ReadFeedback } from "@/shared/components/read-feedback";
 import { PersonalSeasonChoices } from "../components/personal-season-choices";
 import { usePersonalSeasonScope } from "../components/personal-season-provider";
 
-/** Home's native route rereads shared options once on opening; a failed required read masks retained choices. */
+/** Opening either trigger rereads the shared options once; a failed read masks retained choices. */
 export function PersonalSeasonScreen() {
   const scope = usePersonalSeasonScope();
   const season = scope?.usable && !scope.blocked ? scope.season : undefined;

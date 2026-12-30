@@ -9,8 +9,8 @@ import {
 } from "../api/following-keys";
 import { usePersonalSeason } from "../hooks/use-personal-season";
 
-/** One season owner shared by Home and its contextual route for the native principal and business UUID. */
-export interface PersonalSeasonScope {
+/** Home, Following and their sheet share the same native principal and business UUID. */
+interface PersonalSeasonScope {
   owner: FollowingOwner;
   season: ReturnType<typeof usePersonalSeason>;
   request: (signal?: AbortSignal) => Promise<ApiFetchOptions>;
@@ -24,7 +24,7 @@ export interface PersonalSeasonScope {
 
 const PersonalSeasonContext = createContext<PersonalSeasonScope | null>(null);
 
-/** Retains Home's choice by native principal and business UUID; unrelated destinations can pause season reads. */
+/** Retains the shared choice when unrelated destinations pause season reads. */
 export function PersonalSeasonProvider({
   children,
   enabled = true,

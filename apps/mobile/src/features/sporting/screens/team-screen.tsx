@@ -64,7 +64,6 @@ function TeamPage({
       initialSceneSelected={tab.id === calendarTabs[0].id}
       detail={team}
       follow={initialFollow}
-      accent={divisionColor}
       header={<PageHeader title="L’équipe" />}
       loading={
         <SportingTabsLoading

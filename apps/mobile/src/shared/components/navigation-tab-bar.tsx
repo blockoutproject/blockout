@@ -9,11 +9,8 @@ import {
   type LayoutRectangle,
   type ScrollViewInstance,
 } from "react-native";
-import Animated, {
-  useAnimatedStyle,
-  useDerivedValue,
-  type SharedValue,
-} from "react-native-reanimated";
+import { useDerivedValue, type SharedValue } from "react-native-reanimated";
+import { SelectionIndicator, selectionSurface } from "./selection-indicator";
 import { tokens } from "@/shared/theme/tokens";
 import { useTheme } from "@/shared/theme/theme-provider";
 import { solidForeground } from "@/shared/theme/solid-foreground";
@@ -91,11 +88,6 @@ export function NavigationTabBar({
         2 * tokens.spacing.optical,
     };
   });
-  const indicator = useAnimatedStyle(() => bounds.get());
-  // Clip the active ink to the moving fill. A single interpolated color
-  // cannot contrast with both backgrounds when the edge crosses a word.
-  const activeInk = useAnimatedStyle(() => ({ left: -bounds.get().left }));
-
   return (
     <ScrollView
       horizontal
@@ -125,7 +117,9 @@ export function NavigationTabBar({
             }}
             style={[styles.tab, equal && { minWidth: share }]}
           >
-            {initial && <View style={[selection, styles.initial]} />}
+            {initial && (
+              <View style={[selectionSurface, selection, styles.initial]} />
+            )}
             <Text
               numberOfLines={1}
               onLayout={({ nativeEvent: { layout } }) => {
@@ -148,33 +142,27 @@ export function NavigationTabBar({
         );
       })}
       {target && (
-        <Animated.View
-          aria-hidden
-          pointerEvents="none"
-          style={[selection, indicator]}
-        >
-          <Animated.View style={[styles.activeInk, activeInk]}>
-            {tabs.map(({ id, label }) => {
-              const rect = layouts[id];
-              if (!rect) {
-                return null;
-              }
-              return (
-                <Text
-                  key={id}
-                  numberOfLines={1}
-                  style={[
-                    styles.label,
-                    styles.activeLabel,
-                    { color: onAction, left: rect.x, width: rect.width },
-                  ]}
-                >
-                  {label}
-                </Text>
-              );
-            })}
-          </Animated.View>
-        </Animated.View>
+        <SelectionIndicator bounds={bounds} style={selection}>
+          {tabs.map(({ id, label }) => {
+            const rect = layouts[id];
+            if (!rect) {
+              return null;
+            }
+            return (
+              <Text
+                key={id}
+                numberOfLines={1}
+                style={[
+                  styles.label,
+                  styles.activeLabel,
+                  { color: onAction, left: rect.x, width: rect.width },
+                ]}
+              >
+                {label}
+              </Text>
+            );
+          })}
+        </SelectionIndicator>
       )}
     </ScrollView>
   );
@@ -196,14 +184,9 @@ const styles = StyleSheet.create({
   },
   slanted: { transform: tokens.slant },
   indicator: {
-    position: "absolute",
     top: tokens.layout.selection.tabVerticalInset,
     bottom: tokens.layout.selection.tabVerticalInset,
-    borderRadius: tokens.layout.selection.tabRadius,
-    transform: tokens.slant,
-    overflow: "hidden",
   },
   initial: { left: tokens.spacing.optical, right: tokens.spacing.optical },
-  activeInk: { ...StyleSheet.absoluteFill, justifyContent: "center" },
   activeLabel: { position: "absolute" },
 });

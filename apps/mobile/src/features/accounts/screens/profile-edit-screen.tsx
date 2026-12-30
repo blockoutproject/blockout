@@ -7,7 +7,7 @@ import { ScreenState } from "@/shared/components/screen-state";
 import { useCloseEditor } from "@/shared/forms/use-close-editor";
 import { useCurrentAccount } from "../api/use-current-account";
 import { useProfileRefresh } from "../api/use-profile-refresh";
-import { ProfileLoading } from "../components/profile-loading";
+import { ProfileEditorLoading } from "../components/profile-loading";
 import { profileReadFeedback } from "../components/profile-read-feedback";
 import { SignInInvitationCard } from "../components/sign-in-invitation";
 import { ProfileForm } from "../forms/profile-form";
@@ -43,7 +43,7 @@ export function ProfileEditScreen({
       admitted,
       session,
       account,
-      loadingContent: <ProfileLoading editor />,
+      loadingContent: <ProfileEditorLoading />,
     })
   );
 

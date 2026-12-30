@@ -22,7 +22,11 @@ export default function OrdinaryLayout() {
         enter={pathname === "/search" || pathname.startsWith("/search/")}
       >
         <PersonalSeasonProvider
-          enabled={pathname === "/" || pathname === "/season"}
+          enabled={
+            pathname === "/" ||
+            pathname === "/following" ||
+            pathname === "/season"
+          }
         >
           <ClubSeasonProvider>
             <OrdinaryStack />

@@ -60,8 +60,6 @@ export interface PagedTabsProps {
   collapsibleHeader?: ReactNode;
   expandedBackground?: ViewStyle;
   tabBarMinHeight?: number;
-  /** The Home brand fades while it folds; sporting identities clip below fixed navigation. */
-  fadeHeaderOnScroll?: boolean;
   renderTabBar?: (tabBar: ReactNode) => ReactNode;
 }
 
@@ -88,7 +86,6 @@ export function PagedTabs({
   collapsibleHeader,
   expandedBackground,
   tabBarMinHeight = tokens.touch.minimum,
-  fadeHeaderOnScroll = false,
   renderTabBar,
 }: Readonly<PagedTabsProps>) {
   const horizontal = useRef<ScrollViewInstance>(null);
@@ -186,9 +183,9 @@ export function PagedTabs({
   const fadeStyle = useAnimatedStyle(() => {
     const progress = collapseProgress.get();
     const collapsed = reducedMotion ? Number(progress >= 1) : progress;
-    return { opacity: fadeHeaderOnScroll ? 1 - collapsed : collapsed };
+    return { opacity: collapsed };
   });
-  const brandAccessibility = useAnimatedProps(() => {
+  const identityAccessibility = useAnimatedProps(() => {
     const hidden = collapseProgress.get() >= 1;
     return {
       accessibilityElementsHidden: hidden,
@@ -349,7 +346,7 @@ export function PagedTabs({
   );
 
   const pager = (
-    <NavigationScrollMarker>
+    <NavigationScrollMarker horizontal>
       <Animated.ScrollView
         ref={horizontal}
         style={styles.fill}
@@ -438,17 +435,16 @@ export function PagedTabs({
         )}
         <View
           pointerEvents="box-none"
-          style={!!collapsibleHeader && !fadeHeaderOnScroll && styles.clip}
+          style={!!collapsibleHeader && styles.clip}
         >
           <Animated.View pointerEvents="box-none" style={chromeStyle}>
             {collapsibleHeader && (
               <Animated.View
                 pointerEvents="box-none"
-                animatedProps={brandAccessibility}
+                animatedProps={identityAccessibility}
                 onLayout={({ nativeEvent }) =>
                   setCollapsibleHeight(nativeEvent.layout.height)
                 }
-                style={fadeHeaderOnScroll && fadeStyle}
               >
                 {collapsibleHeader}
               </Animated.View>

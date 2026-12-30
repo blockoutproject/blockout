@@ -1,4 +1,5 @@
 import { fireEvent, render, screen } from "@testing-library/react-native";
+import { Text } from "react-native";
 import { ThemeProvider } from "@/shared/theme/theme-provider";
 import {
   ProfileIdentity,
@@ -64,42 +65,34 @@ it("keeps known profile information while its optional foreground loads and fail
   expect(
     screen.queryByRole("image", { name: "Photo de profil" }),
   ).not.toBeOnTheScreen();
-  expect(screen.getByTestId("profile-photo-atmosphere")).toBeOnTheScreen();
   expect(screen.getByText(account.username)).toBeOnTheScreen();
   expect(screen.getByText(account.email)).toBeOnTheScreen();
 });
 
-it("keeps the displayed photo when only its decorative background fails", async () => {
+it("keeps one membership status alongside the identity when the photo is absent", async () => {
   // Given
-  const account = accountResponse({ hasPhoto: true });
+  const account = accountResponse({ hasPhoto: false });
+
+  // When
   await render(
     <Identity
       account={account}
-      photo={{ data: "data:image/png;base64,cGhvdG8=", isFetching: false }}
+      photo={{ data: undefined, isFetching: false }}
+      proStatus={<Text>Compte gratuit</Text>}
     />,
   );
-  await fireEvent(
-    screen.getByRole("image", { name: "Photo de profil" }),
-    "display",
-  );
-
-  // When
-  await fireEvent(screen.getByTestId("profile-photo-atmosphere"), "error", {
-    nativeEvent: { error: "Decorative decode failed" },
-  });
 
   // Then
   expect(
-    screen.queryByTestId("profile-photo-atmosphere"),
-  ).not.toBeOnTheScreen();
-  expect(
-    screen.getByRole("image", { name: "Photo de profil", busy: false }),
+    screen.getByRole("image", { name: "Photo de profil absente" }),
   ).toBeOnTheScreen();
+  expect(screen.queryByRole("button")).toBeNull();
   expect(screen.getByText(account.username)).toBeOnTheScreen();
   expect(screen.getByText(account.email)).toBeOnTheScreen();
+  expect(screen.getByText("Compte gratuit")).toBeOnTheScreen();
 });
 
-it("withdraws both photo layers after removal even while old bytes remain available", async () => {
+it("withdraws the photo after removal even while old bytes remain available", async () => {
   // Given
   const account = accountResponse({ hasPhoto: true });
   const photo = { data: "data:image/png;base64,cGhvdG8=", isFetching: false };
@@ -120,9 +113,6 @@ it("withdraws both photo layers after removal even while old bytes remain availa
   ).toBeOnTheScreen();
   expect(
     screen.queryByRole("image", { name: "Photo de profil" }),
-  ).not.toBeOnTheScreen();
-  expect(
-    screen.queryByTestId("profile-photo-atmosphere"),
   ).not.toBeOnTheScreen();
   expect(screen.getByText(account.username)).toBeOnTheScreen();
 });

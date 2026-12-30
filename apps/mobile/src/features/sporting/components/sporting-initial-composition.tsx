@@ -8,7 +8,6 @@ import { sportingReadMessage } from "./sporting-read-error";
 import { ScreenState } from "@/shared/components/screen-state";
 import { ErrorState } from "@/shared/components/state-card";
 import { hasReadError } from "@/shared/components/read-feedback";
-import { NavigationAccent } from "@/shared/components/navigation-accent";
 import {
   ContentRevealContext,
   useSingleContentReveal,
@@ -34,7 +33,6 @@ export interface SportingInitialCompositionProps {
   initialSceneSelected: boolean;
   detail: SportingInitialRead & Pick<UseQueryResult, "error">;
   follow?: SportingInitialRead;
-  accent?: string;
   header: ReactNode;
   loading: ReactNode;
   children: ReactNode;
@@ -45,7 +43,6 @@ export function SportingInitialComposition({
   detail,
   initialSceneSelected,
   follow,
-  accent,
   header,
   loading,
   children,
@@ -73,7 +70,6 @@ export function SportingInitialComposition({
 
   return (
     <Page fullBleed>
-      <NavigationAccent color={blocked ? undefined : accent} />
       <View
         style={[styles.content, blocked && styles.hidden]}
         pointerEvents={blocked ? "none" : "auto"}

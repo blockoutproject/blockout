@@ -14,11 +14,13 @@ export function profileReadFeedback({
   session,
   account,
   loadingContent,
+  afterFailure,
 }: Readonly<{
   admitted: boolean;
   session: AccountSession;
   account: ReturnType<typeof useCurrentAccount>;
   loadingContent: ReactNode;
+  afterFailure?: ReactNode;
 }>) {
   if (!admitted) {
     return (
@@ -44,15 +46,18 @@ export function profileReadFeedback({
     (connected && (account.isPending || hasReadError(account)))
   ) {
     return (
-      <ScreenState>
-        <AccountRecovery error={account.error}>
-          {recovery.failed ? (
-            <ErrorState onRetry={recovery.onRetry} />
-          ) : (
-            <ReadFeedback query={account} loadingContent={null} />
-          )}
-        </AccountRecovery>
-      </ScreenState>
+      <>
+        <ScreenState>
+          <AccountRecovery error={account.error}>
+            {recovery.failed ? (
+              <ErrorState onRetry={recovery.onRetry} />
+            ) : (
+              <ReadFeedback query={account} loadingContent={null} />
+            )}
+          </AccountRecovery>
+        </ScreenState>
+        {afterFailure}
+      </>
     );
   }
   return null;

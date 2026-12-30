@@ -2,7 +2,6 @@ import { Platform, type TextStyle, type ViewStyle } from "react-native";
 import { cardSurfaces } from "./card-surfaces";
 import {
   neutralSelection,
-  capsuleFinish,
   neutralBorder,
   neutralSurface,
   raisedDark,
@@ -50,7 +49,6 @@ export const appearanceColors = {
       borderWidth: border.thin,
     },
     scoreShadow: "0px 2px 6px #00000014",
-    capsule: capsuleFinish.light,
     card: cardSurfaces(false, border.thin),
     canvas: "#FCFCFD",
     page: reference.white,
@@ -125,7 +123,6 @@ export const appearanceColors = {
       borderWidth: border.thin,
     },
     scoreShadow: "0px 2px 6px #00000038",
-    capsule: capsuleFinish.dark,
     card: cardSurfaces(true, border.thin),
     canvas: "#0D0D0E",
     page: "#0D0D0E",
@@ -186,36 +183,6 @@ export const appearanceColors = {
   },
 };
 
-/** Membership aliases retain both Semantic Color appearances; eligibility never changes sporting context. */
-export const membershipColors = {
-  light: {
-    fill: neutralContext.light.primary,
-    content: reference.white,
-    border: neutralBorder.light,
-  },
-  dark: {
-    fill: neutralContext.dark.primary,
-    content: reference.neutral900,
-    border: neutralBorder.dark,
-  },
-  pro: {
-    light: {
-      fill: "#E7D39B",
-      content: "#201E19",
-      border: "#C1AA68",
-      text: "#886820",
-      wordmark: "#9E844C",
-    },
-    dark: {
-      fill: "#E2C985",
-      content: "#201E19",
-      border: "#A99662",
-      text: "#E2C985",
-      wordmark: "#CFAE70",
-    },
-  },
-};
-
 /** Semantic spacing roles reuse these core values rather than introducing parallel numbers. */
 const spacing = {
   none: 0,
@@ -237,13 +204,15 @@ const radius = {
   control: 12,
   lg: 16,
   badge: 6,
+  invitation: 26,
   scoreCompact: 10,
   panelInset: 18,
   panel: 22,
   full: 999,
 };
 
-const slant = [{ skewX: "-6deg" }];
+const slantAngle = 6;
+const slant = [{ skewX: `-${slantAngle}deg` }];
 const scoreSize = 40;
 const tabIndicatorHeight = 40;
 const touch = { minimum: Platform.OS === "android" ? 48 : 44 };
@@ -255,7 +224,7 @@ export const tokens = {
   layout: {
     header: 48,
     accessHeaderClearance: 69,
-    width: { compact: 320 },
+    width: { compact: 320, personalControl: 88 },
     content: { start: spacing.sm, end: spacing.lg },
     form: { gap: spacing.lg, labelGap: spacing.tight },
     actions: {
@@ -272,12 +241,12 @@ export const tokens = {
       frameGutter: spacing.xs,
       copyGap: spacing.xs,
     },
+    capsule: { width: 274, guestWidth: 156, indicatorWidth: 42 },
     selection: {
       tabRadius: radius.scoreCompact,
       tabInset: spacing.md,
       tabIndicatorHeight,
       tabVerticalInset: (touch.minimum - tabIndicatorHeight) / 2,
-      capsuleRadius: radius.panelInset,
       checkedStroke: 2.75,
     },
     list: { gap: spacing.md },
@@ -285,25 +254,15 @@ export const tokens = {
     surface: { inset: spacing.lg, gap: spacing.md },
     collection: { toolbarMinHeight: touch.minimum },
     search: { headingMinHeight: 28 },
-    // UI Library Core layout/identity/rail-width and min-height; public card dimensions include its border.
-    identity: { railWidth: 84, minHeight: 136 },
   },
   radius,
   slant,
+  counterSlant: [{ skewX: `${slantAngle}deg` }],
   media: {
     radius: {
       list: radius.sm,
       preview: radius.lg,
       profile: radius.panelInset,
-    },
-    // The original identity card supplies the common artwork frame and intensity.
-    halo: {
-      width: 150,
-      height: 168,
-      leadingFadeWidth: 15,
-      blur: 14,
-      scale: 3,
-      opacity: { light: 0.34, dark: 0.42 },
     },
   },
   size: {
@@ -315,22 +274,13 @@ export const tokens = {
       entity: 48,
       match: 32,
       profile: 64,
+      portrait: 80,
       mapMarker: 52,
     },
   },
   touch,
   border,
   opacity: { disabled: 0.45, pressed: 0.9 },
-  blur: {
-    navigation: {
-      intensity: 100,
-      androidReduction: 2.8125,
-      tint: {
-        light: "systemThickMaterialLight" as const,
-        dark: "systemThickMaterialDark" as const,
-      },
-    },
-  },
   motion: {
     compact: { duration: 220, easing: [0.2, 0.7, 0.2, 1] as const },
     // Stagger the first visible content units.
@@ -340,14 +290,22 @@ export const tokens = {
       stagger: 60,
     },
     slow: 480,
-    // Selection remains immediate while its decoration follows.
-    navigation: {
-      duration: 280,
-      iconScale: 1.04,
-      iconLift: 1,
-      accentEntryDuration: 330,
-      accentReturnDuration: 420,
-      accentReturnInkDuration: 140,
+    navigation: { duration: 280 },
+  },
+  pro: {
+    ink: "#25232D",
+    badgeHeight: 28,
+    badge: {
+      backgroundColor: "#EAE6FF",
+      backgroundImage: [
+        "radial-gradient(ellipse 66% 110% at 86% 0%, #B4CEFF, #C6DAFF9E 50%, #C6DAFF00)",
+        "radial-gradient(ellipse 75% 100% at 12% 100%, #F6B6D8, #FAC7E1A6 56%, #FAC7E100)",
+        "linear-gradient(128deg, #F9F5FF 1%, #EAE6FF 55%, #FFDCD8)",
+      ].join(", "),
+    },
+    rim: {
+      backgroundImage:
+        "linear-gradient(98deg, #92B9F4, #BAA9EF 28%, #EDACCE 63%, #EDACCE 76%, #92B9F4)",
     },
   },
   sporting: {
@@ -447,6 +405,53 @@ export const tokens = {
       lineHeight: 38,
       letterSpacing: -0.32,
     },
+    season: {
+      fontFamily: "Outfit-Medium",
+      fontSize: 16,
+      lineHeight: 20,
+      letterSpacing: 0.16,
+    },
+    notificationTeam: {
+      fontFamily: "Outfit-Medium",
+      fontSize: 16,
+      lineHeight: 19.5,
+      letterSpacing: -0.288,
+    },
+    notificationAge: {
+      fontFamily: "Outfit-Regular",
+      fontSize: 12,
+      lineHeight: 14,
+    },
+    profileName: {
+      fontFamily: "Outfit-Bold",
+      fontSize: 25,
+      lineHeight: 26,
+      letterSpacing: -1.075,
+    },
+    profileInvitation: {
+      fontFamily: "Outfit-Bold",
+      fontSize: 23,
+      lineHeight: 27,
+      letterSpacing: -0.92,
+    },
+    profileEmail: {
+      fontFamily: "Outfit-Regular",
+      fontSize: 14,
+      lineHeight: 19,
+    },
+    profileLink: {
+      fontFamily: "Outfit-Medium",
+      fontSize: 14,
+      lineHeight: 20,
+      letterSpacing: -0.14,
+    },
+    profileVersion: { fontFamily: "Outfit-Bold", fontSize: 19, lineHeight: 23 },
+    pro: {
+      fontFamily: "Outfit-Bold",
+      fontSize: 14.56,
+      lineHeight: 19,
+      letterSpacing: -0.364,
+    },
     calendarDay: { fontFamily: "Outfit-Bold", fontSize: 18, lineHeight: 22 },
     calendarStatus: { fontFamily: "Outfit-Bold", fontSize: 12, lineHeight: 15 },
     calendarTeam: {
@@ -510,12 +515,6 @@ export const tokens = {
       fontSize: 15,
       lineHeight: 20,
       letterSpacing: -0.15,
-    },
-    // Native text scaling supplies enlarged navigation labels.
-    navigationLabel: {
-      fontFamily: "Outfit-Medium",
-      fontSize: 11,
-      lineHeight: 15,
     },
     // Convert relative letter spacing to React Native logical points (13 × 1%, 12 × 2%).
     label: {

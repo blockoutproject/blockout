@@ -16,14 +16,17 @@ export function PersonalSeasonSelector({
   disabled = false,
   onPress,
 }: Readonly<PersonalSeasonSelectorProps>) {
-  const fallbackLabel = seasonId ? "Saison" : "Toutes saisons";
-  const label = !options
-    ? "Saison"
-    : (options.seasons.find((season) => season.id === seasonId)?.label ??
-      fallbackLabel);
+  const all = !!options && !seasonId;
+  const label = all
+    ? "Toutes les saisons"
+    : (options?.seasons.find((season) => season.id === seasonId)?.label ??
+      "Saison");
   return (
     <SeasonSelector
       label={label}
+      compactLabel={
+        all ? "Toutes" : label.replace(/^(\d{4})\/\d{2}(\d{2})$/, "$1/$2")
+      }
       accessibilityLabel="Saison des suivis"
       disabled={disabled}
       onPress={onPress}

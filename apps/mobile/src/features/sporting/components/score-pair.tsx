@@ -29,6 +29,19 @@ export function ScorePair({
   );
 }
 
+/** Calendar and inbox use the same compact score treatment. */
+const calendar = tokens.sporting.calendar;
+
+export const scoreBadgeStyle = {
+  ...tokens.sporting.scoreCell,
+  flexDirection: "row",
+  gap: tokens.spacing.tight,
+  minWidth: calendar.badgeWidth,
+  minHeight: calendar.badgeHeight,
+  paddingHorizontal: tokens.spacing.tight,
+  paddingVertical: calendar.badgeVerticalInset,
+} as const;
+
 const styles = StyleSheet.create({
   center: { textAlign: "center" },
   separator: { width: tokens.spacing.sm, height: tokens.border.thin },

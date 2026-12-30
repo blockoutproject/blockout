@@ -7,6 +7,7 @@ import {
   StyleSheet,
   View,
   type AccessibilityState,
+  type AccessibilityValue,
 } from "react-native";
 import { useTheme } from "@/shared/theme/theme-provider";
 import {
@@ -22,6 +23,7 @@ export interface IconButtonProps extends ActionProps, PropsWithChildren {
   targetSize?: number;
   surface?: "header" | "announcement";
   accessibilityState?: AccessibilityState;
+  accessibilityValue?: AccessibilityValue;
 }
 
 /** Uses the platform's source-owned target; loading replaces the glyph and prevents activation. */
@@ -34,6 +36,7 @@ export function IconButton({
   targetSize = tokens.touch.minimum,
   surface,
   accessibilityState,
+  accessibilityValue,
 }: Readonly<IconButtonProps>) {
   const { colors } = useTheme();
   const size = Math.max(tokens.touch.minimum, targetSize);
@@ -41,6 +44,7 @@ export function IconButton({
     <Pressable
       accessibilityRole="button"
       accessibilityLabel={label}
+      accessibilityValue={accessibilityValue}
       {...actionState(disabled, loading, accessibilityState)}
       onPress={onPress}
       android_ripple={{ foreground: true }}

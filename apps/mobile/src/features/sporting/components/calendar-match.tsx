@@ -7,7 +7,7 @@ import { divisionTextColor } from "../presentation";
 import { SportingLink } from "../link";
 import { matchScoreLabel, matchStatusLabel } from "../model/match-presentation";
 import { formatSportingTime } from "../model/sporting-time";
-import { ScorePair } from "./score-pair";
+import { ScorePair, scoreBadgeStyle } from "./score-pair";
 import { MatchTeams } from "./match-teams";
 import { calendarStyles } from "./calendar-styles";
 
@@ -96,7 +96,7 @@ export function CalendarMatch({
       <MatchTeams
         match={match}
         badgeStyle={[
-          styles.badge,
+          scoreBadgeStyle,
           !score && styles.textBadge,
           compact && styles.compact,
           missing && { width: calendar.statusWidth * fontScale },
@@ -140,15 +140,6 @@ const styles = StyleSheet.create({
     padding: tokens.spacing.xs,
   },
   note: { ...tokens.typography.strong, flexShrink: 1 },
-  badge: {
-    ...tokens.sporting.scoreCell,
-    flexDirection: "row",
-    gap: tokens.spacing.tight,
-    minWidth: calendar.badgeWidth,
-    minHeight: calendar.badgeHeight,
-    paddingHorizontal: tokens.spacing.tight,
-    paddingVertical: calendar.badgeVerticalInset,
-  },
   textBadge: { maxWidth: "44%" },
   center: { textAlign: "center", flexShrink: 1 },
   compact: { paddingHorizontal: tokens.spacing.xs },

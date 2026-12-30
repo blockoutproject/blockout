@@ -71,6 +71,28 @@ it("keeps a seasonal NotFound ordinary without rereading options", async () => {
   expect(client.getQueryData(options.queryKey)).toBeUndefined();
 });
 
+it("retains Teams and its continuation when the independent Pools read needs Retry", async () => {
+  // Given
+  const teams = createFollowListOptions(owner, request, "team", season.id);
+  const pools = createFollowListOptions(owner, request, "pool", season.id);
+  const first = { items: [team(1)], nextPage: 1 };
+  mockFetch
+    .mockResolvedValueOnce(Response.json(first))
+    .mockResolvedValueOnce(new Response(null, { status: 503 }))
+    .mockResolvedValueOnce(Response.json({ items: [] }));
+  await client.infiniteQuery(teams);
+
+  // When
+  await expect(client.infiniteQuery(pools)).rejects.toMatchObject({
+    status: 503,
+  });
+  await client.infiniteQuery(pools);
+
+  // Then
+  expect(client.getQueryData(teams.queryKey)?.pages).toEqual([first]);
+  expect(client.getQueryData(pools.queryKey)?.pages).toEqual([{ items: [] }]);
+});
+
 it("withdraws refused retained private lists without turning refusal into empty success", async () => {
   // Given
   const options = createFollowListOptions(owner, request, "team", undefined);
