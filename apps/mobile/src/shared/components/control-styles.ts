@@ -9,6 +9,12 @@ export const compactTarget = {
   justifyContent: "center",
 } satisfies ViewStyle;
 
+/** Leave the same touch clearance around a compact button as its label grows. */
+export const compactButtonTarget = {
+  ...compactTarget,
+  paddingVertical: (tokens.touch.minimum - tokens.size.control.compact) / 2,
+} satisfies ViewStyle;
+
 export type ButtonVariant = "primary" | "success" | "destructive" | "secondary";
 
 export function buttonPaint(variant: ButtonVariant, colors: Theme["colors"]) {

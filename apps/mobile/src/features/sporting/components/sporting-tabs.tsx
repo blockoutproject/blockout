@@ -2,13 +2,17 @@ import { useContext, type ReactNode } from "react";
 import { ChevronRight } from "lucide-react-native";
 import { StyleSheet, Text, View } from "react-native";
 import Animated from "react-native-reanimated";
+import Svg, { Path } from "react-native-svg";
 import type {
   SportingClassificationResponse,
   SportingIdentityResponse,
   SportingSeasonResponse,
 } from "../../../../.generated/schemas/index.zod";
 import { PresentationEntry } from "@/features/sporting-administration/entry";
-import { compactTarget } from "@/shared/components/control-styles";
+import {
+  compactButtonTarget,
+  compactTarget,
+} from "@/shared/components/control-styles";
 import { PageHeader } from "@/shared/components/page-header";
 import { PagedTabs, type PagedTabsProps } from "@/shared/components/paged-tabs";
 import { useTheme } from "@/shared/theme/theme-provider";
@@ -56,6 +60,7 @@ export function SportingTabs({
     kind === "club"
       ? colors.sporting.club
       : division && colors.sporting.division;
+  const ink = division ? colors.sporting.ink : colors.text;
   const attributeColor = division ? colors.sporting.attribute : colors.subtle;
   return (
     <PagedTabs
@@ -91,7 +96,7 @@ export function SportingTabs({
             />
             <Text
               accessibilityRole="header"
-              style={[styles.name, { color: colors.text }]}
+              style={[styles.name, { color: ink }]}
             >
               {identity.name}
             </Text>
@@ -118,7 +123,7 @@ export function SportingTabs({
                     key={label}
                     style={[
                       styles.badge,
-                      { color: colors.text, backgroundColor: attributeColor },
+                      { color: ink, backgroundColor: attributeColor },
                     ]}
                   >
                     {label}
@@ -132,7 +137,7 @@ export function SportingTabs({
                   kind === "club"
                     ? [styles.badge, { backgroundColor: attributeColor }]
                     : styles.subtitle,
-                  { color: colors.text },
+                  { color: ink },
                 ]}
               >
                 {subtitle}
@@ -171,7 +176,10 @@ export function SportingTabs({
             </SportingLink>
           )}
           {follow ? (
-            <View pointerEvents="box-none" style={styles.follow}>
+            <View
+              pointerEvents="box-none"
+              style={[styles.follow, clubId && styles.afterClub]}
+            >
               <View
                 pointerEvents="none"
                 style={[
@@ -180,7 +188,14 @@ export function SportingTabs({
                   { backgroundColor: colors.page },
                 ]}
               />
-              <View style={[styles.curve, { backgroundColor: colors.page }]}>
+              <View style={styles.followInset}>
+                <View
+                  pointerEvents="none"
+                  style={[styles.curve, { backgroundColor: colors.page }]}
+                >
+                  <FollowShoulder color={colors.page} />
+                  <FollowShoulder color={colors.page} right />
+                </View>
                 {follow}
               </View>
             </View>
@@ -200,11 +215,26 @@ export function SportingTabs({
   );
 }
 
+/** Mirror the short concave join at each end, independently of the count width. */
+function FollowShoulder({
+  color,
+  right,
+}: Readonly<{ color: string; right?: boolean }>) {
+  return (
+    <Svg
+      width={23}
+      height={15}
+      style={[styles.shoulder, right ? styles.right : styles.left]}
+    >
+      <Path fill={color} d="M0 14C13 14 15 9 20 0H23V15H0Z" />
+    </Svg>
+  );
+}
+
 const styles = StyleSheet.create({
   identity: {
     alignItems: "center",
-    paddingHorizontal: tokens.spacing.lg,
-    paddingBottom: tokens.spacing.xs,
+    paddingHorizontal: tokens.sporting.identity.inset,
     gap: tokens.spacing.sm,
   },
   name: {
@@ -216,7 +246,7 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     flexWrap: "wrap",
     justifyContent: "center",
-    gap: tokens.spacing.sm,
+    gap: tokens.spacing.tight,
   },
   badge: {
     ...tokens.typography.sportingDetail,
@@ -230,6 +260,7 @@ const styles = StyleSheet.create({
   },
   division: {
     ...tokens.typography.strong,
+    lineHeight: tokens.typography.label.lineHeight,
     paddingHorizontal: tokens.spacing.md,
     paddingVertical: tokens.sporting.identity.divisionInset,
   },
@@ -239,21 +270,23 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: tokens.spacing.xs,
-    paddingVertical: tokens.spacing.xs,
-    paddingHorizontal: tokens.spacing.md,
+    paddingVertical: tokens.sporting.identity.linkInset,
+    paddingLeft: tokens.spacing.md,
+    paddingRight: tokens.spacing.sm,
   },
   linkSurface: {
     ...StyleSheet.absoluteFill,
-    borderRadius: tokens.radius.badge,
+    borderRadius: tokens.radius.sm,
     transform: tokens.slant,
   },
   linkLabel: { flexShrink: 1, transform: tokens.slant },
   follow: {
     alignItems: "center",
     paddingHorizontal: tokens.spacing.lg,
-    marginTop: tokens.spacing.sm,
+    marginTop: tokens.sporting.identity.followGap,
   },
-  level: { height: tokens.spacing.lg, marginTop: tokens.spacing.lg },
+  afterClub: { marginTop: tokens.spacing.sm },
+  level: { height: tokens.spacing.lg, marginTop: tokens.spacing.xl },
   join: {
     borderTopLeftRadius: tokens.radius.panel,
     borderTopRightRadius: tokens.radius.panel,
@@ -264,10 +297,16 @@ const styles = StyleSheet.create({
     right: 0,
     bottom: 0,
     top: "50%",
+    marginTop: 1,
   },
-  curve: {
-    borderRadius: tokens.radius.full,
-    padding: tokens.spacing.sm,
+  followInset: {
+    paddingHorizontal: tokens.sporting.identity.followRim,
+    paddingVertical:
+      tokens.sporting.identity.followRim - compactButtonTarget.paddingVertical,
     maxWidth: "100%",
   },
+  curve: { ...StyleSheet.absoluteFill, borderRadius: tokens.radius.full },
+  shoulder: { position: "absolute", top: "50%", marginTop: -13 },
+  left: { left: -16.5 },
+  right: { right: -16.5, transform: [{ scaleX: -1 }] },
 });

@@ -53,6 +53,7 @@ export const appearanceColors = {
     canvas: "#FCFCFD",
     page: reference.white,
     sporting: {
+      ink: "#39181E",
       club: "linear-gradient(180deg, #F3F5FA 10%, #EAEFF5 58%, #D9DEE8 93%)",
       division:
         "linear-gradient(180deg, #FFFFFFEB 10%, #FFFFFFE0 58%, #FFFFFFA3 93%)",
@@ -127,6 +128,7 @@ export const appearanceColors = {
     canvas: "#0D0D0E",
     page: "#0D0D0E",
     sporting: {
+      ink: "#F7F7F8",
       club: "linear-gradient(180deg, #16171C 10%, #1D2028 58%, #2C303B 93%)",
       division:
         "linear-gradient(180deg, #181819F0 10%, #181819CC 58%, #18181980 93%)",
@@ -269,7 +271,7 @@ export const tokens = {
     },
     selection: {
       tabRadius: radius.scoreCompact,
-      tabInset: 3,
+      tabInset: spacing.md,
       tabVerticalInset: (touch.minimum - 40) / 2,
       capsuleRadius: radius.panelInset,
       checkedStroke: 2.75,
@@ -357,7 +359,18 @@ export const tokens = {
     informationLabelWidth: 76,
     // The basemap remains native and dynamic.
     clubMapPreview: { width: 96, height: 88 },
-    identity: { logo: 96, compactLogo: 32, divisionInset: 3 },
+    identity: {
+      headerHeight: 60,
+      logo: 96,
+      compactLogo: 32,
+      inset: 14,
+      divisionInset: 3,
+      linkInset: 5,
+      followGap: 18,
+      followRim: spacing.sm,
+      followLabelWidth: 42,
+      countWidth: 62,
+    },
     setTeamBottom: 18,
     coverSize: 574,
     coverBlur: 20,
@@ -376,10 +389,12 @@ export const tokens = {
     standingsRowMinHeight: 68,
     standingsRankWidth: 26,
     standingsRankHeight: 30,
-    standingsLogoSize: 36,
+    standingsLogoSize: 35,
+    standingsGap: 9,
+    standingsCopyGap: 5,
     standingsMarkerWidth: 3,
     standingsMarkerHeight: 40,
-    standingsPointsWidth: 38,
+    standingsPointsWidth: 40,
     standingsPointsHeight: 48,
     mapSelectionLogoSize: 54,
     mapRankWidth: 22,

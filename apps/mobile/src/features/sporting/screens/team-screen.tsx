@@ -1,11 +1,10 @@
 import { SportingTeamLoading } from "../components/sporting-loading";
 import { PoolParticipationLink } from "../components/pool-participation-link";
-import { PoolStandings } from "../components/pool-standings";
+import { PoolStandings, StandingsContent } from "../components/pool-standings";
 import { SportingCalendar } from "../components/sporting-calendar";
 import { CalendarLoading } from "../components/calendar-loading";
 import { Skeleton } from "@/shared/components/skeleton";
 import { tokens } from "@/shared/theme/tokens";
-import { StandingsLoading } from "../components/standings-loading";
 import {
   SportingInitialComposition,
   type SportingInitialRead,
@@ -17,7 +16,6 @@ import { hashKey, useQuery } from "@tanstack/react-query";
 import { useState, type ReactNode } from "react";
 import type { SportingSeasonResponse } from "../../../../.generated/schemas/index.zod";
 import { useConsultationQueries } from "../api/use-consultation-queries";
-
 import { poolLabel } from "../model/resource-sections";
 
 const calendarTabs = [
@@ -74,13 +72,11 @@ function TeamPage({
         <SportingTabs
           selected={tab.id}
           onSelect={setSelected}
-
           identity={data.team.team}
           kind="team"
           classification={data.team.classification}
           season={data.team.season}
           clubId={data.team.club?.id}
-
           follow={renderFollow?.(data.team.season)}
           tabs={tabs.map((item) => {
             const active = tab.id === item.id;
@@ -106,19 +102,15 @@ function TeamPage({
                   active={active}
                 />
               ),
-              preview: (
+              preview: isParticipation ? (
+                <StandingsContent
+                  participation={
+                    <Skeleton height={tokens.touch.minimum} shape="rectangle" />
+                  }
+                />
+              ) : (
                 <PageContent>
-                  {isParticipation ? (
-                    <>
-                      <Skeleton
-                        height={tokens.touch.minimum}
-                        shape="rectangle"
-                      />
-                      <StandingsLoading />
-                    </>
-                  ) : (
-                    <CalendarLoading category={item.id} />
-                  )}
+                  <CalendarLoading category={item.id} />
                 </PageContent>
               ),
             };

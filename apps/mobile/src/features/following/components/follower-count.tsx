@@ -1,6 +1,6 @@
 import type { FollowingTarget } from "../api/following-keys";
 import { StyleSheet, Text, View } from "react-native";
-import { UsersRound } from "lucide-react-native";
+import { Users } from "lucide-react-native";
 import { hasReadError } from "@/shared/components/read-feedback";
 import { TextSkeleton } from "@/shared/components/text-skeleton";
 import { tokens } from "@/shared/theme/tokens";
@@ -33,7 +33,7 @@ export function FollowerCount({ target }: Readonly<FollowerCountProps>) {
       accessibilityState={{ busy: initialLoading }}
       style={styles.value}
     >
-      <UsersRound
+      <Users
         accessible={false}
         size={tokens.size.icon.sm}
         color={colors.icon}
@@ -53,9 +53,11 @@ const styles = StyleSheet.create({
   value: {
     flexDirection: "row",
     alignItems: "center",
+    justifyContent: "center",
+    minWidth: tokens.sporting.identity.countWidth,
     gap: tokens.spacing.xs,
-    paddingHorizontal: tokens.spacing.lg,
+    paddingHorizontal: tokens.spacing.md,
     maxWidth: "100%",
   },
-  label: { ...tokens.typography.label, flexShrink: 1 },
+  label: { ...tokens.typography.strong, flexShrink: 1 },
 });

@@ -3,10 +3,11 @@ import { useOpenSignInInvitation } from "@/features/accounts/current-account";
 import { hashKey } from "@tanstack/react-query";
 import { Check, Plus } from "lucide-react-native";
 import type { ReactNode } from "react";
-import { StyleSheet, View } from "react-native";
+import { StyleSheet, useWindowDimensions, View } from "react-native";
 import type { SportingSeasonResponse } from "../../../../.generated/schemas/index.zod";
 import { useActionFeedback } from "@/shared/components/action-feedback";
 import { Button } from "@/shared/components/button";
+import { compactButtonTarget } from "@/shared/components/control-styles";
 import { useTheme } from "@/shared/theme/theme-provider";
 import { tokens } from "@/shared/theme/tokens";
 import type { FollowStateRead } from "../api/use-follow-state-query";
@@ -31,14 +32,21 @@ export function FollowControl({
   ...action
 }: Readonly<FollowControlProps>) {
   const { colors } = useTheme();
+  const { fontScale } = useWindowDimensions();
+  // Reserve the longer label in both states. Only its text grows with system settings.
+  const minWidth =
+    tokens.layout.actions.compactInset * 2 +
+    tokens.size.icon.md +
+    tokens.layout.actions.iconGap +
+    tokens.sporting.identity.followLabelWidth * Math.max(1, fontScale);
   const privateKey = hashKey(action.read.options.queryKey);
 
   return (
     <View style={styles.row}>
-      <View
-        style={[styles.track, { backgroundColor: colors.neutralSelection }]}
-      />
-      <FollowAction key={privateKey} {...action} />
+      <View style={[styles.track, { backgroundColor: colors.subtle }]} />
+      <View style={{ minWidth, maxWidth: "100%" }}>
+        <FollowAction key={privateKey} {...action} />
+      </View>
       {audience}
     </View>
   );
@@ -72,6 +80,7 @@ function FollowAction({ target, season, read }: Readonly<FollowActionProps>) {
     <Button
       label={unavailable ? "Indisponible" : following ? "Suivi" : "Suivre"}
       size="compact"
+      fullWidth
       leadingIcon={unavailable ? undefined : following ? Check : Plus}
       selected={following}
       accessibilityHint={
@@ -108,7 +117,7 @@ const styles = StyleSheet.create({
   },
   track: {
     ...StyleSheet.absoluteFill,
-    marginVertical: (tokens.touch.minimum - tokens.size.control.compact) / 2,
+    marginVertical: compactButtonTarget.paddingVertical,
     borderRadius: tokens.radius.full,
   },
 });

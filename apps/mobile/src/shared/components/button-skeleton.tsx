@@ -2,7 +2,7 @@ import { useWindowDimensions, View } from "react-native";
 import { tokens } from "@/shared/theme/tokens";
 import { ActionGroup } from "./action-group";
 import type { ButtonProps } from "./button";
-import { compactTarget } from "./control-styles";
+import { compactButtonTarget } from "./control-styles";
 import { Skeleton } from "./skeleton";
 
 /** Reserves the action's visible shape, scaled label height and compact touch slot. */
@@ -19,7 +19,7 @@ export function ButtonSkeleton({
   const shape = (
     <Skeleton height={height} radius={tokens.layout.actions.radius} />
   );
-  return compact ? <View style={compactTarget}>{shape}</View> : shape;
+  return compact ? <View style={compactButtonTarget}>{shape}</View> : shape;
 }
 
 /** Keeps both loading slots in the same layout as the commands they replace. */

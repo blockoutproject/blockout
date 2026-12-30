@@ -173,15 +173,20 @@ export function PagedTabs({
   const collapseProgress = useDerivedValue(() =>
     headerHeight > 0 ? chromeOffset.get() / headerHeight : 0,
   );
+  // The rail owns its opaque surface. End the gradient at the identity's lower edge.
+  const backingHeight = expandedBackground
+    ? contentInset - tabBarMinHeight
+    : contentInset;
   const backingStyle = useAnimatedStyle(() => ({
-    height: contentInset - chromeOffset.get(),
+    height: backingHeight - chromeOffset.get(),
   }));
   const chromeStyle = useAnimatedStyle(() => ({
     transform: [{ translateY: -chromeOffset.get() }],
   }));
-  const expandedStyle = useAnimatedStyle(() => {
+  const fadeStyle = useAnimatedStyle(() => {
     const progress = collapseProgress.get();
-    return { opacity: reducedMotion ? Number(progress < 1) : 1 - progress };
+    const collapsed = reducedMotion ? Number(progress >= 1) : progress;
+    return { opacity: fadeHeaderOnScroll ? 1 - collapsed : collapsed };
   });
   const brandAccessibility = useAnimatedProps(() => {
     const hidden = collapseProgress.get() >= 1;
@@ -403,11 +408,17 @@ export function PagedTabs({
       {pager}
       <Animated.View
         pointerEvents="none"
-        style={[styles.top, { backgroundColor }, backingStyle]}
+        style={[
+          styles.top,
+          { backgroundColor },
+          expandedBackground,
+          backingStyle,
+        ]}
       >
+        {/* Fade one opaque color over the gradient. Android otherwise fades its two paints separately. */}
         {expandedBackground && (
           <Animated.View
-            style={[StyleSheet.absoluteFill, expandedBackground, expandedStyle]}
+            style={[StyleSheet.absoluteFill, { backgroundColor }, fadeStyle]}
           />
         )}
       </Animated.View>
@@ -437,7 +448,7 @@ export function PagedTabs({
                 onLayout={({ nativeEvent }) =>
                   setCollapsibleHeight(nativeEvent.layout.height)
                 }
-                style={fadeHeaderOnScroll && expandedStyle}
+                style={fadeHeaderOnScroll && fadeStyle}
               >
                 {collapsibleHeader}
               </Animated.View>

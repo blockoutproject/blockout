@@ -4,10 +4,9 @@ import {
   PoolMapLoading,
   usePoolMapParticipants,
 } from "../components/pool-map";
-import { PoolStandings } from "../components/pool-standings";
+import { PoolStandings, StandingsContent } from "../components/pool-standings";
 import { SportingCalendar } from "../components/sporting-calendar";
 import { CalendarLoading } from "../components/calendar-loading";
-import { StandingsLoading } from "../components/standings-loading";
 import { SportingTabs } from "../components/sporting-tabs";
 import {
   SportingInitialComposition,
@@ -80,7 +79,6 @@ function PoolPage({
         <SportingTabs
           selected={tab}
           onSelect={selectTab}
-
           identity={data.pool.pool}
           kind="pool"
           classification={data.pool.classification}
@@ -88,7 +86,6 @@ function PoolPage({
           subtitle={[data.pool.competitionName, data.pool.phaseName]
             .filter(Boolean)
             .join(" - ")}
-
           follow={renderFollow?.(data.pool.season)}
           tabs={tabs.map(({ id: value, label }) => {
             const category =
@@ -117,14 +114,12 @@ function PoolPage({
               preview:
                 value === "map" ? (
                   <PoolMapLoading />
-                ) : (
+                ) : category ? (
                   <PageContent>
-                    {category ? (
-                      <CalendarLoading category={category} />
-                    ) : (
-                      <StandingsLoading />
-                    )}
+                    <CalendarLoading category={category} />
                   </PageContent>
+                ) : (
+                  <StandingsContent />
                 ),
               fullHeight: value === "map",
               swipeDisabled: value === "map" && participantRead.interactive,

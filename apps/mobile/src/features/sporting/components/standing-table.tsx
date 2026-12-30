@@ -74,7 +74,9 @@ export function StandingTable({
         >
           <Text
             style={[
-              isPoints ? tokens.typography.heading : tokens.typography.strong,
+              isPoints
+                ? tokens.typography.heading
+                : tokens.typography.sportingAttribute,
               { color: isPoints ? colors.onInverse : colors.text },
             ]}
           >
@@ -82,7 +84,7 @@ export function StandingTable({
           </Text>
           <Text
             style={[
-              tokens.typography.sportingAttribute,
+              tokens.typography.metadata,
               { color: isPoints ? colors.onInverse : colors.secondaryText },
             ]}
           >
@@ -165,12 +167,12 @@ export const standingsLayout = StyleSheet.create({
   row: {
     flexDirection: "row",
     alignItems: "center",
-    paddingVertical: tokens.spacing.compact,
-    gap: tokens.spacing.compact,
+    paddingVertical: tokens.sporting.standingsGap,
+    gap: tokens.sporting.standingsGap,
     minHeight: tokens.sporting.standingsRowMinHeight,
   },
-  copy: { flex: 1, gap: tokens.spacing.xs },
-  counts: { flexDirection: "row", flexWrap: "wrap", gap: tokens.spacing.tight },
+  copy: { flex: 1, gap: tokens.sporting.standingsCopyGap },
+  counts: { flexDirection: "row", flexWrap: "wrap", gap: tokens.spacing.xs },
 });
 
 const styles = StyleSheet.create({
@@ -187,7 +189,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     columnGap: tokens.spacing.xs,
     paddingHorizontal: tokens.spacing.sm,
-    paddingVertical: 1,
+    paddingVertical: tokens.spacing.optical,
     borderRadius: tokens.radius.badge,
     transform: tokens.slant,
   },

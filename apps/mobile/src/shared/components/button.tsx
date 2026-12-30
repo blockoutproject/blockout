@@ -1,7 +1,7 @@
 import { actionState, type LabeledActionProps } from "./action";
 import {
   buttonPaint,
-  compactTarget,
+  compactButtonTarget,
   controlOpacity,
   type ButtonVariant,
 } from "./control-styles";
@@ -60,7 +60,7 @@ export function Button({
       accessibilityHint={accessibilityHint}
       {...actionState(disabled || !onPress, loading, { selected })}
       onPress={onPress}
-      style={[width, compact && compactTarget]}
+      style={[width, compact && compactButtonTarget]}
     >
       {({ pressed }) => (
         <View

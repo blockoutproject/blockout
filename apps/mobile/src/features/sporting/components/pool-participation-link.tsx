@@ -30,9 +30,7 @@ export function PoolParticipationLink({
       style={[compactTarget, styles.target]}
     >
       <View style={styles.entry}>
-        <View
-          style={[styles.surface, { backgroundColor: colors.neutralSelection }]}
-        />
+        <View style={[styles.surface, { backgroundColor: colors.subtle }]} />
         <SportingCrest
           identity={pool.pool}
           kind="pool"
@@ -57,7 +55,7 @@ const styles = StyleSheet.create({
   label: { ...tokens.typography.strong, flex: 1, transform: tokens.slant },
   surface: {
     ...StyleSheet.absoluteFill,
-    borderRadius: tokens.radius.sm,
+    borderRadius: tokens.radius.scoreCompact,
     transform: tokens.slant,
   },
   entry: {
@@ -66,6 +64,6 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: tokens.spacing.sm,
     paddingHorizontal: tokens.spacing.md,
-    paddingVertical: tokens.spacing.xs,
+    paddingVertical: tokens.spacing.tight,
   },
 });

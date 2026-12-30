@@ -187,7 +187,11 @@ const styles = StyleSheet.create({
     paddingHorizontal: tokens.spacing.lg,
   },
   startHeader: { gap: tokens.spacing.sm },
-  sportingHeader: { paddingVertical: tokens.spacing.sm },
+  sportingHeader: {
+    paddingHorizontal: tokens.sporting.identity.inset,
+    paddingVertical:
+      (tokens.sporting.identity.headerHeight - tokens.touch.minimum) / 2,
+  },
   actions: {
     gap: tokens.spacing.sm,
     flexDirection: "row",

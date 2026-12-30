@@ -27,6 +27,21 @@ export interface PoolStandingsProps {
   children?: ReactNode;
 }
 
+/** Previews and live rows share the insets around the optional participation link. */
+export function StandingsContent({
+  participation,
+  children,
+}: Readonly<{ participation?: ReactNode; children?: ReactNode }>) {
+  return (
+    <PageContent
+      style={participation ? styles.participation : styles.standings}
+    >
+      {participation}
+      {children ?? <StandingsLoading />}
+    </PageContent>
+  );
+}
+
 /** Each pool keeps its own read and recovery inside the retained tab. */
 export function PoolStandings({
   poolId,
@@ -73,8 +88,7 @@ export function PoolStandings({
       }
     >
       {hasRows || standings.isLoading ? (
-        <PageContent style={styles.content}>
-          {children}
+        <StandingsContent participation={children}>
           {hasRows ? (
             <StandingTable
               style={revealStyle}
@@ -84,10 +98,8 @@ export function PoolStandings({
               highlightTeamId={highlightTeamId}
               divisionColor={divisionColor}
             />
-          ) : (
-            <StandingsLoading />
-          )}
-        </PageContent>
+          ) : null}
+        </StandingsContent>
       ) : (
         <>
           {children && (
@@ -121,7 +133,8 @@ export function PoolStandings({
 }
 
 const styles = StyleSheet.create({
-  content: { gap: tokens.layout.content.start },
+  participation: { gap: tokens.layout.content.start },
+  standings: { paddingTop: tokens.spacing.lg },
   emptyBlock: { width: "100%" },
   stateControls: { paddingBottom: 0 },
 });
