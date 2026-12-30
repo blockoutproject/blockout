@@ -10,7 +10,7 @@ import { ContributionFormLoading } from "../components/contribution-loading";
 import { ScreenState } from "@/shared/components/screen-state";
 
 import {
-  MatchSummary,
+  MatchContext,
   useConsultationQueries,
 } from "@/features/sporting/match-consultation";
 import {
@@ -91,7 +91,7 @@ export function ContributionScreen({
         )}
         <PageContent style={blocked ? styles.hidden : undefined}>
           {match.data && !hasReadError(match) && (
-            <MatchSummary match={match.data.match} presentation="context" />
+            <MatchContext match={match.data.match} />
           )}
           {current && (
             <ContributionForm

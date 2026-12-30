@@ -4,7 +4,7 @@ import { useIsFocused } from "expo-router";
 import type { UseQueryResult } from "@tanstack/react-query";
 import { Page, PageContent, PageScrollView } from "@/shared/components/page";
 import { PageViewport } from "@/shared/components/navigation-backdrop";
-import { isResourceReadRefused } from "@/shared/api/access-denied";
+import { sportingReadMessage } from "./sporting-read-error";
 import { ScreenState } from "@/shared/components/screen-state";
 import { ErrorState } from "@/shared/components/state-card";
 import { hasReadError } from "@/shared/components/read-feedback";
@@ -58,7 +58,6 @@ export function SportingInitialComposition({
   const identityReveal = useSingleContentReveal(canPresent);
   const fetching = unresolved.some((read) => read.isFetching);
   const failed = unresolved.some(hasReadError);
-  const refused = isResourceReadRefused(detail.error);
 
   /** Rereads unresolved inputs; Query joins pending or paused attempts and owns their actual fetch progress. */
   async function retry() {
@@ -101,10 +100,7 @@ export function SportingInitialComposition({
               {failed || retrying ? (
                 <ScreenState>
                   <ErrorState
-                    title={refused ? "Fiche indisponible" : undefined}
-                    description={
-                      refused ? "Cette fiche n’est pas accessible." : undefined
-                    }
+                    {...sportingReadMessage(detail.error)}
                     onRetry={() => void retry()}
                     retrying={retrying && fetching}
                   />

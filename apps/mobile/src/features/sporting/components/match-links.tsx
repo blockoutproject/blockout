@@ -1,52 +1,56 @@
-import { Globe, Play } from "lucide-react-native";
 import { useNavigation } from "expo-router";
-import { useSupportOrigin } from "@/features/support";
-import { StyleSheet, Text, View } from "react-native";
+import {
+  ArrowUpRight,
+  ChevronRight,
+  Play,
+  type LucideIcon,
+} from "lucide-react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 import type { MatchDetailResponse } from "../../../../.generated/schemas/index.zod";
 import {
-  ContributionActionLink,
   ContributionEntryLoading,
+  streamPlatform,
+  streamPlatformLabels,
   type useContributionEntry,
 } from "@/features/contributions/entry";
-import { ReadFeedback } from "@/shared/components/read-feedback";
-import { Button } from "@/shared/components/button";
+import { useSupportOrigin } from "@/features/support";
+import { actionState, type ActionProps } from "@/shared/components/action";
+import { LoadingIndicator } from "@/shared/components/loading-indicator";
+import { TextAction } from "@/shared/components/text-action";
+import { safeWebsite } from "@/shared/native/safe-website";
+import { useNativeHandoff } from "@/shared/native/use-native-handoff";
 import { tokens } from "@/shared/theme/tokens";
 import { useTheme } from "@/shared/theme/theme-provider";
-import { useNativeHandoff } from "@/shared/native/use-native-handoff";
-import { safeWebsite } from "@/shared/native/safe-website";
-import { MatchSurface, matchPanelContent } from "./match-surface";
+import { SportingAction } from "./sporting-action";
 
-/** Public match detail and the actions available to its current viewer. */
-interface MatchLinksProps {
-  detail: MatchDetailResponse;
-  contribution: ReturnType<typeof useContributionEntry>;
-}
-
+/** One primary action at the identity edge. History and reporting keep separate destinations. */
 export function MatchLinks({
   detail,
   contribution,
-}: Readonly<MatchLinksProps>) {
+}: Readonly<{
+  detail: MatchDetailResponse;
+  contribution: ReturnType<typeof useContributionEntry>;
+}>) {
   const { colors } = useTheme();
+  const {
+    personalRead,
+    publicOwnershipUnknown,
+    primaryAction,
+    manage,
+    report,
+  } = contribution;
   const url = safeWebsite(detail.streamUrl);
-  if (
-    !url &&
-    !contribution.manage &&
-    !contribution.primaryAction &&
-    !contribution.publicOwnershipUnknown
-  ) {
-    return null;
-  }
   let primary;
-  if (contribution.publicOwnershipUnknown) {
-    // Session restoration can precede the private read. Both retain the exclusive Open/Edit slot.
-    primary = contribution.personalRead && (
-      <ReadFeedback
-        query={contribution.personalRead}
-        loadingContent={<ContributionEntryLoading />}
-      />
-    );
-  } else if (contribution.primaryAction) {
-    primary = <Button {...contribution.primaryAction} fullWidth />;
+  if (publicOwnershipUnknown) {
+    if (personalRead?.isLoading && personalRead.isEnabled) {
+      primary = (
+        <View style={styles.pending}>
+          <ContributionEntryLoading />
+        </View>
+      );
+    }
+  } else if (primaryAction) {
+    primary = <StreamButton {...primaryAction} />;
   } else if (url) {
     primary = (
       <OpenStreamButton
@@ -62,55 +66,27 @@ export function MatchLinks({
     );
   }
   return (
-    <MatchSurface revealBlock="links">
-      <View style={matchPanelContent}>
-        <View style={styles.header}>
-          <Text
-            accessibilityRole="header"
-            style={[styles.title, { color: colors.text }]}
-          >
-            Lien de diffusion
-          </Text>
-          {contribution.manage && (
-            <ContributionActionLink
-              label="Gérer"
-              accessibilityLabel="Gérer mes propositions"
-              onPress={contribution.manage}
+    <>
+      <SportingAction>{primary}</SportingAction>
+      {(manage || report) && (
+        <View style={[styles.secondary, { backgroundColor: colors.page }]}>
+          {manage && (
+            <TextAction
+              label="Gérer mes propositions"
+              onPress={manage}
+              trailingIcon={ChevronRight}
+            />
+          )}
+          {report && (
+            <TextAction
+              label="Signaler ce lien"
+              onPress={report}
+              trailingIcon={ChevronRight}
             />
           )}
         </View>
-        {url ? (
-          <View style={styles.destination}>
-            <View style={styles.source}>
-              <Globe
-                accessible={false}
-                size={tokens.size.icon.sm}
-                color={colors.icon}
-              />
-              <Text style={[styles.hostname, { color: colors.secondaryText }]}>
-                {new URL(url).hostname}
-              </Text>
-            </View>
-            {primary}
-          </View>
-        ) : (
-          <>
-            <Text
-              style={[tokens.typography.body, { color: colors.secondaryText }]}
-            >
-              Aucun lien disponible pour ce match.
-            </Text>
-            {primary}
-          </>
-        )}
-        {contribution.report && (
-          <ContributionActionLink
-            label="Signaler ce lien"
-            onPress={contribution.report}
-          />
-        )}
-      </View>
-    </MatchSurface>
+      )}
+    </>
   );
 }
 
@@ -119,7 +95,7 @@ function OpenStreamButton({
   matchId,
   url,
   label,
-}: Readonly<{ matchId: string; label: string; url: string }>) {
+}: Readonly<{ matchId: string; url: string; label: string }>) {
   const navigation = useNavigation();
   const { open, pending, failed } = useNativeHandoff(url, () =>
     navigation.isFocused(),
@@ -130,30 +106,98 @@ function OpenStreamButton({
       : undefined,
   );
   return (
-    <Button
+    <StreamButton
       label={label}
-      accessibilityRole="link"
-      accessibilityHint="Ouvrir le lien de diffusion en dehors de Blockout"
       leadingIcon={Play}
-      fullWidth
-      loading={pending}
+      url={url}
       onPress={open}
+      loading={pending}
     />
   );
 }
 
+/** Only an external destination carries provider colors and the outgoing arrow. */
+function StreamButton({
+  label,
+  leadingIcon: Icon,
+  onPress,
+  url,
+  loading = false,
+}: Readonly<
+  Pick<ActionProps, "label" | "onPress" | "loading"> & {
+    leadingIcon: LucideIcon;
+    url?: string;
+  }
+>) {
+  const { colors } = useTheme();
+  const { stream } = tokens.sporting;
+  const platform = url && streamPlatform(new URL(url).hostname);
+  const backgroundColor = platform ? stream[platform] : colors.accentPrimary;
+  const color = platform ? stream.foreground : colors.onAccent;
+  const provider = platform ? ` sur ${streamPlatformLabels[platform]}` : "";
+  return (
+    <Pressable
+      accessibilityRole={url ? "link" : "button"}
+      accessibilityLabel={label}
+      accessibilityHint={
+        url
+          ? `Ouvrir le lien de diffusion${provider} en dehors de Blockout`
+          : undefined
+      }
+      {...actionState(!onPress, loading)}
+      onPress={onPress}
+      style={({ pressed }) => [
+        styles.button,
+        !!url && styles.external,
+        { backgroundColor, opacity: pressed ? tokens.opacity.pressed : 1 },
+      ]}
+    >
+      <Icon accessible={false} color={color} size={tokens.size.icon.md} />
+      <Text style={[styles.label, { color }]}>{label}</Text>
+      {url && (
+        <View style={[styles.arrow, { backgroundColor: color }]}>
+          <ArrowUpRight
+            accessible={false}
+            color={backgroundColor}
+            size={tokens.size.icon.entry}
+            opacity={loading ? 0 : 1}
+          />
+          {loading && (
+            <LoadingIndicator
+              color={backgroundColor}
+              style={StyleSheet.absoluteFill}
+            />
+          )}
+        </View>
+      )}
+    </Pressable>
+  );
+}
+
 const styles = StyleSheet.create({
-  header: {
+  pending: { minWidth: tokens.layout.actions.minColumnWidth },
+  secondary: {
+    alignItems: "center",
+    paddingHorizontal: tokens.spacing.screen,
+    paddingTop: tokens.spacing.xs,
+  },
+  button: {
+    minHeight: Math.max(
+      tokens.touch.minimum,
+      tokens.sporting.match.actionHeight,
+    ),
     flexDirection: "row",
     alignItems: "center",
-    gap: tokens.layout.surface.gap,
+    justifyContent: "center",
+    gap: tokens.layout.actions.iconGap,
+    paddingHorizontal: tokens.layout.actions.inset,
+    paddingVertical: tokens.spacing.tight,
+    borderRadius: tokens.layout.actions.radius,
   },
-  title: { ...tokens.typography.heading, flex: 1, minWidth: 0 },
-  destination: { gap: tokens.layout.surface.gap },
-  source: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: tokens.spacing.sm,
+  external: { paddingRight: tokens.spacing.tight },
+  label: { ...tokens.typography.headingSm, flexShrink: 1, textAlign: "center" },
+  arrow: {
+    borderRadius: tokens.radius.full,
+    padding: tokens.spacing.sm,
   },
-  hostname: { ...tokens.typography.body, flex: 1 },
 });

@@ -1,12 +1,15 @@
-import { contributionSchema } from "../schemas/contribution-schema";
+import {
+  contributionSchema,
+  streamPlatform,
+} from "../schemas/contribution-schema";
 
 it.each([
-  "http://YouTube.com/a?x=1#t",
-  "https://sub.twitch.tv/channel",
-  "https://youtu.be/id",
-  "https://fb.watch/id",
-  "https://www.facebook.com/page",
-])("preserves an authorized literal address: %s", (url) => {
+  ["http://YouTube.com/a?x=1#t", "youtube"],
+  ["https://sub.twitch.tv/channel", "twitch"],
+  ["https://youtu.be/id", "youtube"],
+  ["https://fb.watch/id", "facebook"],
+  ["https://www.facebook.com/page", "facebook"],
+])("preserves an authorized literal address: %s", (url, platform) => {
   // Given
   const draft = { url };
 
@@ -15,6 +18,7 @@ it.each([
 
   // Then
   expect(parsed.url).toBe(url);
+  expect(streamPlatform(new URL(parsed.url).hostname)).toBe(platform);
 });
 it.each([
   "",

@@ -585,7 +585,7 @@ it("retains the inaccessible match UUID and editable sporting subject without in
     ),
   );
   await act(async () => jest.advanceTimersByTimeAsync(8_000));
-  await screen.findByRole("alert", { name: "Oups, une erreur est survenue" });
+  await screen.findByRole("alert", { name: "Fiche indisponible" });
   const user = userEvent.setup();
   mockFetch.mockClear();
 

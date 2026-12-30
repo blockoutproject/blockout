@@ -14,18 +14,10 @@ export function matchStatusLabel(match: MatchSummaryResponse): string {
   return match.category === "completed" ? "Résultat indisponible" : "À venir";
 }
 
-/** Compact navigation preserves published final totals or exact nonnumeric notation; other results retain body status. */
-export function matchHeaderLabel(match: MatchSummaryResponse): string {
-  const result = match.result;
-  if (result?.state !== "final") {
-    return matchStatusLabel(match);
+/** A single published total still identifies its side. Leave both absent for notation-only results. */
+export function matchScoreLabel(result: MatchSummaryResponse["result"]) {
+  const { homeSets, awaySets } = result ?? {};
+  if (homeSets !== undefined || awaySets !== undefined) {
+    return `${homeSets ?? "indisponible"} à ${awaySets ?? "indisponible"}`;
   }
-  if (
-    result.homeSets === undefined &&
-    result.awaySets === undefined &&
-    result.specialLabel
-  ) {
-    return result.specialLabel;
-  }
-  return `${result.homeSets ?? "-"} - ${result.awaySets ?? "-"}`;
 }

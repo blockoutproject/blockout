@@ -1,178 +1,105 @@
-import { StyleSheet, Text, View } from "react-native";
-import type {
-  MatchSetsResponse,
-  MatchSummaryResponse,
-  SportingIdentityResponse,
-} from "../../../../.generated/schemas/index.zod";
+import { useState } from "react";
+import { StyleSheet, Text, View, useWindowDimensions } from "react-native";
+import type { MatchSetsResponse } from "../../../../.generated/schemas/index.zod";
+import { RevealSection } from "@/shared/components/section-content-reveal";
 import { tokens } from "@/shared/theme/tokens";
 import { useTheme } from "@/shared/theme/theme-provider";
-import { SportingLink } from "../link";
-import { MatchSurface, matchPanelContent } from "./match-surface";
-import { MatchLogo } from "./sporting-identity";
 
-/** Accepted set sequence and its original home/away identities; missing detail never becomes zeros. */
-export interface MatchSetScoresProps {
-  match: MatchSummaryResponse;
-  sets?: MatchSetsResponse;
-}
+const gap = tokens.spacing.xs;
 
-/** Approved Set Scores pattern; no empty score panel before any result or set detail is accepted. */
-export function MatchSetScores({ match, sets }: Readonly<MatchSetScoresProps>) {
+/** Use the fewest rows that fit, then balance them in published order (3+2 or 2+2). */
+export function MatchSetScores({
+  sets,
+}: Readonly<{ sets: MatchSetsResponse["items"] }>) {
   const { colors } = useTheme();
-  if (!match.result && !sets) {
-    return null;
-  }
-  return (
-    <MatchSurface revealBlock="scores">
-      <View style={matchPanelContent}>
-        <Text
-          accessibilityRole="header"
-          style={[styles.heading, { color: colors.text }]}
-        >
-          Score
-        </Text>
-        {sets?.items.length ? (
-          <>
-            <View style={styles.teams}>
-              <MatchScoreTeam identity={match.home} side="home" />
-              <View style={styles.centerColumn} />
-              <MatchScoreTeam identity={match.away} side="away" />
-            </View>
-            <View>
-              {sets.items.map((set, index) => (
-                <View
-                  key={index}
-                  accessible
-                  accessibilityLabel={`Set ${index + 1} : ${set.home} à ${set.away}`}
-                  style={[
-                    styles.set,
-                    index > 0 && {
-                      borderTopWidth: tokens.border.thin,
-                      borderTopColor: colors.border,
-                    },
-                  ]}
-                >
-                  <Text
-                    style={[
-                      styles.points,
-                      {
-                        color:
-                          set.home >= set.away
-                            ? colors.text
-                            : colors.secondaryText,
-                      },
-                    ]}
-                  >
-                    {set.home}
-                  </Text>
-                  <Text
-                    style={[
-                      styles.number,
-                      styles.centerColumn,
-                      { color: colors.secondaryText },
-                    ]}
-                  >
-                    {`SET\u00a0${index + 1}`}
-                  </Text>
-                  <Text
-                    style={[
-                      styles.points,
-                      {
-                        color:
-                          set.away >= set.home
-                            ? colors.text
-                            : colors.secondaryText,
-                      },
-                    ]}
-                  >
-                    {set.away}
-                  </Text>
-                </View>
-              ))}
-            </View>
-          </>
-        ) : (
-          <Text
-            style={[tokens.typography.body, { color: colors.secondaryText }]}
-          >
-            {sets ? "Aucun set joué" : "Détail des sets indisponible"}
-          </Text>
-        )}
-      </View>
-    </MatchSurface>
+  const { fontScale } = useWindowDimensions();
+  const [width, setWidth] = useState(0);
+  const digits = Math.max(
+    2,
+    ...sets.map(({ home, away }) => String(Math.max(home, away)).length),
   );
-}
-
-/** Shares the current admitted source while keeping optional light failure independent from the sharp crest. */
-function MatchScoreTeam({
-  identity,
-  side,
-}: Readonly<{
-  identity: SportingIdentityResponse;
-  side: "home" | "away";
-}>) {
-  const { colors } = useTheme();
-  const sideLabel = side === "home" ? "Domicile" : "Extérieur";
-  return (
-    <SportingLink
-      kind="team"
-      id={identity.id}
-      label={`Ouvrir l’équipe ${identity.name} - ${sideLabel}`}
-      style={styles.team}
+  const pointWidth =
+    tokens.sporting.match.digitWidth * digits * fontScale + gap;
+  const minimum = pointWidth + 2 * gap;
+  const capacity = width
+    ? Math.max(1, Math.floor((width + gap) / (minimum + gap)))
+    : sets.length;
+  const rows = Math.ceil(sets.length / capacity);
+  const columns = Math.ceil(sets.length / rows);
+  const cell = [
+    styles.set,
+    {
+      width: width
+        ? Math.min(
+            tokens.sporting.match.setWidth * fontScale,
+            (width + gap) / columns - gap,
+          )
+        : undefined,
+      backgroundColor: colors.neutralSelection,
+      boxShadow: colors.scoreShadow,
+    },
+  ];
+  const higher = [
+    styles.point,
+    tokens.typography.setScore,
+    { color: colors.text },
+  ];
+  const lower = [
+    styles.point,
+    tokens.typography.headingSm,
+    { color: colors.secondaryText },
+  ];
+  const scores = sets.map(({ home, away }, index) => (
+    <View
+      key={index}
+      accessible
+      accessibilityLabel={`Set ${index + 1} : ${home} à ${away}`}
+      style={cell}
     >
-      <MatchLogo
-        identity={identity}
-        kind="team"
-        size={tokens.size.media.entity}
-        haloTestID={`match-score-atmosphere-${identity.id}`}
-      />
       <Text
-        numberOfLines={2}
-        accessibilityLabel={identity.name}
-        style={[styles.name, { color: colors.text }]}
+        style={[tokens.typography.strong, { color: colors.secondaryText }]}
+      >{`Set ${index + 1}`}</Text>
+      <View style={[styles.points, { width: pointWidth }]}>
+        <Text style={home >= away ? higher : lower}>{home}</Text>
+        <View
+          style={[styles.separator, { backgroundColor: colors.secondaryText }]}
+        />
+        <Text style={away >= home ? higher : lower}>{away}</Text>
+      </View>
+    </View>
+  ));
+
+  return (
+    <RevealSection sectionKey="scores" style={styles.section}>
+      <View
+        style={styles.rows}
+        onLayout={({ nativeEvent }) => setWidth(nativeEvent.layout.width)}
       >
-        {identity.name}
-      </Text>
-      <Text style={[styles.side, { color: colors.secondaryText }]}>
-        {sideLabel}
-      </Text>
-    </SportingLink>
+        {Array.from({ length: rows }, (_, row) => (
+          <View style={styles.ribbon} key={row}>
+            {scores.slice(row * columns, (row + 1) * columns)}
+          </View>
+        ))}
+      </View>
+    </RevealSection>
   );
 }
 
 const styles = StyleSheet.create({
-  heading: { ...tokens.typography.heading },
-  teams: { flexDirection: "row", alignItems: "stretch" },
-  // Header identities and every score row use the same three-column proportions.
-  centerColumn: { width: "24%" },
-  team: {
-    flex: 1,
-    minWidth: 0,
-    alignItems: "center",
-    gap: tokens.spacing.tight,
-    paddingTop: tokens.spacing.md,
-    paddingBottom: tokens.sporting.setTeamBottom,
+  section: {
+    paddingHorizontal: tokens.spacing.md,
+    paddingTop: tokens.spacing.xs,
   },
-  name: {
-    ...tokens.typography.strong,
-    textAlign: "center",
-    alignSelf: "stretch",
-    flexGrow: 1,
-  },
-  side: { ...tokens.typography.metadata, textAlign: "center" },
+  rows: { gap },
+  ribbon: { flexDirection: "row", justifyContent: "center", gap },
   set: {
-    flexDirection: "row",
     alignItems: "center",
-    paddingVertical: tokens.spacing.md,
+    gap: tokens.spacing.optical,
+    paddingVertical: tokens.spacing.tight,
+    borderRadius: tokens.radius.lg,
+    transform: tokens.slant,
   },
-  points: {
-    ...tokens.typography.setScore,
-    flex: 1,
-    minWidth: 0,
-    textAlign: "center",
-  },
-  number: {
-    ...tokens.typography.setNumber,
-    textAlign: "center",
-  },
+  points: { maxWidth: "100%", flexDirection: "row", alignItems: "center" },
+  point: { flex: 1, textAlign: "center" },
+  separator: { width: gap, height: tokens.border.thin },
 });

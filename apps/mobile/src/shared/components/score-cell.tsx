@@ -9,30 +9,20 @@ const cell = tokens.sporting.scoreCell;
 export function ScoreCell({
   value,
   primary,
-  outlined = false,
-  accessibilityLabel,
 }: Readonly<{
   value: number | undefined;
   primary: string;
-  outlined?: boolean;
-  accessibilityLabel?: string;
 }>) {
   const { colors } = useTheme();
   return (
     <View
       style={[
         cell,
-        outlined
-          ? { borderWidth: tokens.border.thin, borderColor: primary }
-          : { backgroundColor: primary, boxShadow: colors.scoreShadow },
+        { backgroundColor: primary, boxShadow: colors.scoreShadow },
       ]}
     >
       <Text
-        accessibilityLabel={accessibilityLabel}
-        style={[
-          tokens.typography.score,
-          { color: outlined ? colors.text : solidForeground(primary) },
-        ]}
+        style={[tokens.typography.score, { color: solidForeground(primary) }]}
       >
         {value ?? "-"}
       </Text>

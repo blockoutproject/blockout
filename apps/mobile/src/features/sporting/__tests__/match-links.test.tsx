@@ -152,11 +152,18 @@ it.each([
     await user.press(link);
 
     // Then
+    expect(screen.getAllByRole("link", { name: /^Regarder / })).toEqual([link]);
     expect(
-      screen.getByRole("header", { name: "Lien de diffusion" }),
-    ).toBeOnTheScreen();
+      screen.queryByRole("button", {
+        name: /^(Proposer un lien|Modifier le lien)$/,
+      }),
+    ).toBeNull();
+    expect(screen.queryByText("Lien de diffusion")).toBeNull();
+    expect(screen.queryByText(/youtube\.com/i)).toBeNull();
     expect(
-      screen.getByHintText("Ouvrir le lien de diffusion en dehors de Blockout"),
+      screen.getByHintText(
+        "Ouvrir le lien de diffusion sur YouTube en dehors de Blockout",
+      ),
     ).toBe(link);
     expect(open).toHaveBeenCalledWith(detail.streamUrl);
   },
@@ -199,11 +206,14 @@ it("offers only the published official calendar and no invented stream destinati
 
   // When
   await user.press(
-    await screen.findByRole("link", { name: /Source.*Calendrier officiel/ }),
+    await screen.findByRole("link", { name: "Calendrier officiel" }),
   );
 
   // Then
   expect(open).toHaveBeenCalledWith(detail.officialCalendarUrl);
+  expect(
+    screen.getByRole("header", { name: "Documents et liens" }),
+  ).toBeOnTheScreen();
   expect(
     screen.queryByRole("link", { name: /^Regarder / }),
   ).not.toBeOnTheScreen();

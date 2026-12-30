@@ -23,6 +23,7 @@ import { useTheme } from "@/shared/theme/theme-provider";
 import { tokens } from "@/shared/theme/tokens";
 import { useConsultationQueries } from "../api/use-consultation-queries";
 import {
+  availableMatchDocuments,
   downloadMatchDocument,
   matchDocumentLabels,
   releaseMatchDocument,
@@ -38,7 +39,8 @@ export function MatchDocumentReader({
   const [openingBypass] = useState(admission.bypass);
   const queries = useConsultationQueries();
   const { data } = useQuery({ ...queries.match(matchId), enabled: false });
-  const document = data?.documents.find((item) => item.kind === kind);
+  const document =
+    data && availableMatchDocuments(data).find((item) => item.kind === kind);
   const current =
     admission.admitted && openingBypass === admission.bypass && !!document;
   const { colors } = useTheme();

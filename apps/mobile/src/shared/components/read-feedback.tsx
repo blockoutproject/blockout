@@ -1,6 +1,6 @@
 import type { UseQueryResult } from "@tanstack/react-query";
 import type { ReactNode } from "react";
-import { ErrorState } from "./state-card";
+import { ErrorState, type ErrorStateProps } from "./state-card";
 import { useExplicitRead } from "./use-explicit-read";
 
 /** Native Query metadata; data, failures and request lifetimes remain with the query owner. */
@@ -17,6 +17,7 @@ export interface ReadFeedbackProps {
   query: ReadFeedbackQuery;
   /** A successful response may report required content unavailable without becoming a transport error. */
   failed?: boolean;
+  errorMessage?: Pick<ErrorStateProps, "title" | "description">;
   /**
    * The owner supplies a safe explicit read, including when automatic fetching is disabled.
    * Omitted consumers use this enabled query's refetch.
@@ -41,6 +42,7 @@ export function ReadFeedback({
   query,
   loadingContent,
   failed = false,
+  errorMessage,
   onRetry,
 }: Readonly<ReadFeedbackProps>) {
   // Observe fetch changes before the gesture so Query notifies a card mounted after a failure.
@@ -59,10 +61,16 @@ export function ReadFeedback({
   }, fetching);
 
   if (query.isEnabled === false && !onRetry) {
-    return error ? <ErrorState /> : null;
+    return error ? <ErrorState {...errorMessage} /> : null;
   }
   if (!error && !retryRequested) {
     return query.isPending && fetching ? loadingContent : null;
   }
-  return <ErrorState onRetry={() => void retry()} retrying={retrying} />;
+  return (
+    <ErrorState
+      {...errorMessage}
+      onRetry={() => void retry()}
+      retrying={retrying}
+    />
+  );
 }

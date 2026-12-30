@@ -1,14 +1,9 @@
-import { StyleSheet, View } from "react-native";
 import type {
   SportingIdentityResponse,
   SportingDivisionResponse,
 } from "../../../../.generated/schemas/index.zod";
 import { useSportingLogo } from "../api/use-sporting-logo";
-import {
-  SportingMedia,
-  SportingCover,
-  type SportingMediaProps,
-} from "../media";
+import { SportingMedia, type SportingMediaProps } from "../media";
 
 /** Addressed sporting identity; public native artwork and explicit bypass share the owning resource guard. */
 export type SportingLogoProps = Pick<
@@ -18,7 +13,6 @@ export type SportingLogoProps = Pick<
   | "themedFallback"
   | "onArtworkSettled"
   | "renderWithAtmosphere"
-  | "atmosphere"
 > & {
   identity: SportingIdentityResponse;
   kind: "club" | "team" | "division";
@@ -33,44 +27,6 @@ export function SportingLogo({
   const logo = useSportingLogo(identity, kind, !!media.renderWithAtmosphere);
   return (
     <SportingMedia key={identity.id} identity={identity} {...media} {...logo} />
-  );
-}
-
-/** The match heading and team scores anchor the same halo to their logo slot. */
-export function MatchLogo({
-  haloTestID,
-  ...logo
-}: Readonly<
-  Pick<SportingLogoProps, "identity" | "kind" | "size"> & {
-    haloTestID?: string;
-  }
->) {
-  return (
-    <SportingLogo
-      {...logo}
-      atmosphere={{ treatment: "crest", testID: haloTestID }}
-      renderWithAtmosphere={(image, halo) => (
-        <View style={styles.matchLogo}>
-          {halo}
-          {image}
-        </View>
-      )}
-    />
-  );
-}
-
-/** The contextual division crest and cover use the same admitted image. */
-export function SportingCoveredLogo({
-  division,
-}: Readonly<{
-  division: SportingDivisionResponse;
-}>) {
-  const logo = useSportingLogo(division, "division", true);
-  return (
-    <>
-      {logo.uri && <SportingCover uri={logo.uri} primary={division.color} />}
-      <SportingMedia identity={division} {...logo} />
-    </>
   );
 }
 
@@ -98,7 +54,3 @@ export function SportingCrest({
     <SportingMedia identity={identity} {...media} />
   );
 }
-
-const styles = StyleSheet.create({
-  matchLogo: { alignItems: "center", flexShrink: 1 },
-});

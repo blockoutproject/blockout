@@ -1,8 +1,16 @@
 import type { PoolSummaryResponse } from "../../../../.generated/schemas/index.zod";
 
-/** Adds the known phase only when the published pool name does not already end with it. */
+/** Preserve a phase already printed in the published name. */
+function additionalPhase({ pool, phaseName }: PoolSummaryResponse) {
+  return phaseName && !pool.name.endsWith(phaseName) ? phaseName : undefined;
+}
+
 export function poolLabel(pool: PoolSummaryResponse): string {
-  return pool.phaseName && !pool.pool.name.endsWith(pool.phaseName)
-    ? `${pool.pool.name} - ${pool.phaseName}`
-    : pool.pool.name;
+  return [pool.pool.name, additionalPhase(pool)].filter(Boolean).join(" - ");
+}
+
+export function poolSubtitle(pool: PoolSummaryResponse): string {
+  return [pool.competitionName, additionalPhase(pool)]
+    .filter(Boolean)
+    .join(" - ");
 }

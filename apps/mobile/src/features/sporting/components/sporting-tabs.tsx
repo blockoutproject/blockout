@@ -2,14 +2,13 @@ import { useContext, type ReactNode } from "react";
 import { ChevronRight } from "lucide-react-native";
 import { StyleSheet, Text, View } from "react-native";
 import Animated from "react-native-reanimated";
-import Svg, { Path } from "react-native-svg";
+import { SportingAction } from "./sporting-action";
 import type {
   SportingClassificationResponse,
   SportingIdentityResponse,
   SportingSeasonResponse,
 } from "../../../../.generated/schemas/index.zod";
 import { PresentationEntry } from "@/features/sporting-administration/entry";
-import { compactButtonTarget } from "@/shared/components/control-styles";
 import { PageHeader } from "@/shared/components/page-header";
 import { PagedTabs, type PagedTabsProps } from "@/shared/components/paged-tabs";
 import { useTheme } from "@/shared/theme/theme-provider";
@@ -172,59 +171,12 @@ export function SportingTabs({
               </View>
             </SportingLink>
           )}
-          {follow ? (
-            <View
-              pointerEvents="box-none"
-              style={[styles.follow, !clubId && styles.beforeFollow]}
-            >
-              <View
-                pointerEvents="none"
-                style={[
-                  styles.join,
-                  styles.lowerHalf,
-                  { backgroundColor: colors.page },
-                ]}
-              />
-              <View style={styles.followInset}>
-                <View
-                  pointerEvents="none"
-                  style={[styles.curve, { backgroundColor: colors.page }]}
-                >
-                  <FollowShoulder color={colors.page} />
-                  <FollowShoulder color={colors.page} right />
-                </View>
-                {follow}
-              </View>
-            </View>
-          ) : (
-            <View
-              pointerEvents="none"
-              style={[
-                styles.join,
-                styles.level,
-                { backgroundColor: colors.page },
-              ]}
-            />
-          )}
+          <View style={follow ? !clubId && styles.beforeFollow : styles.level}>
+            <SportingAction compact>{follow}</SportingAction>
+          </View>
         </Animated.View>
       }
     />
-  );
-}
-
-/** Mirror the short concave join at each end, independently of the count width. */
-function FollowShoulder({
-  color,
-  right,
-}: Readonly<{ color: string; right?: boolean }>) {
-  return (
-    <Svg
-      width={23}
-      height={15}
-      style={[styles.shoulder, right ? styles.right : styles.left]}
-    >
-      <Path fill={color} d="M0 14C13 14 15 9 20 0H23V15H0Z" />
-    </Svg>
   );
 }
 
@@ -283,32 +235,6 @@ const styles = StyleSheet.create({
     transform: tokens.slant,
   },
   linkLabel: { flexShrink: 1, transform: tokens.slant },
-  follow: {
-    alignItems: "center",
-    paddingHorizontal: tokens.spacing.lg,
-  },
   beforeFollow: { marginTop: tokens.sporting.identity.followGap },
-  level: { height: tokens.spacing.lg, marginTop: tokens.spacing.xl },
-  join: {
-    borderTopLeftRadius: tokens.radius.panel,
-    borderTopRightRadius: tokens.radius.panel,
-  },
-  lowerHalf: {
-    position: "absolute",
-    left: 0,
-    right: 0,
-    bottom: 0,
-    top: "50%",
-    marginTop: 1,
-  },
-  followInset: {
-    paddingHorizontal: tokens.sporting.identity.followRim,
-    paddingVertical:
-      tokens.sporting.identity.followRim - compactButtonTarget.paddingVertical,
-    maxWidth: "100%",
-  },
-  curve: { ...StyleSheet.absoluteFill, borderRadius: tokens.radius.full },
-  shoulder: { position: "absolute", top: "50%", marginTop: -13 },
-  left: { left: -16.5 },
-  right: { right: -16.5, transform: [{ scaleX: -1 }] },
+  level: { marginTop: tokens.spacing.xl },
 });

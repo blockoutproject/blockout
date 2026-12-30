@@ -1,16 +1,8 @@
 import { Image } from "expo-image";
-import {
-  ArtworkHalo,
-  type ArtworkHaloTreatment,
-} from "@/shared/components/artwork-halo";
-import {
-  BlurredArtwork,
-  useArtworkOpacity,
-} from "@/shared/components/blurred-artwork";
+import { ArtworkHalo } from "@/shared/components/artwork-halo";
 import { ImageFallback } from "@/shared/components/image-fallback";
 import { useEffect, type ReactNode } from "react";
 import { StyleSheet, View } from "react-native";
-import Animated from "react-native-reanimated";
 import type { SportingIdentityResponse } from "../../../.generated/schemas/index.zod";
 import { useNativeImageLifecycle } from "@/shared/images/use-native-image-lifecycle";
 import { useTheme } from "@/shared/theme/theme-provider";
@@ -36,7 +28,6 @@ export interface SportingMediaProps {
   onArtworkSettled?: () => void;
   /** The owner places both layers. A failed sharp source withdraws its decoration as well. */
   renderWithAtmosphere?: (logo: ReactNode, atmosphere: ReactNode) => ReactNode;
-  atmosphere?: Readonly<{ treatment?: ArtworkHaloTreatment; testID?: string }>;
 }
 
 /** Keeps the readable plate in place until the native foreground has drawn. */
@@ -52,7 +43,6 @@ export function SportingMedia({
   themedFallback = false,
   onArtworkSettled,
   renderWithAtmosphere,
-  atmosphere,
 }: Readonly<SportingMediaProps>) {
   const { colors } = useTheme();
   const image = useNativeImageLifecycle(uri, readRevision);
@@ -143,68 +133,12 @@ export function SportingMedia({
   if (!renderWithAtmosphere) {
     return logo;
   }
-  const halo = available ? (
-    <ArtworkHalo
-      treatment={atmosphere?.treatment}
-      testID={atmosphere?.testID}
-      uri={uri}
-      visible={displayed}
-    />
-  ) : null;
+  const halo = available ? <ArtworkHalo uri={uri} visible={displayed} /> : null;
   return renderWithAtmosphere(logo, halo);
-}
-
-/** Decorative cover inputs preserve the current source and its accepted tint without introducing fallback artwork. */
-export interface SportingCoverProps {
-  uri: string;
-  primary: string;
-}
-
-/** Decorative cover and its tint disappear together after native decoding fails; no fallback artwork is invented. */
-export function SportingCover({ uri, primary }: Readonly<SportingCoverProps>) {
-  const image = useNativeImageLifecycle(uri);
-  const opacity = useArtworkOpacity(image.status === "displayed" ? 1 : 0);
-  return image.status === "failed" ? null : (
-    <Animated.View
-      pointerEvents="none"
-      accessible={false}
-      style={[styles.artwork, opacity]}
-    >
-      <BlurredArtwork
-        key={image.attemptKey}
-        testID="sporting-decorative-cover"
-        uri={uri}
-        blurRadius={tokens.sporting.coverBlur}
-        onLoad={image.onDisplay}
-        onError={image.onError}
-        style={styles.cover}
-      />
-      <View
-        style={[
-          StyleSheet.absoluteFill,
-          {
-            backgroundColor: primary,
-            opacity: tokens.sporting.coverVeilOpacity,
-          },
-        ]}
-      />
-    </Animated.View>
-  );
 }
 
 const styles = StyleSheet.create({
   fallback: { alignItems: "center", justifyContent: "center" },
-  artwork: {
-    ...StyleSheet.absoluteFill,
-    alignItems: "center",
-    justifyContent: "center",
-    overflow: "hidden",
-  },
-  cover: {
-    width: tokens.sporting.coverSize,
-    aspectRatio: 1,
-    opacity: tokens.sporting.coverOpacity,
-  },
   slot: {
     alignItems: "center",
     justifyContent: "center",

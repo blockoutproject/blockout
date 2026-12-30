@@ -69,14 +69,6 @@ export function cardSurfaces(dark: boolean, borderWidth: number) {
           : undefined,
       };
     },
-    heading(tone?: string) {
-      if (!tone) {
-        return undefined;
-      }
-      return {
-        backgroundImage: `linear-gradient(122deg, ${tone}2D, ${tone}15)`,
-      };
-    },
     nestedShadow,
     match: {
       boxShadow: nestedShadow,

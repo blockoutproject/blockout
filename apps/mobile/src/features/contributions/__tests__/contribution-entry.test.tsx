@@ -16,6 +16,7 @@ import {
 } from "@/features/accounts/test-support/native-auth0";
 import { applicationAccessResponse } from "@/shared/api/test-support/application-access";
 import { accountResponse } from "@/features/accounts/test-support/account-response";
+import { getGetMyAccountQueryKey } from "../../../../.generated/mobile";
 import { ownContributions } from "../test-support/contribution-data";
 import {
   ConsultationProviders,
@@ -73,6 +74,16 @@ let client: QueryClient;
 let privateClient: QueryClient;
 let detail: ReturnType<typeof matchDetail>;
 let context: ReturnType<typeof ownContributions>;
+let account: ReturnType<typeof accountResponse>;
+
+const publishedVersion = {
+  id: "00000000-0000-4000-8000-000000000099",
+  url: "https://youtu.be/published",
+  platform: "youtube",
+  state: "active",
+  submittedAt: "2026-10-01T10:00:00Z",
+  canWithdraw: true,
+} as const;
 
 function captureClient(current: QueryClient) {
   privateClient = current;
@@ -92,7 +103,7 @@ async function respond(url: RequestInfo | URL) {
     return Response.json(applicationAccessResponse());
   }
   if (path.endsWith("/me")) {
-    return Response.json(accountResponse());
+    return Response.json(account);
   }
   return Response.json(
     path.includes("/stream-contributions") ? context : detail,
@@ -109,6 +120,7 @@ beforeEach(() => {
   prepareProNativeIO();
   client = consultationPublicClient();
   detail = matchDetail();
+  account = accountResponse();
   mockPush.mockReset();
   Object.assign(process.env, {
     EXPO_PUBLIC_AUTH0_DOMAIN: "identity.example.invalid",
@@ -192,7 +204,7 @@ it.each(["refused", "owner outage", "profile outage"])(
 );
 
 it.each([false, true])(
-  "keeps only an available public stream link card when personal access is unavailable and URL=%s",
+  "keeps only the public viewing action when proposal is unavailable and URL=%s",
   async (published) => {
     // Given
     context = ownContributions({
@@ -212,9 +224,8 @@ it.each([false, true])(
     await waitFor(() => expect(privateClient.isFetching()).toBe(0));
 
     // Then
-    expect(!!screen.queryByRole("header", { name: "Lien de diffusion" })).toBe(
-      published,
-    );
+    expect(screen.queryByText("Lien de diffusion")).toBeNull();
+    expect(screen.queryByText("video.example.invalid")).toBeNull();
     if (published) {
       expect(
         screen.getByRole("link", { name: "Regarder le live" }),
@@ -236,18 +247,10 @@ it.each(["exact owner", "different owner", "missing projection"] as const)(
   "selects the public action from the independent active identity: %s",
   async (ownership) => {
     // Given: twenty newer personal versions do not contain the currently published version.
-    const publicId = "00000000-0000-4000-8000-000000000099";
-    const active = {
-      id:
-        ownership === "different owner"
-          ? "00000000-0000-4000-8000-000000000098"
-          : publicId,
-      url: "https://youtu.be/published",
-      platform: "youtube" as const,
-      state: "active" as const,
-      submittedAt: "2026-10-01T10:00:00Z",
-      canWithdraw: true,
-    };
+    const active =
+      ownership === "different owner"
+        ? { ...publishedVersion, id: "00000000-0000-4000-8000-000000000098" }
+        : publishedVersion;
     context = ownContributions({
       proposalCount: 21,
       nextPage: 1,
@@ -265,8 +268,8 @@ it.each(["exact owner", "different owner", "missing projection"] as const)(
             },
       ),
     });
-    detail.streamUrl = active.url;
-    detail.streamContributionId = publicId;
+    detail.streamUrl = publishedVersion.url;
+    detail.streamContributionId = publishedVersion.id;
     const user = userEvent.setup();
 
     // When
@@ -290,6 +293,9 @@ it.each(["exact owner", "different owner", "missing projection"] as const)(
     ).not.toBeOnTheScreen();
     if (ownership === "exact owner") {
       expect(screen.queryByRole("link", { name: /^Regarder / })).toBeNull();
+      expect(
+        screen.queryByRole("button", { name: "Gérer mes propositions" }),
+      ).toBeNull();
       expect(
         screen.queryByRole("button", { name: "Signaler ce lien" }),
       ).not.toBeOnTheScreen();
@@ -318,27 +324,49 @@ it.each(["exact owner", "different owner", "missing projection"] as const)(
   },
 );
 
+it("replaces the owner's action when a different account reads the same match", async () => {
+  // Given
+  detail.streamUrl = publishedVersion.url;
+  detail.streamContributionId = publishedVersion.id;
+  context = ownContributions({ proposalCount: 1, items: [publishedVersion] });
+  await renderMatch();
+  await screen.findByRole("button", { name: "Modifier le lien" });
+
+  // When
+  context = ownContributions();
+  account = accountResponse({
+    accountId: "00000000-0000-4000-8000-000000000002",
+  });
+  await act(() =>
+    privateClient.refetchQueries({
+      queryKey: getGetMyAccountQueryKey(),
+      exact: true,
+    }),
+  );
+
+  // Then
+  await screen.findByRole("link", { name: "Regarder le live" });
+  expect(
+    screen.getByRole("button", { name: "Signaler ce lien" }),
+  ).toBeEnabled();
+  expect(screen.queryByRole("button", { name: "Modifier le lien" })).toBeNull();
+  expect(
+    screen.queryByRole("button", { name: "Gérer mes propositions" }),
+  ).toBeNull();
+});
+
 it.each(["own", "other", "failure"] as const)(
   "waits for private ownership before exposing a contributed public action: %s",
   async (outcome) => {
     // Given: F03 already has the public URL while the original-account read remains in flight.
-    const publicId = "00000000-0000-4000-8000-000000000099";
-    const active = {
-      id: publicId,
-      url: "https://youtu.be/public-before-private",
-      platform: "youtube" as const,
-      state: "active" as const,
-      submittedAt: "2026-10-01T10:00:00Z",
-      canWithdraw: true,
-    };
     context = ownContributions(
       outcome === "other"
         ? {}
-        : { proposalCount: 1, activeContribution: active },
+        : { proposalCount: 1, activeContribution: publishedVersion },
     );
     const delayed = Promise.withResolvers<Response>();
-    detail.streamUrl = active.url;
-    detail.streamContributionId = publicId;
+    detail.streamUrl = publishedVersion.url;
+    detail.streamContributionId = publishedVersion.id;
     let firstRead = true;
     mockFetch.mockImplementation((url) => {
       const path = new URL(String(url)).pathname;
@@ -350,7 +378,9 @@ it.each(["own", "other", "failure"] as const)(
     });
     const user = userEvent.setup();
     await renderMatch();
-    await screen.findByRole("header", { name: "Lien de diffusion" });
+    await screen.findByRole("progressbar", {
+      name: "Chargement de l’action du lien",
+    });
     await waitFor(() => expect(firstRead).toBe(false));
 
     // Then: opening and editing both wait for the owner of the published version.
@@ -435,6 +465,9 @@ it.each(["guest", "professional"] as const)(
       ).toBeOnTheScreen();
       if (source === "professional") {
         await waitFor(() => expect(privateReads).toBe(1));
+        expect(
+          screen.queryByRole("button", { name: "Signaler ce lien" }),
+        ).toBeNull();
       } else {
         expect(privateReads).toBe(0);
       }

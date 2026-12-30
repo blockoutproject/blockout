@@ -1,14 +1,13 @@
 import { StyleSheet, View, useWindowDimensions } from "react-native";
 import { LoadingGroup } from "@/shared/components/loading-group";
 import { ButtonSkeleton } from "@/shared/components/button-skeleton";
-import { LogoSkeleton, Skeleton } from "@/shared/components/skeleton";
+import { Skeleton } from "@/shared/components/skeleton";
 import { TextSkeleton } from "@/shared/components/text-skeleton";
 import { EntryGroupSeparator } from "@/shared/components/entry-group";
 import { Fragment } from "react";
-import { MatchSurface } from "@/features/sporting/match-consultation";
+import { MatchContextSkeleton } from "@/features/sporting/match-consultation";
 import { useTheme } from "@/shared/theme/theme-provider";
 import { tokens } from "@/shared/theme/tokens";
-import { matchContextLayout } from "./moderation-match-context";
 
 /** Two decorative match cards reserve the first read of the moderation queue. */
 export function ModerationQueueLoading() {
@@ -64,49 +63,22 @@ function MatchPlaceholder({ queue = false }: Readonly<{ queue?: boolean }>) {
   const { colors } = useTheme();
   const { fontScale } = useWindowDimensions();
   return (
-    <MatchSurface>
-      <View
-        style={[
-          matchContextLayout.ribbon,
-          { backgroundColor: colors.skeletonHeader },
-        ]}
-      >
-        <LogoSkeleton size={tokens.size.media.row} />
-        <View style={styles.copy}>
-          <TextSkeleton width="85%" />
+    <MatchContextSkeleton showDate>
+      {queue && (
+        <View style={[styles.badges, { borderColor: colors.border }]}>
+          <Skeleton
+            width={
+              64 * fontScale + 2 * (tokens.spacing.sm + tokens.border.thin)
+            }
+            height={
+              tokens.typography.metadata.lineHeight * fontScale +
+              2 * (tokens.spacing.xs + tokens.border.thin)
+            }
+            shape="rectangle"
+          />
         </View>
-      </View>
-      <View style={matchContextLayout.body}>
-        <TextSkeleton role="metadata" width="64%" />
-        {[0, 1].map((index) => (
-          <View key={index} style={matchContextLayout.team}>
-            <LogoSkeleton size={tokens.size.media.row} />
-            <View style={styles.copy}>
-              <TextSkeleton width={index === 0 ? "85%" : "72%"} />
-            </View>
-            <TextSkeleton role="heading" width={12 * fontScale} />
-          </View>
-        ))}
-        <View>
-          <TextSkeleton role="metadata" width="85%" />
-          {fontScale >= 1.6 && <TextSkeleton role="metadata" width="60%" />}
-        </View>
-        {queue && (
-          <View style={[styles.badges, { borderColor: colors.border }]}>
-            <Skeleton
-              width={
-                64 * fontScale + 2 * (tokens.spacing.sm + tokens.border.thin)
-              }
-              height={
-                tokens.typography.metadata.lineHeight * fontScale +
-                2 * (tokens.spacing.xs + tokens.border.thin)
-              }
-              shape="rectangle"
-            />
-          </View>
-        )}
-      </View>
-    </MatchSurface>
+      )}
+    </MatchContextSkeleton>
   );
 }
 
@@ -141,7 +113,6 @@ const styles = StyleSheet.create({
     gap: tokens.spacing.md,
   },
   row: { flexDirection: "row", alignItems: "center", gap: tokens.spacing.sm },
-  copy: { flex: 1, minWidth: 0 },
   badges: {
     borderTopWidth: tokens.border.thin,
     paddingTop: tokens.spacing.sm,
