@@ -4,7 +4,6 @@ import {
   act,
   cleanup,
   fireEvent,
-  render,
   screen,
   userEvent,
   waitFor,
@@ -15,8 +14,10 @@ import {
   Text,
   type AppStateStatus,
 } from "react-native";
+import { router, Stack } from "expo-router";
+import { renderRouter } from "expo-router/testing-library";
 import type { InboxData } from "../api/inbox-queries";
-import { NotificationsScreen } from "../screens/notifications-screen";
+import NotificationsRoute from "@/app/(ordinary)/(tabs)/(home)/(personal)/notifications";
 import { NotificationState } from "../state/notification-state";
 import { createQueryClient } from "@/shared/query/query-client";
 import { getGetMyAccountQueryKey } from "../../../../.generated/mobile";
@@ -64,17 +65,8 @@ jest.mock("expo/fetch", () => ({
 jest.mock("expo-router", () => ({
   ...jest.requireActual("expo-router"),
   useRouter: () => ({ push: mockPush }),
-  useNavigation: () => mockNavigation,
-  useIsFocused: () => mockFocused,
 }));
 const mockPush = jest.fn();
-let mockFocused = true;
-const mockNavigation = {
-  isFocused: () => mockFocused,
-  addListener: jest.fn(
-    (_event: string, _listener: () => void) => () => undefined,
-  ),
-};
 const mockFetch = jest.fn();
 const env = { ...process.env };
 let client = createQueryClient();
@@ -146,7 +138,6 @@ beforeEach(() => {
   rows = [row];
 
   readResponseLost = false;
-  mockFocused = true;
 });
 afterEach(async () => {
   await cleanup();
@@ -158,28 +149,47 @@ afterEach(async () => {
   jest.restoreAllMocks();
 });
 
-/** Renders the real feature below its production owner boundaries. */
-async function showInbox(content = <NotificationsScreen />) {
-  return render(content, {
-    wrapper: ({ children }) => (
-      <QueryClientProvider client={client}>
-        <ThemeProvider>
-          <ApplicationAccessProvider>
-            <AccountSessionProvider>
-              <AdvertisingProviders>
-                <Harness>{children}</Harness>
-              </AdvertisingProviders>
-            </AccountSessionProvider>
-          </ApplicationAccessProvider>
-        </ThemeProvider>
-      </QueryClientProvider>
-    ),
+function observeAppState() {
+  const listeners = new Set<(state: AppStateStatus) => void>();
+  jest.spyOn(AppState, "addEventListener").mockImplementation((_, callback) => {
+    listeners.add(callback);
+    return { remove: () => listeners.delete(callback) };
   });
+  return (state: AppStateStatus) =>
+    listeners.forEach((listener) => listener(state));
+}
+
+/** Renders the real feature below its production owner boundaries. */
+async function showInbox(initialUrl = "/notifications") {
+  return renderRouter(
+    {
+      _layout: () => <Stack screenOptions={{ headerShown: false }} />,
+      index: () => <Text>Accueil</Text>,
+      profile: () => <Text>Profil</Text>,
+      notifications: NotificationsRoute,
+    },
+    {
+      initialUrl,
+      wrapper: ({ children }) => (
+        <QueryClientProvider client={client}>
+          <ThemeProvider>
+            <ApplicationAccessProvider>
+              <AccountSessionProvider>
+                <AdvertisingProviders>
+                  <Harness>{children}</Harness>
+                </AdvertisingProviders>
+              </AccountSessionProvider>
+            </ApplicationAccessProvider>
+          </ThemeProvider>
+        </QueryClientProvider>
+      ),
+    },
+  );
 }
 
 it("opens the unread inbox without repeating the account read, requesting a summary or marking entries", async () => {
   // Given: the ordinary layout's notification state already observes the current account.
-  const view = await showInbox(<Text>Autre écran</Text>);
+  await showInbox("/");
   await waitFor(() => expect(currentSession.accountId).toBe(row.id));
   const accountReads = () =>
     mockFetch.mock.calls.filter(
@@ -188,14 +198,16 @@ it("opens the unread inbox without repeating the account read, requesting a summ
   expect(accountReads()).toHaveLength(1);
 
   // When
-  await view.rerender(<NotificationsScreen />);
+  await act(() => router.push("/notifications"));
 
   // Then
   expect(
     await screen.findByRole("link", { name: /non lue$/ }),
   ).toBeOnTheScreen();
   expect(accountReads()).toHaveLength(1);
-  expect(screen.queryByRole("button", { name: "Retour" })).toBeNull();
+  expect(screen.getAllByRole("link")).toHaveLength(1);
+  expect(screen.queryByLabelText("Signaler un problème")).toBeNull();
+  expect(screen.getByRole("button", { name: "Retour" })).toBeEnabled();
   expect(
     mockFetch.mock.calls.some(([url]) => url.endsWith("notification-summary")),
   ).toBe(false);
@@ -244,11 +256,12 @@ it("opens Match again without repeating a confirmed read", async () => {
   // Given
   await showInbox();
   const user = userEvent.setup();
-  const unread = await screen.findByRole("link", { name: /non lue$/ });
+  await screen.findByRole("link", { name: /non lue$/ });
 
   // When
-  await user.press(unread);
-  await user.press(await screen.findByRole("link", { name: /- lue$/ }));
+  await user.press(screen.getByText("Équipe A"));
+  await screen.findByRole("link", { name: /- lue$/ });
+  await user.press(screen.getByText("F/P"));
 
   // Then
   const match = {
@@ -260,57 +273,6 @@ it("opens Match again without repeating a confirmed read", async () => {
     mockFetch.mock.calls.filter(([, init]) => init.method === "PATCH"),
   ).toHaveLength(1);
 });
-
-it("keeps the inbox free of general help without marking entries", async () => {
-  await showInbox();
-  await screen.findByRole("link", { name: /non lue$/ });
-  expect(screen.queryByLabelText("Signaler un problème")).toBeNull();
-  expect(mockFetch.mock.calls.some(([, init]) => init.method === "PATCH")).toBe(
-    false,
-  );
-});
-
-it.each([
-  {
-    label: "Voir la poule Poule A",
-    route: {
-      pathname: "/pools/[poolId]",
-      params: { poolId: row.match.pool.pool.id },
-    },
-  },
-  {
-    label: "Voir l’équipe Équipe A",
-    route: {
-      pathname: "/teams/[teamId]",
-      params: { teamId: row.match.home.id },
-    },
-  },
-  {
-    label: "Voir l’équipe Équipe B",
-    route: {
-      pathname: "/teams/[teamId]",
-      params: { teamId: row.match.away.id },
-    },
-  },
-])(
-  "$label opens independently of the match and read action",
-  async ({ label, route }) => {
-    // Given
-    await showInbox();
-    const user = userEvent.setup();
-
-    // When
-    await user.press(await screen.findByRole("link", { name: label }));
-
-    // Then
-    expect(mockPush).toHaveBeenCalledTimes(1);
-    expect(mockPush).toHaveBeenCalledWith(route);
-    expect(screen.getByRole("link", { name: /non lue$/ })).toBeOnTheScreen();
-    expect(
-      mockFetch.mock.calls.some(([, init]) => init.method === "PATCH"),
-    ).toBe(false);
-  },
-);
 
 it.each([false, true])(
   "keeps accepted read state when navigation fails (lost acknowledgement: %s)",
@@ -338,7 +300,7 @@ it.each([false, true])(
   },
 );
 
-it("opens a related team during a pending read and reports the match tap failure only once", async () => {
+it("blocks repeated Match taps during a pending read and reports both failures once", async () => {
   // Given
   const reading = Promise.withResolvers<Response>();
   const announce = jest.spyOn(AccessibilityInfo, "announceForAccessibility");
@@ -354,20 +316,17 @@ it("opens a related team during a pending read and reports the match tap failure
   // When
   await user.press(await screen.findByRole("link", { name: /non lue$/ }));
   await waitFor(() => expect(announce).toHaveBeenCalledTimes(1));
-  await screen.findByRole("link", { name: /non lue$/, busy: true });
-  await user.press(
-    screen.getByRole("link", { name: "Voir l’équipe Équipe A" }),
-  );
+  const pending = await screen.findByRole("link", {
+    name: /non lue$/,
+    busy: true,
+  });
+  await user.press(pending);
 
   // Then
-  expect(mockPush).toHaveBeenCalledTimes(2);
-  expect(mockPush).toHaveBeenNthCalledWith(1, {
+  expect(mockPush).toHaveBeenCalledTimes(1);
+  expect(mockPush).toHaveBeenCalledWith({
     pathname: "/matches/[matchId]",
     params: { matchId: row.match.id },
-  });
-  expect(mockPush).toHaveBeenNthCalledWith(2, {
-    pathname: "/teams/[teamId]",
-    params: { teamId: row.match.home.id },
   });
   expect(
     mockFetch.mock.calls.filter(([, init]) => init.method === "PATCH"),
@@ -389,7 +348,7 @@ it("opens a related team during a pending read and reports the match tap failure
 
 it("revalidates cached cards on focus without pulling, and shows progress only for a manual pull", async () => {
   // Given: automatic focus and the native pull use the same real Query read owner.
-  const view = await showInbox();
+  await showInbox();
   await screen.findByRole("link", { name: /non lue$/ });
   await waitFor(() => expect(privateClient.isFetching()).toBe(0));
   let finishRead: (value: Response) => void = () => undefined;
@@ -404,17 +363,9 @@ it("revalidates cached cards on focus without pulling, and shows progress only f
       ? delayedRead()
       : response(url, init),
   );
-  const focus = mockNavigation.addListener.mock.calls
-    .filter(([event]) => event === "focus")
-    .at(-1)?.[1];
-  expect(focus).toBeDefined();
-
   // When
-  mockFocused = false;
-  await view.rerender(<NotificationsScreen />);
-  mockFocused = true;
-  await view.rerender(<NotificationsScreen />);
-  await act(async () => focus?.());
+  await act(() => router.push("/profile"));
+  await act(() => router.back());
   await waitFor(() => expect(delayedRead).toHaveBeenCalledTimes(1));
   // Deliver Query's scheduled observer notification before checking native progress.
   await act(() => jest.advanceTimersByTimeAsync(0));
@@ -470,7 +421,7 @@ it("keeps first-account failure on its card without background Retry progress an
 
     // Then
     expect(card).toBeOnTheScreen();
-    expect(screen.queryByRole("button", { name: "Retour" })).toBeNull();
+    expect(screen.getByRole("button", { name: "Retour" })).toBeEnabled();
     expect(screen.queryByLabelText("Signaler un problème")).toBeNull();
     expect(
       screen.getByRole("button", { name: "Réessayer", busy: false }),
@@ -588,11 +539,7 @@ it("removes known expired content while active offline without restoring it afte
       createdAt: new Date(Date.now() - 29 * 86_400_000 + 1000).toISOString(),
     },
   ];
-  const listeners: ((state: AppStateStatus) => void)[] = [];
-  jest.spyOn(AppState, "addEventListener").mockImplementation((_, callback) => {
-    listeners.push(callback);
-    return { remove: jest.fn() };
-  });
+  const changeState = observeAppState();
   await showInbox();
   await screen.findByRole("link", { name: /non lue$/ });
   jest.setSystemTime(Date.now() + 2000);
@@ -600,7 +547,7 @@ it("removes known expired content while active offline without restoring it afte
 
   // When
   await act(async () => {
-    listeners.forEach((listener) => listener("active"));
+    changeState("active");
     await jest.advanceTimersByTimeAsync(0);
   });
 
@@ -650,7 +597,7 @@ it("uses local read recovery after a cached empty inbox fails and restores accep
   // Then
   expect(
     await screen.findByRole("link", {
-      name: /^F\/P.*non lue$/,
+      name: /F\/P.*non lue$/,
     }),
   ).toBeOnTheScreen();
   expect(
@@ -661,7 +608,7 @@ it("uses local read recovery after a cached empty inbox fails and restores accep
 it("keeps the empty inbox reload unavailable while refocusing rereads it", async () => {
   // Given
   rows = [];
-  const view = await showInbox();
+  await showInbox();
   const reload = await screen.findByRole("button", { name: "Actualiser" });
   expect(reload).toBeEnabled();
   const pending = Promise.withResolvers<Response>();
@@ -672,10 +619,8 @@ it("keeps the empty inbox reload unavailable while refocusing rereads it", async
   );
 
   // When
-  mockFocused = false;
-  await view.rerender(<NotificationsScreen />);
-  mockFocused = true;
-  await view.rerender(<NotificationsScreen />);
+  await act(() => router.push("/profile"));
+  await act(() => router.back());
 
   // Then
   const disabledReload = await screen.findByRole("button", {
@@ -741,6 +686,11 @@ it("reloads an accepted empty inbox only from its card and restores pull-to-refr
 it("keeps accepted notification links while one appended page is pending and reveals its content without a write", async () => {
   // Given: only the generated HTTP continuation is delayed; the real inbox and Query owner remain mounted.
   const pending = Promise.withResolvers<Response>();
+  const earlier = {
+    ...row,
+    id: "00000000-0000-4000-8000-000000000230",
+    createdAt: "2026-10-12T10:00:00Z",
+  };
   const second = {
     ...row,
     id: "00000000-0000-4000-8000-000000000240",
@@ -759,7 +709,7 @@ it("keeps accepted notification links while one appended page is pending and rev
   });
   await showInbox();
   const first = await screen.findByRole("link", {
-    name: /^F\/P.*non lue$/,
+    name: /F\/P.*non lue$/,
   });
 
   // When
@@ -785,14 +735,17 @@ it("keeps accepted notification links while one appended page is pending and rev
 
   // When
   await act(async () =>
-    pending.resolve(Response.json({ notifications: [second] })),
+    pending.resolve(Response.json({ notifications: [second, earlier] })),
   );
 
   // Then
-  expect(
-    await screen.findByRole("link", { name: /^Rediffusion disponible\./ }),
-  ).toBeOnTheScreen();
+  expect(await screen.findByRole("link", { name: /Replay/ })).toBeOnTheScreen();
   expect(first).toBeOnTheScreen();
+  expect(
+    screen.getByRole("header", { name: "7 derniers jours" }),
+  ).toBeOnTheScreen();
+  expect(screen.getByRole("header", { name: "Plus tôt" })).toBeOnTheScreen();
+  expect(screen.queryByText(/Hier|Aujourd’hui/)).toBeNull();
   expect(screen.queryByRole("progressbar")).not.toBeOnTheScreen();
   expect(mockFetch.mock.calls.some(([, init]) => init.method === "PATCH")).toBe(
     false,
@@ -848,14 +801,14 @@ it("loads only the focused inbox and retains rows while its local footer retries
     }
     return Promise.resolve(Response.json({ notifications: [second] }));
   });
-  const view = await showInbox();
+  await showInbox();
   const user = userEvent.setup();
   const first = await screen.findByRole("link", {
-    name: /^F\/P.*non lue$/,
+    name: /F\/P.*non lue$/,
   });
 
   // When: only the focused list consumes a native end-of-list event.
-  mockFocused = false;
+  await act(() => router.push("/profile"));
   await fireEvent(first, "endReached");
 
   // Then
@@ -866,7 +819,9 @@ it("loads only the focused inbox and retains rows while its local footer retries
   ).toHaveLength(0);
 
   // When
-  mockFocused = true;
+  await act(() => router.back());
+  // Deliver the refocus read to the observer before the next native edge.
+  await act(() => jest.advanceTimersByTimeAsync(0));
   await fireEvent(first, "endReached");
 
   // Then
@@ -882,17 +837,15 @@ it("loads only the focused inbox and retains rows while its local footer retries
     ),
   ).toHaveLength(1);
   expect(
-    screen.getByRole("link", { name: /^F\/P.*non lue$/ }),
+    screen.getByRole("link", { name: /F\/P.*non lue$/ }),
   ).toBeOnTheScreen();
   expect(screen.queryByRole("alert")).not.toBeOnTheScreen();
   expect(screen.getByText("Une erreur est survenue.")).toBeOnTheScreen();
 
   // When: returning to the tab observes the same failed continuation without restarting page zero.
   const readsBeforeReturn = mockFetch.mock.calls.length;
-  mockFocused = false;
-  await view.rerender(<NotificationsScreen />);
-  mockFocused = true;
-  await view.rerender(<NotificationsScreen />);
+  await act(() => router.push("/profile"));
+  await act(() => router.back());
 
   // Then
   expect(mockFetch.mock.calls).toHaveLength(readsBeforeReturn);
@@ -904,10 +857,10 @@ it("loads only the focused inbox and retains rows while its local footer retries
 
   // Then
   expect(
-    await screen.findByRole("link", { name: /^Live disponible\..*non lue$/ }),
+    await screen.findByRole("link", { name: /Direct.*non lue$/ }),
   ).toBeOnTheScreen();
   await fireEvent(
-    screen.getByRole("link", { name: /^Live disponible\..*non lue$/ }),
+    screen.getByRole("link", { name: /Direct.*non lue$/ }),
     "endReached",
   );
   expect(
@@ -1011,6 +964,30 @@ it("retains an unchanged page past 29 days without an expiry timer or network re
   expect(mockFetch).not.toHaveBeenCalled();
 });
 
+it("regroups retained entries on foreground at the seventh local day without marking them read", async () => {
+  // Given
+  jest.setSystemTime(new Date(2026, 9, 27, 23, 58));
+  rows = [{ ...row, createdAt: new Date(2026, 9, 21, 21).toISOString() }];
+  const changeState = observeAppState();
+  await showInbox();
+  await screen.findByRole("header", { name: "7 derniers jours" });
+  await act(() => changeState("background"));
+
+  // When
+  jest.setSystemTime(new Date(2026, 9, 28, 0, 1));
+  await act(() => changeState("active"));
+
+  // Then
+  expect(
+    await screen.findByRole("header", { name: "Plus tôt" }),
+  ).toBeOnTheScreen();
+  expect(screen.queryByText("7 derniers jours")).toBeNull();
+  expect(screen.getByRole("link", { name: /non lue$/ })).toBeOnTheScreen();
+  expect(mockFetch.mock.calls.some(([, init]) => init.method === "PATCH")).toBe(
+    false,
+  );
+});
+
 it("waits for foreground before refreshing an expired background inbox", async () => {
   // Given
   rows = [
@@ -1020,15 +997,11 @@ it("waits for foreground before refreshing an expired background inbox", async (
     },
   ];
 
-  const listeners: ((state: AppStateStatus) => void)[] = [];
-  jest.spyOn(AppState, "addEventListener").mockImplementation((_, callback) => {
-    listeners.push(callback);
-    return { remove: jest.fn() };
-  });
+  const changeState = observeAppState();
   await showInbox();
   await screen.findByRole("link", { name: /non lue$/ });
   await act(async () => {
-    listeners.forEach((listener) => listener("background"));
+    changeState("background");
   });
   mockFetch.mockClear().mockRejectedValue(new TypeError("offline"));
 
@@ -1042,7 +1015,7 @@ it("waits for foreground before refreshing an expired background inbox", async (
 
   // When
   await act(async () => {
-    listeners.forEach((listener) => listener("active"));
+    changeState("active");
     await jest.advanceTimersByTimeAsync(0);
   });
 
@@ -1052,14 +1025,14 @@ it("waits for foreground before refreshing an expired background inbox", async (
 
 it("excludes a previously cached expired card on the first offline reopening render", async () => {
   // Given
-  const view = await showInbox();
+  await showInbox();
   await screen.findByRole("link", { name: /non lue$/ });
-  await view.rerender(<Text>Autre écran</Text>);
+  await act(() => router.replace("/"));
   jest.setSystemTime(new Date("2026-11-23T12:00:00Z"));
   mockFetch.mockRejectedValue(new TypeError("offline"));
 
   // When
-  await view.rerender(<NotificationsScreen />);
+  await act(() => router.push("/notifications"));
 
   // Then
   expect(screen.queryByRole("link", { name: /non lue$/ })).toBeNull();
@@ -1076,11 +1049,7 @@ it("keeps a full-read error when foreground filters expired rows until explicit 
       createdAt: new Date(Date.now() - 29 * 86_400_000 + 1000).toISOString(),
     },
   ];
-  const listeners: ((state: AppStateStatus) => void)[] = [];
-  jest.spyOn(AppState, "addEventListener").mockImplementation((_, callback) => {
-    listeners.push(callback);
-    return { remove: jest.fn() };
-  });
+  const changeState = observeAppState();
   await showInbox();
   await screen.findByRole("link", { name: /non lue$/ });
   mockFetch.mockImplementation((url: string, init: RequestInit) =>
@@ -1104,7 +1073,7 @@ it("keeps a full-read error when foreground filters expired rows until explicit 
 
   // When
   await act(async () => {
-    listeners.forEach((listener) => listener("active"));
+    changeState("active");
     await jest.advanceTimersByTimeAsync(0);
   });
 

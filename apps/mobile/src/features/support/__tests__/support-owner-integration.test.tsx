@@ -18,14 +18,16 @@ import NotFoundRoute from "@/app/+not-found";
 import OnboardingRoute from "@/app/onboarding";
 import OperationsLayout from "@/app/(operations)/_layout";
 import AdministrationRoute from "@/app/(operations)/administration";
+import TabsLayout from "@/app/(ordinary)/(tabs)/_layout";
 import ProfileRoute from "@/app/(ordinary)/(tabs)/(profile)/profile/index";
 import SignInRoute from "@/app/(recovery)/sign-in";
 import RecoveryLayout from "@/app/(recovery)/_layout";
-import MatchRoute from "@/app/(ordinary)/(tabs)/(discovery,home,notifications,profile)/matches/[matchId]";
+import MatchRoute from "@/app/(ordinary)/(tabs)/(discovery,following,home,profile)/matches/[matchId]";
 import ModerationReportsRoute from "@/app/(ordinary)/administration/stream-links/reports";
 import SupportLayout from "@/app/(recovery)/support/_layout";
 import SupportRoute from "@/app/(recovery)/support/index";
 import SupportChoiceRoute from "@/app/(recovery)/support/choice";
+import { nativeAlertAction } from "@/shared/native/test-support/native-alert";
 import { applicationAccessResponse } from "@/shared/api/test-support/application-access";
 import { accountResponse } from "@/features/accounts/test-support/account-response";
 import {
@@ -169,10 +171,18 @@ async function openRoute(path: string) {
       onboarding: OnboardingRoute,
       "(ordinary)/_layout": () => <Stack />,
       "(recovery)/_layout": RecoveryLayout,
+      "(ordinary)/(tabs)/_layout": TabsLayout,
+      "(ordinary)/(tabs)/(discovery,following,home,profile)/_layout": () => (
+        <Stack />
+      ),
+      "(ordinary)/(tabs)/(home)/(personal)/_layout": () => <Stack />,
       "(ordinary)/(tabs)/(home)/(personal)/index": () => (
         <Text>Ordinary home</Text>
       ),
-      "(ordinary)/profile": ProfileRoute,
+      "(ordinary)/(tabs)/(following)/following": () => <Text>Suivis</Text>,
+      "(ordinary)/(tabs)/(discovery)/search": () => <Text>Recherche</Text>,
+      "(ordinary)/(tabs)/(profile)/profile": ProfileRoute,
+      "(ordinary)/(sheets)/season": () => <Text>Saison des suivis</Text>,
       "(recovery)/sign-in": SignInRoute,
       "(ordinary)/matches/[matchId]": MatchRoute,
       "(ordinary)/administration/stream-links/reports": ModerationReportsRoute,
@@ -221,6 +231,16 @@ async function fillForm() {
 async function sentMetadata(): Promise<SubmitSupportRequest> {
   const body = supportHttp.mock.calls[0][0]?.body as FormData;
   return JSON.parse(await (body.get("metadata") as Blob).text());
+}
+
+/** Confirm a shake on the focused route and send the generated multipart request. */
+async function submitScreenReport() {
+  jest.spyOn(Alert, "alert").mockImplementation(() => {});
+  await shake();
+  await act(nativeAlertAction("Ouvrir"));
+  const user = await fillForm();
+  await user.press(screen.getByRole("button", { name: "Envoyer la demande" }));
+  await screen.findByRole("header", { name: "Demande reçue" });
 }
 
 /** Delivers a native foreground event to the production observers registered during the test. */
@@ -544,6 +564,35 @@ it("sends a suggestion after actual hosted sign-in failure with only safe failur
   ).toBe(true);
 });
 
+it.each([
+  ["/", { screen: "Accueil", action: "Sélection de la saison" }],
+  ["/following", { screen: "Suivis", action: "Sélection de la saison" }],
+  ["/search", { screen: "Saison" }],
+])(
+  "reports the season selector opened from %s without trusting URL fields",
+  async (path, origin) => {
+    // Given
+    AppState.currentState = "active";
+    mockAuth0.hasValidCredentials.mockResolvedValue(true);
+    await openRoute(path);
+    await act(() =>
+      router.push("/season?originScreen=following&seasonId=private"),
+    );
+    await screen.findByText("Saison des suivis");
+
+    // When
+    await submitScreenReport();
+
+    // Then
+    expect((await sentMetadata()).context).toEqual({
+      ...origin,
+      accountId: account.accountId,
+      platform: "ios",
+      appVersion: "2.9.0",
+    });
+  },
+);
+
 it("reports a failed moderation read with the Match but without the version", async () => {
   // Given
   AppState.currentState = "active";
@@ -554,16 +603,11 @@ it("reports a failed moderation read with the Match but without the version", as
     `/administration/stream-links/reports?matchId=${targetId}&versionId=${versionId}`,
   );
   await screen.findByRole("alert", { name: "Oups, une erreur est survenue" });
-  const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
 
   // When
-  await shake();
-  await act(() => alert.mock.calls[0][2]?.[1].onPress?.());
-  const user = await fillForm();
-  await user.press(screen.getByRole("button", { name: "Envoyer la demande" }));
+  await submitScreenReport();
 
   // Then
-  await screen.findByRole("header", { name: "Demande reçue" });
   expect((await sentMetadata()).context).toEqual({
     screen: "Match",
     action: "Modération de lien",

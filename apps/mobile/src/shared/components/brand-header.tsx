@@ -1,19 +1,21 @@
-import type { ReactNode } from "react";
-import { StyleSheet, View } from "react-native";
+import type { PropsWithChildren } from "react";
+import { StyleSheet, Text, View } from "react-native";
 import { tokens } from "@/shared/theme/tokens";
-import { BrandTitle } from "./brand-title";
+import { useTheme } from "@/shared/theme/theme-provider";
 
-interface BrandHeaderProps {
-  children?: ReactNode;
-  pro?: boolean;
-}
-
-/** Shares the title row across Home, discovery and admission. The host positions it below the native safe area. */
-export function BrandHeader({ children, pro }: Readonly<BrandHeaderProps>) {
+/** Access and admission share the same neutral heading. */
+export function BrandHeader({ children }: Readonly<PropsWithChildren>) {
+  const { colors } = useTheme();
   return (
     <View style={styles.header}>
       <View style={styles.brand}>
-        <BrandTitle pro={pro} />
+        <Text
+          accessibilityRole="header"
+          numberOfLines={1}
+          style={[tokens.typography.headingXl, { color: colors.text }]}
+        >
+          Blockout
+        </Text>
       </View>
       {children && <View style={styles.action}>{children}</View>}
     </View>

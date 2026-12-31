@@ -133,6 +133,5 @@ const styles = StyleSheet.create({
   heading: {
     minHeight: tokens.layout.search.headingMinHeight,
     justifyContent: "center",
-    marginBottom: tokens.layout.content.start,
   },
 });

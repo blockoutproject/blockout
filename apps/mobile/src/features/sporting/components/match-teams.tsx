@@ -16,34 +16,34 @@ import { SportingLink } from "../link";
 import { SportingLogo } from "./sporting-identity";
 import { calendarStyles } from "./calendar-styles";
 
-/** A calendar card is one target. Match gives each team its own link around the same ordered pair. */
+/** Match gives each team its own link and enough room for the full name. */
 export function MatchTeams({
   match,
-  linkTeams = false,
   badgeStyle,
   badgeLabel,
   children,
 }: Readonly<{
   match: MatchSummaryResponse;
-  linkTeams?: boolean;
   badgeStyle: ViewProps["style"];
-  badgeLabel?: string;
+  badgeLabel: string;
   children: ReactNode;
 }>) {
   const { colors } = useTheme();
   const { width, fontScale } = useWindowDimensions();
   const compact = width / fontScale <= tokens.layout.width.compact;
-  const { teamLogo, badgeWidth } = linkTeams
-    ? tokens.sporting.match
-    : tokens.sporting.calendar;
+  const { teamLogo, badgeWidth } = tokens.sporting.match;
   const [badgeHeight, setBadgeHeight] = useState<number>(teamLogo);
-  const layout = linkTeams ? matchTeamStyles : calendarStyles;
   // At enlarged sizes, share the space under the score between the two names.
   const inset = compact ? badgeWidth / 2 : 0;
 
   function team(identity: SportingIdentityResponse, home: boolean) {
-    const content = (
-      <>
+    return (
+      <SportingLink
+        kind="team"
+        id={identity.id}
+        label={identity.name}
+        style={matchTeamStyles.team}
+      >
         <View
           style={
             compact && [
@@ -60,14 +60,12 @@ export function MatchTeams({
             themedFallback
           />
         </View>
-        <View style={layout.teamName}>
+        <View style={matchTeamStyles.teamName}>
           <Text
             android_hyphenationFrequency="full"
             textBreakStrategy="balanced"
             style={[
-              linkTeams
-                ? tokens.typography.strong
-                : tokens.typography.calendarTeam,
+              tokens.typography.strong,
               styles.name,
               { color: colors.text },
             ]}
@@ -75,27 +73,15 @@ export function MatchTeams({
             {identity.name}
           </Text>
         </View>
-      </>
-    );
-    return linkTeams ? (
-      <SportingLink
-        kind="team"
-        id={identity.id}
-        label={identity.name}
-        style={layout.team}
-      >
-        {content}
       </SportingLink>
-    ) : (
-      <View style={layout.team}>{content}</View>
     );
   }
 
   return (
-    <View style={[layout.matchContent, !linkTeams && compact && styles.tight]}>
+    <View style={matchTeamStyles.matchContent}>
       {team(match.home, true)}
       <View
-        accessible={!!badgeLabel}
+        accessible
         accessibilityLabel={badgeLabel}
         onLayout={
           compact
@@ -125,9 +111,10 @@ export const matchTeamStyles = StyleSheet.create({
     alignItems: "center",
     gap: tokens.spacing.sm,
   },
-  team: calendarStyles.team,
+  team: { ...calendarStyles.team, alignSelf: "stretch" },
   teamName: {
-    ...calendarStyles.teamName,
+    flexGrow: 1,
+    justifyContent: "center",
     alignSelf: "stretch",
     alignItems: "center",
     minHeight: 2 * tokens.typography.strong.lineHeight,
@@ -135,7 +122,6 @@ export const matchTeamStyles = StyleSheet.create({
 });
 
 const styles = StyleSheet.create({
-  tight: { paddingHorizontal: tokens.spacing.xs },
   crest: { justifyContent: "center" },
   name: { textAlign: "center", flexShrink: 1 },
 });

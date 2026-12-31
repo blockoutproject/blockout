@@ -17,13 +17,15 @@ import SignInInvitationRoute from "@/app/(ordinary)/sign-in-invitation";
 import { redirectSystemPath } from "@/app/+native-intent";
 import SharedTabLayout, {
   unstable_settings as sharedTabSettings,
-} from "@/app/(ordinary)/(tabs)/(discovery,home,notifications,profile)/_layout";
+} from "@/app/(ordinary)/(tabs)/(discovery,following,home,profile)/_layout";
 import ProfileLayout, {
   unstable_settings as profileSettings,
 } from "@/app/(ordinary)/(tabs)/(profile)/profile/_layout";
 import { useBottomContentInset } from "@/shared/components/bottom-content-inset";
 import { ActionFeedbackProvider } from "@/shared/components/action-feedback";
-import { NavigationAccent } from "@/shared/components/navigation-accent";
+import HomeLayout, {
+  unstable_settings as homeSettings,
+} from "@/app/(ordinary)/(tabs)/(home)/(personal)/_layout";
 import { defaultOffering } from "../test-support/offering";
 import { sheetScreenOptions } from "@/shared/components/sheet";
 import {
@@ -75,17 +77,6 @@ jest.mock("react-native-purchases-ui", () => {
   };
 });
 jest.mock("@sentry/react-native", () => ({ captureException: jest.fn() }));
-// Expose the paint sent to the native indicator without depending on native layout or animation.
-jest.mock("@/shared/components/selection-indicator", () => {
-  const { Text } = jest.requireActual("react-native");
-  return {
-    SelectionIndicator: ({
-      animatedFill,
-    }: {
-      animatedFill: { value: string };
-    }) => <Text>{`Selected capsule fill: ${animatedFill.value}`}</Text>,
-  };
-});
 jest.mock("@/features/onboarding/initialize-v2-installation", () => ({
   initializeV2Installation: jest.fn(),
 }));
@@ -176,11 +167,11 @@ function JourneyLayout() {
 }
 
 /** Observes the shared content-clearance contract through a real tab route. */
-function SearchDestination() {
+function TabDestination({ name }: Readonly<{ name: string }>) {
   const bottom = useBottomContentInset();
   return (
     <>
-      <Text>Search destination</Text>
+      <Text>{name} destination</Text>
       <Text>{`Bottom clearance: ${bottom}`}</Text>
     </>
   );
@@ -194,19 +185,27 @@ async function openJourney(initialUrl = "/search") {
       "(ordinary)/_layout": JourneyLayout,
       "+native-intent": { redirectSystemPath },
       "(ordinary)/(tabs)/_layout": TabsLayout,
-      "(ordinary)/(tabs)/(discovery,home,notifications,profile)/_layout": {
+      "(ordinary)/(tabs)/(discovery,following,home,profile)/_layout": {
         default: SharedTabLayout,
         unstable_settings: sharedTabSettings,
       },
-      "(ordinary)/(tabs)/(home)/(personal)/_layout": () => <Stack />,
+      "(ordinary)/(tabs)/(home)/(personal)/_layout": {
+        default: HomeLayout,
+        unstable_settings: homeSettings,
+      },
       "(ordinary)/(tabs)/(home)/(personal)/index": () => (
         <Text>Home destination</Text>
       ),
-      "(ordinary)/(tabs)/(discovery)/search": SearchDestination,
+      "(ordinary)/(tabs)/(discovery)/search": () => (
+        <TabDestination name="Search" />
+      ),
       "(ordinary)/search/(sheets)/filters": () => (
         <Text>Filter destination</Text>
       ),
-      "(ordinary)/(tabs)/(notifications)/notifications": () => (
+      "(ordinary)/(tabs)/(following)/following": () => (
+        <Text>Following destination</Text>
+      ),
+      "(ordinary)/(tabs)/(home)/(personal)/notifications": () => (
         <Text>Notifications destination</Text>
       ),
       "(ordinary)/(tabs)/(profile)/profile/_layout": {
@@ -214,7 +213,7 @@ async function openJourney(initialUrl = "/search") {
         unstable_settings: profileSettings,
       },
       "(ordinary)/(tabs)/(profile)/profile/index": () => (
-        <Text>Profile destination</Text>
+        <TabDestination name="Profile" />
       ),
       "(ordinary)/(tabs)/(profile)/profile/(forms)/edit": () => (
         <Text>Edit destination</Text>
@@ -222,18 +221,13 @@ async function openJourney(initialUrl = "/search") {
       "(ordinary)/(tabs)/(profile)/profile/(forms)/erase": () => (
         <Text>Erase destination</Text>
       ),
-      "(ordinary)/(tabs)/(discovery,home,notifications,profile)/clubs/[clubId]":
+      "(ordinary)/(tabs)/(discovery,following,home,profile)/clubs/[clubId]":
         () => <Text>Club destination</Text>,
-      "(ordinary)/(tabs)/(discovery,home,notifications,profile)/pools/[poolId]":
+      "(ordinary)/(tabs)/(discovery,following,home,profile)/pools/[poolId]":
         () => <Text>Pool destination</Text>,
-      "(ordinary)/(tabs)/(discovery,home,notifications,profile)/teams/[teamId]":
-        () => (
-          <>
-            <Text>Team destination</Text>
-            <NavigationAccent color="#C74750" />
-          </>
-        ),
-      "(ordinary)/(tabs)/(discovery,home,notifications,profile)/matches/[matchId]":
+      "(ordinary)/(tabs)/(discovery,following,home,profile)/teams/[teamId]":
+        () => <Text>Team destination</Text>,
+      "(ordinary)/(tabs)/(discovery,following,home,profile)/matches/[matchId]":
         () => <Text>Match destination</Text>,
       "(ordinary)/invitation": () => <Text>Invitation destination</Text>,
       "(ordinary)/sign-in-invitation": SignInInvitationRoute,
@@ -242,7 +236,7 @@ async function openJourney(initialUrl = "/search") {
   );
 }
 
-it.each(["/", "/search", "/notifications", "/profile"])(
+it.each(["/", "/search", "/following", "/notifications", "/profile"])(
   "shows the localized monthly offer with every visible free-account tab bar at %s",
   async (path) => {
     // Given: a current authenticated account with SDK-established inactive rights.
@@ -261,6 +255,36 @@ it.each(["/", "/search", "/notifications", "/profile"])(
   },
 );
 
+it("keeps the inbox under Home and restores each icon-only destination on reselect", async () => {
+  // Given
+  const user = userEvent.setup();
+  await openJourney("/");
+  await screen.findByRole("button", { name: offerName });
+  for (const name of ["Accueil", "Rechercher", "Suivis", "Profil"]) {
+    expect(screen.getByRole("button", { name })).toBeVisible();
+    expect(screen.queryByText(name)).toBeNull();
+  }
+  expect(screen.queryByRole("button", { name: "Notifications" })).toBeNull();
+
+  // When
+  await act(() => router.push("/notifications"));
+  await act(() => router.push(`/matches/${entityId}`));
+  await user.press(screen.getByRole("button", { name: "Suivis" }));
+  await act(() => router.push(`/teams/${entityId}`));
+  await user.press(screen.getByRole("button", { name: "Accueil" }));
+
+  // Then
+  expect(screen).toHavePathname(`/matches/${entityId}`);
+  await act(() => router.back());
+  expect(screen).toHavePathname("/notifications");
+  await user.press(screen.getByRole("button", { name: "Accueil" }));
+  expect(screen).toHavePathname("/");
+  await user.press(screen.getByRole("button", { name: "Suivis" }));
+  expect(screen).toHavePathname(`/teams/${entityId}`);
+  await user.press(screen.getByRole("button", { name: "Suivis" }));
+  expect(screen).toHavePathname("/following");
+});
+
 it("alternates the localized price with each banner message", async () => {
   // Given
   const captions = [
@@ -274,12 +298,13 @@ it("alternates the localized price with each banner message", async () => {
 
   // When
   await openJourney();
-  await screen.findByRole("button", {
+  const offer = await screen.findByRole("button", {
     name: offerName,
     value: { text: "4,29 €/mois" },
   });
 
   // Then: rotating captions are decorative under the banner's accessible label.
+  expect(offer).toHaveTextContent(/^Blockout\s*Pro/);
   const frames = screen.getAllByText(
     new RegExp(`^(?:${captions.join("|")})$`, "u"),
     { includeHiddenElements: true },
@@ -294,7 +319,8 @@ it("alternates the localized price with each banner message", async () => {
 it.each([
   { root: "/", selected: "Accueil", kind: "clubs" },
   { root: "/search", selected: "Rechercher", kind: "pools" },
-  { root: "/notifications", selected: "Notifications", kind: "matches" },
+  { root: "/notifications", selected: "Accueil", kind: "matches" },
+  { root: "/following", selected: "Suivis", kind: "teams" },
   { root: "/profile", selected: "Profil", kind: "teams" },
 ])(
   "retains $selected and its native Back history on a $kind detail",
@@ -419,7 +445,7 @@ it("restores the same sporting detail and tab after dismissing an outer native s
   // Then
   expect(screen).toHavePathname(`/matches/${entityId}`);
   expect(
-    screen.getByRole("button", { name: "Notifications", selected: true }),
+    screen.getByRole("button", { name: "Accueil", selected: true }),
   ).toBeVisible();
   expect(screen.getByRole("button", { name: offerName })).toBeVisible();
 });
@@ -583,7 +609,7 @@ it("keeps the guest banner on public screens and opens the compact sign-in sheet
   expect(await screen.findByText("Team destination")).toBeVisible();
   expect(screen.getByRole("button", { name: offerName })).toBeVisible();
   expect(screen.queryByRole("button", { name: "Accueil" })).toBeNull();
-  expect(screen.queryByRole("button", { name: "Notifications" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Suivis" })).toBeNull();
   expect(screen.getByRole("button", { name: "Profil" })).toBeVisible();
   expect(mockPurchases.configure).toHaveBeenCalledWith({
     apiKey: "test_public",
@@ -719,11 +745,15 @@ it("does not encourage a second purchase while payment is pending or paid but un
   expect(screen.queryByRole("button", { name: offerName })).toBeNull();
 });
 
-it.each(["/search/filters", "/invitation"])(
-  "preserves measured page clearance through the %s native presentation",
-  async (destination) => {
+it.each([
+  ["/search", "/search/filters"],
+  ["/search", "/invitation"],
+  ["/profile", "/profile/edit"],
+] as const)(
+  "preserves the measured clearance of %s while presenting %s",
+  async (from, destination) => {
     // Given: native layout measures the whole navigation group; only native geometry is supplied.
-    await openJourney();
+    await openJourney(from);
     const offer = await screen.findByRole("button", { name: offerName });
     // Layout does not bubble natively; dispatch it on the measured host itself.
     let navigationGroup = offer;
@@ -753,32 +783,3 @@ it.each(["/search/filters", "/invitation"])(
     expect(screen.getByText("Bottom clearance: 72")).toBeVisible();
   },
 );
-
-it("retains the selected Team paint beneath an invitation and clears it when leaving Team", async () => {
-  // Given
-  await openJourney(`/teams/${entityId}`);
-  const fill = "Selected capsule fill: #C74750";
-  expect(await screen.findByText(fill)).toBeVisible();
-
-  // When
-  await act(() => router.push("/invitation"));
-
-  // Then
-  expect(screen.getByText("Invitation destination")).toBeVisible();
-  expect(
-    screen.getByText(fill, { includeHiddenElements: true }),
-  ).toBeOnTheScreen();
-
-  // When
-  await act(() => router.back());
-
-  // Then
-  expect(await screen.findByText(fill)).toBeVisible();
-
-  // When
-  await act(() => router.back());
-
-  // Then
-  expect(await screen.findByText("Search destination")).toBeVisible();
-  expect(screen.queryByText(fill, { includeHiddenElements: true })).toBeNull();
-});

@@ -2,9 +2,8 @@ import { homeHref } from "@/shared/native/home-href";
 import { ErrorState } from "@/shared/components/state-card";
 import { useIsFocused, useRouter } from "expo-router";
 import { useCallback, useEffect } from "react";
-import { SheetContent } from "@/shared/components/sheet";
 import {
-  SignInInvitationBody,
+  SignInInvitationCard,
   SignInInvitationLoading,
   SignInInvitationSheet,
 } from "../components/sign-in-invitation";
@@ -53,9 +52,7 @@ export function SignInInvitationScreen({
   if (!admitted) {
     return (
       <SignInInvitationSheet onClose={close}>
-        <SheetContent>
-          <ErrorState />
-        </SheetContent>
+        <ErrorState />
       </SignInInvitationSheet>
     );
   }
@@ -68,11 +65,10 @@ export function SignInInvitationScreen({
       {restoring ? (
         <SignInInvitationLoading />
       ) : (
-        <SignInInvitationBody
+        <SignInInvitationCard
           message={message}
           onSignIn={signIn.start}
           loading={signIn.pending}
-          presentation="sheet"
         />
       )}
     </SignInInvitationSheet>

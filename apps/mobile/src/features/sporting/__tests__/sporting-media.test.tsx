@@ -7,7 +7,7 @@ import {
   within,
 } from "@testing-library/react-native";
 import { useState } from "react";
-import { TextInput, View } from "react-native";
+import { TextInput } from "react-native";
 import { ThemeProvider } from "@/shared/theme/theme-provider";
 import { SportingMedia } from "../media";
 
@@ -66,7 +66,7 @@ it.each([
   },
 );
 
-it("shows the ordinary fallback and hides an already loaded halo until the logo is displayed", async () => {
+it("shows the ordinary fallback until the logo is displayed", async () => {
   // Given
   const identity = { name: "Volley des Rives" };
   await render(
@@ -74,12 +74,6 @@ it("shows the ordinary fallback and hides an already loaded halo until the logo 
       <SportingMedia
         identity={identity}
         uri="https://api.example.invalid/logos/team.png"
-        renderWithAtmosphere={(logo, atmosphere) => (
-          <View>
-            {atmosphere}
-            {logo}
-          </View>
-        )}
       />
     </ThemeProvider>,
   );
@@ -88,7 +82,6 @@ it("shows the ordinary fallback and hides an already loaded halo until the logo 
     busy: true,
   });
   const foreground = within(slot).getByTestId("sporting-logo-image");
-  const halo = screen.getByTestId("sporting-logo-atmosphere");
 
   // When
   await fireEvent(foreground, "load", {
@@ -96,14 +89,12 @@ it("shows the ordinary fallback and hides an already loaded halo until the logo 
       source: { url: "https://api.example.invalid/logos/team.png" },
     },
   });
-  await fireEvent(halo, "load");
 
   // Then
   expect(
     screen.getByRole("image", { name: `Logo : ${identity.name}`, busy: true }),
   ).toBeOnTheScreen();
   expect(within(slot).getByTestId("sporting-logo-fallback")).toBeVisible();
-  expect(halo).not.toBeVisible();
 
   // When
   await fireEvent(foreground, "display");
@@ -113,7 +104,6 @@ it("shows the ordinary fallback and hides an already loaded halo until the logo 
     screen.getByRole("image", { name: `Logo : ${identity.name}`, busy: false }),
   ).toBeOnTheScreen();
   expect(screen.queryByTestId("sporting-logo-fallback")).not.toBeOnTheScreen();
-  expect(screen.getByTestId("sporting-logo-atmosphere")).toBeVisible();
 });
 
 it("keeps a displayed logo and announces that it is stale after a failed reread", async () => {
@@ -195,17 +185,8 @@ it("retains caller content and ignores former events when an image source return
   function Card({ uri }: Readonly<{ uri: string }>) {
     return (
       <ThemeProvider>
-        <SportingMedia
-          identity={identity}
-          uri={uri}
-          renderWithAtmosphere={(logo, atmosphere) => (
-            <View>
-              {atmosphere}
-              {logo}
-              <CardDraft />
-            </View>
-          )}
-        />
+        <SportingMedia identity={identity} uri={uri} />
+        <CardDraft />
       </ThemeProvider>
     );
   }
@@ -218,8 +199,6 @@ it("retains caller content and ignores former events when an image source return
   // Native callbacks may already be queued when a former image view is detached.
   const staleDisplay = firstImage.props.onDisplay;
   const staleError = firstImage.props.onError;
-  const staleAtmosphereError = screen.getByTestId("sporting-logo-atmosphere")
-    .props.onError;
   await user.type(
     screen.getByLabelText("Brouillon de la carte"),
     "Texte conservé",
@@ -238,9 +217,6 @@ it("retains caller content and ignores former events when an image source return
   await act(() => {
     staleDisplay();
     staleError({ nativeEvent: { error: "Detached image failure" } });
-    staleAtmosphereError({
-      nativeEvent: { error: "Detached artwork failure" },
-    });
   });
 
   // Then
@@ -252,10 +228,6 @@ it("retains caller content and ignores former events when an image source return
   expect(
     within(currentSlot).getByTestId("sporting-logo-fallback"),
   ).toBeVisible();
-  expect(screen.getByTestId("sporting-logo-atmosphere")).toHaveProp("source", {
-    uri: firstUri,
-    cache: "reload",
-  });
   expect(screen.getByDisplayValue("Texte conservé")).toBeOnTheScreen();
 
   // When
@@ -271,43 +243,4 @@ it("retains caller content and ignores former events when an image source return
   expect(
     within(currentSlot).queryByTestId("sporting-logo-fallback"),
   ).toBeNull();
-});
-
-it("retains the logo when its optional atmosphere fails to decode", async () => {
-  // Given
-  const uri = "https://api.example.invalid/logos/team.png";
-  const identity = { name: "Volley des Rives" };
-  await render(
-    <ThemeProvider>
-      <SportingMedia
-        identity={identity}
-        uri={uri}
-        renderWithAtmosphere={(logo, halo) => (
-          <View>
-            {halo}
-            {logo}
-          </View>
-        )}
-      />
-    </ThemeProvider>,
-  );
-  const slot = screen.getByRole("image", { name: `Logo : ${identity.name}` });
-  await fireEvent(within(slot).getByTestId("sporting-logo-image"), "display");
-  const halo = screen.getByTestId("sporting-logo-atmosphere");
-  expect(halo).not.toBeVisible();
-
-  // When
-  await fireEvent(halo, "load");
-  expect(screen.getByTestId("sporting-logo-atmosphere")).toBeVisible();
-  await fireEvent(halo, "error", {
-    nativeEvent: { error: "Atmosphere decoding failed" },
-  });
-
-  // Then
-  expect(
-    screen.queryByTestId("sporting-logo-atmosphere"),
-  ).not.toBeOnTheScreen();
-  expect(
-    screen.getByRole("image", { name: `Logo : ${identity.name}`, busy: false }),
-  ).toBeOnTheScreen();
 });

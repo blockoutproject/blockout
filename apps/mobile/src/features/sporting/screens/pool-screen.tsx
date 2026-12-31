@@ -60,7 +60,6 @@ function PoolPage({
     data?.pool.pool.id ?? poolId,
     data !== undefined && mapVisited,
   );
-  const divisionColor = data?.pool.classification.division?.color;
   const tabs = [
     { id: "standings", label: "Classement" },
     { id: "upcoming", label: "À venir" },
@@ -72,7 +71,6 @@ function PoolPage({
       initialSceneSelected={tab === tabs[0].id}
       detail={pool}
       follow={initialFollow}
-      accent={divisionColor}
       header={<PageHeader title="La poule" />}
       loading={
         <SportingTabsLoading

@@ -13,27 +13,19 @@ import {
   DefaultTheme,
   ThemeProvider as NavigationThemeProvider,
 } from "expo-router";
-import {
-  appearanceColors,
-  membershipColors,
-  neutralContext,
-  type ContextColors,
-} from "./tokens";
+import { appearanceColors, neutralContext, type ContextColors } from "./tokens";
 
 /** Current presentation only: no stored preference, membership authority or sporting-color derivation. */
 export interface Theme {
   scheme: "light" | "dark";
   colors: typeof appearanceColors.light;
   context: ContextColors;
-  membership: typeof membershipColors.light;
-  proAccent: boolean;
   reducedMotion: boolean;
 }
 
-/** Owners supply current presentation inputs; unknown/inactive Pro is represented by the default false. */
+/** Owners can supply a sporting context without overriding system appearance. */
 export interface ThemeProviderProps extends PropsWithChildren {
   context?: { light: ContextColors; dark: ContextColors };
-  proAccent?: boolean;
 }
 
 const ThemeContext = createContext<Theme | null>(null);
@@ -42,7 +34,6 @@ const ThemeContext = createContext<Theme | null>(null);
 export function ThemeProvider({
   children,
   context = neutralContext,
-  proAccent = false,
 }: Readonly<ThemeProviderProps>) {
   const scheme = useColorScheme() === "dark" ? "dark" : "light";
   const colors = appearanceColors[scheme];
@@ -75,7 +66,6 @@ export function ThemeProvider({
     };
   }, []);
   useEffect(() => {
-    // Expo Blur samples this native background behind transparent target content.
     if (Platform.OS === "android") {
       void SystemUI.setBackgroundColorAsync(colors.canvas);
     }
@@ -86,11 +76,7 @@ export function ThemeProvider({
         scheme,
         colors,
         context: context[scheme],
-        proAccent,
         reducedMotion,
-        membership: proAccent
-          ? membershipColors.pro[scheme]
-          : membershipColors[scheme],
       }}
     >
       <NavigationThemeProvider

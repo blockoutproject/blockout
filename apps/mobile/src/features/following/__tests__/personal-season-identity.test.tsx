@@ -123,8 +123,8 @@ afterEach(async () => {
   jest.restoreAllMocks();
 });
 
-it("defers personal season reads until enabled and retains the selected season while paused", async () => {
-  // Given: the same account owner is mounted outside Home.
+it("defers personal season reads outside the two destinations and restores their shared choice on return", async () => {
+  // Given
   const user = userEvent.setup();
   const view = await fixture.render(
     <PersonalSeasonProvider enabled={false}>
@@ -166,6 +166,17 @@ it("defers personal season reads until enabled and retains the selected season w
   expect(mockFetch).toHaveBeenCalledTimes(reads);
   expect(screen.getByText(older.label)).toBeOnTheScreen();
   expect(screen.queryByText(newer.label)).not.toBeOnTheScreen();
+
+  // When
+  await view.rerender(
+    <PersonalSeasonProvider>
+      <SeasonChoice />
+    </PersonalSeasonProvider>,
+  );
+
+  // Then
+  await waitFor(() => expect(mockFetch).toHaveBeenCalledTimes(reads + 1));
+  expect(screen.getByText(older.label)).toBeOnTheScreen();
 });
 
 it("resets the personal season when the business UUID changes under the same native principal", async () => {

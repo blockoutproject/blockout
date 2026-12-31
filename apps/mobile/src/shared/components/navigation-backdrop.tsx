@@ -7,7 +7,10 @@ import {
 } from "react";
 import { Platform, StyleSheet, View } from "react-native";
 import { useSharedValue } from "react-native-reanimated";
-import { ScrollViewMarker } from "react-native-screens/experimental";
+import {
+  ScrollViewMarker,
+  type ScrollViewMarkerProps,
+} from "react-native-screens/experimental";
 import { PageScrollContext } from "./page-scroll-binding";
 import { stackScreenOptions } from "@/shared/native/stack-screen-options";
 import { useTheme } from "@/shared/theme/theme-provider";
@@ -20,11 +23,16 @@ export const NavigationSafeAreaContext = createContext(0);
 export const supportsScrollEdge =
   Platform.OS === "ios" && Number.parseInt(Platform.Version, 10) >= 26;
 
+export const NavigationEdgeContext = createContext<
+  ScrollViewMarkerProps["scrollEdgeEffects"]
+>(stackScreenOptions.scrollEdgeEffects);
+
 /** Apply the Stack edge policy when an iOS scroller mounts after the screen attaches. */
 export function NavigationScrollMarker({
   children,
-}: Readonly<{ children: ReactElement }>) {
-  const page = useContext(PageScrollContext);
+  horizontal,
+}: Readonly<{ children: ReactElement; horizontal?: boolean }>) {
+  const edge = useContext(NavigationEdgeContext);
   if (!supportsScrollEdge) {
     return children;
   }
@@ -32,7 +40,7 @@ export function NavigationScrollMarker({
     <ScrollViewMarker
       style={styles.fill}
       scrollEdgeEffects={
-        page?.scrollEdgeEffects ?? stackScreenOptions.scrollEdgeEffects
+        horizontal ? stackScreenOptions.scrollEdgeEffects : edge
       }
     >
       {children}

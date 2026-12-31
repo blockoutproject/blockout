@@ -255,7 +255,7 @@ it("preserves a published zero beside an unknown total and the official notation
   ).toBeOnTheScreen();
 });
 
-it("opens the exact match from either team, either score and the final notation", async () => {
+it("opens the exact match from every part of the card and announces both two-line names in full", async () => {
   // Given
   const match: MatchSummaryResponse = {
     ...matchDetail().match,
@@ -268,13 +268,15 @@ it("opens the exact match from either team, either score and the final notation"
       observedAt: "2026-09-19T12:00:00Z",
     },
   };
+  match.home.name = "Association sportive de la vallée et des deux rives";
   await renderMatch(match);
-
+  const names = [match.home.name, match.away.name].map((name) =>
+    screen.getByText(name),
+  );
   const surfaces = [
-    screen.getByRole("image", { name: "Logo absent : Home" }),
-    ...["Home", "Away", "3", "0", "Forfait"].map((text) =>
-      screen.getByText(text),
-    ),
+    screen.getByRole("image", { name: `Logo absent : ${match.home.name}` }),
+    ...names,
+    ...["3", "0", "Forfait"].map((text) => screen.getByText(text)),
   ];
   const user = userEvent.setup();
 
@@ -284,8 +286,12 @@ it("opens the exact match from either team, either score and the final notation"
   }
 
   // Then
+  for (const name of names) {
+    expect(name).toHaveProp("numberOfLines", 2);
+    expect(name).toHaveProp("minimumFontScale", 0.6);
+  }
   const link = screen.getByRole("link", {
-    name: "Ouvrir le match Home - Away, 3 à 0, Forfait",
+    name: `Ouvrir le match ${match.home.name} - ${match.away.name}, 3 à 0, Forfait`,
   });
   expect(screen.getAllByRole("link")).toEqual([link]);
   expect(mockPush.mock.calls).toEqual(

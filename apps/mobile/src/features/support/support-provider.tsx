@@ -7,6 +7,7 @@ import {
 import {
   findFocusedRoute,
   NavigationContext,
+  type InitialState,
 } from "expo-router/react-navigation";
 import {
   createContext,
@@ -130,7 +131,9 @@ export function SupportGesture({
       return;
     }
     pending.current = true;
-    const current = action ?? routeOrigin(pathname);
+    const current =
+      action ??
+      (pathname === "/season" ? seasonOrigin(state) : routeOrigin(pathname));
     void confirm({
       title: "Signaler cet écran ?",
       message:
@@ -145,4 +148,24 @@ export function SupportGesture({
   });
 
   return null;
+}
+
+/** Only the personal screen directly beneath the shared sheet can identify its opener. */
+function seasonOrigin(state: InitialState): SupportOrigin {
+  const index = state.index ?? 0;
+  const child = state.routes[index]?.state;
+  if (child) {
+    return seasonOrigin(child);
+  }
+  const previous = state.routes[index - 1];
+  const tabs = previous?.name === "(tabs)" ? previous.state : undefined;
+  const tab = tabs?.routes[tabs.index ?? 0]?.name;
+  const page = tabs && findFocusedRoute(tabs)?.name;
+  if (tab === "(home)" && page === "index") {
+    return { screen: "home", action: "season" };
+  }
+  if (tab === "(following)" && page === "following") {
+    return { screen: "following", action: "season" };
+  }
+  return routeOrigin("/season");
 }

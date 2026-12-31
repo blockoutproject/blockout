@@ -1,8 +1,9 @@
 import { StyleSheet, View } from "react-native";
 import { LoadingGroup } from "@/shared/components/loading-group";
-import { LogoSkeleton, Skeleton } from "@/shared/components/skeleton";
+import { Skeleton } from "@/shared/components/skeleton";
 import { tokens } from "@/shared/theme/tokens";
 import { useTheme } from "@/shared/theme/theme-provider";
+import { CalendarTeam } from "./calendar-team";
 import { calendarStyles } from "./calendar-styles";
 
 const { calendar } = tokens.sporting;
@@ -53,25 +54,14 @@ export function CalendarSkeleton() {
                 surface,
               ]}
             >
-              <TeamSkeleton />
+              <CalendarTeam identity={null} />
               <View style={styles.badge}>
                 <Skeleton width={54} height={28} />
               </View>
-              <TeamSkeleton />
+              <CalendarTeam identity={null} />
             </View>
           ))}
         </View>
-      </View>
-    </View>
-  );
-}
-
-function TeamSkeleton() {
-  return (
-    <View style={calendarStyles.team}>
-      <LogoSkeleton size={calendar.teamLogo} />
-      <View style={calendarStyles.teamName}>
-        <Skeleton width={84} height={13} />
       </View>
     </View>
   );

@@ -3,7 +3,7 @@ import { Platform, StyleSheet, Text } from "react-native";
 import { ArrowUpRight, type LucideIcon } from "lucide-react-native";
 import { useTheme } from "@/shared/theme/theme-provider";
 import { tokens } from "@/shared/theme/tokens";
-import { EntryRow } from "@/shared/components/entry-row";
+import { EntryRow, entryRowLayout } from "@/shared/components/entry-row";
 
 /** Preserves the effective phone's digits and leading plus without allowing dial-service instructions. */
 export function phoneDestination(value?: string): string | undefined {
@@ -52,8 +52,8 @@ function ContactHandoff({
       accessibilityRole={destination ? "link" : "text"}
       label={value ? `${label} : ${value}` : label}
       labelContent={
-        value && (
-          <>
+        value ? (
+          <Text style={[entryRowLayout.label, { color: colors.text }]}>
             <Text
               style={[
                 tokens.typography.metadata,
@@ -64,8 +64,8 @@ function ContactHandoff({
             </Text>
             {"\n"}
             <Text style={styles.value}>{value}</Text>
-          </>
-        )
+          </Text>
+        ) : undefined
       }
       icon={icon}
       disclosure={!!destination && !external}

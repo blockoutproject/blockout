@@ -1,2 +1,2 @@
-/** Route composition boundary for SDK-backed profile feedback and the native presentation host. */
-export { ProEntry } from "./components/pro-entry";
+/** Profile slots for the voluntary entry and current-account status. */
+export { ProEntry, ProStatus } from "./components/pro-entry";

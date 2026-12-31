@@ -20,7 +20,7 @@ import { router } from "expo-router";
 import { Alert, AppState, Text } from "react-native";
 import { SupportGesture, SupportProvider } from "@/features/support";
 import { shake } from "@/features/support/test-support/motion";
-import ClubRoute from "@/app/(ordinary)/(tabs)/(discovery,home,notifications,profile)/clubs/[clubId]";
+import ClubRoute from "@/app/(ordinary)/(tabs)/(discovery,following,home,profile)/clubs/[clubId]";
 import SupportLayout from "@/app/(recovery)/support/_layout";
 import { SupportScreen } from "@/features/support/screens/support-screen";
 import { AccessAdmissionProvider } from "@/features/access/queries/use-access-admission";

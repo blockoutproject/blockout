@@ -572,7 +572,7 @@ it("activates only the selected season after exact typed confirmation and acknow
   expect(
     screen.getByRole("header", { name: "Collectes de la saison" }),
   ).toBeOnTheScreen();
-  expect(screen.getByText("Active")).toBeOnTheScreen();
+  expect(await screen.findByText("Active")).toBeOnTheScreen();
   expect(
     screen.queryByRole("button", { name: "Clôturer la saison" }),
   ).not.toBeOnTheScreen();

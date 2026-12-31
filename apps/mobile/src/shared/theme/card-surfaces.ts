@@ -6,13 +6,9 @@ import {
 } from "./finishes";
 import { mixHex } from "./solid-foreground";
 
-/** Keep the artwork halo independent from the tint on the card behind it. */
+/** Neutral and division-tinted surfaces share a border and elevation. */
 export function cardSurfaces(dark: boolean, borderWidth: number) {
   const neutral = dark ? neutralSurface.dark : neutralSurface.light;
-  const reflection = dark
-    ? "#FFFFFF00 15%, #FFFFFF0A 45%, #FFFFFF04 59%, #FFFFFF00 80%"
-    : "#FFFFFF00 15%, #FFFFFF7F 45%, #FFFFFF3D 59%, #FFFFFF00 80%";
-  const shadow = dark ? "0px 4px 10px" : "0px 3px 9px";
   const nestedShadow = `0px 2px 6px ${dark ? "#00000038" : "#181C2E14"}`;
   const raised = {
     backgroundColor: neutral,
@@ -24,29 +20,6 @@ export function cardSurfaces(dark: boolean, borderWidth: number) {
   return {
     contextBorder(tone: string) {
       return tone + (dark ? "6B" : "4D");
-    },
-    identity(borderColor?: string) {
-      const tone = dark ? neutral : "#7891B3";
-      const edge =
-        borderColor ??
-        (dark
-          ? mixHex(tone, "#FFFFFF", 0.36) + "52"
-          : mixHex(tone, "#000000", 0.19) + "45");
-      const shadowColor = dark
-        ? mixHex(tone, "#000000", 0.9) + "63"
-        : mixHex(tone, "#151C30", 0.76) + "24";
-      return {
-        backgroundColor: neutral,
-        backgroundImage: [
-          `linear-gradient(137deg, ${reflection})`,
-          `linear-gradient(180deg, ${tone}${dark ? "21" : "1E"}, ${tone}10 59%)`,
-          !dark &&
-            "linear-gradient(137deg, #FFFFFF, #F4F7FC 38%, #FDFEFF 72%, #F1F5FB)",
-        ]
-          .filter(Boolean)
-          .join(", "),
-        boxShadow: `inset 0px 0px 0px 0.63px ${edge}, ${shadow} ${shadowColor}`,
-      };
     },
     date: {
       backgroundColor: neutral,

@@ -65,13 +65,7 @@ export const calendarStyles = StyleSheet.create({
   },
   team: {
     flex: 1,
-    alignSelf: "stretch",
     alignItems: "center",
     gap: tokens.spacing.tight,
-  },
-  teamName: {
-    flexGrow: 1,
-    justifyContent: "center",
-    minHeight: 2 * tokens.typography.calendarTeam.lineHeight,
   },
 });

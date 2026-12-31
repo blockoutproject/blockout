@@ -42,7 +42,7 @@ import {
   matchDetail,
   sportingId,
 } from "../test-support/consultation-data";
-import MatchRoute from "@/app/(ordinary)/(tabs)/(discovery,home,notifications,profile)/matches/[matchId]";
+import MatchRoute from "@/app/(ordinary)/(tabs)/(discovery,following,home,profile)/matches/[matchId]";
 import MatchDocumentRoute from "@/app/(ordinary)/match-document";
 
 jest.mock("@sentry/react-native", () => ({ captureException: jest.fn() }));

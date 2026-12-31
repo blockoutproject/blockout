@@ -33,7 +33,7 @@ import { mockPurchases } from "../test-support/native-purchases";
 import * as proSessionModule from "../pro-session";
 import { customerInfo, entitlement } from "../test-support/customer-info";
 import { prepareProNativeIO } from "../test-support/pro-harness";
-import { ProEntry } from "../components/pro-entry";
+import { ProEntry, ProStatus } from "../presentation";
 import { ProProvider } from "../pro-provider";
 
 jest.mock("expo-constants", () => ({
@@ -159,23 +159,49 @@ async function mount(content: React.ReactNode) {
   );
 }
 
+function Profile({ admitted = true }: Readonly<{ admitted?: boolean }>) {
+  return (
+    <ProProvider>
+      <ProfileScreen
+        admitted={admitted}
+        proEntry={<ProEntry />}
+        proStatus={<ProStatus />}
+      />
+    </ProProvider>
+  );
+}
+
+async function signIn() {
+  mockAccountId = "00000000-0000-4000-8000-000000000246";
+  const credentials = credentialsFor(`auth0|${mockAccountId}`);
+  mockAuth0.webAuth.mockResolvedValue(credentials);
+  mockAuth0.getCredentials.mockResolvedValue(credentials);
+  await act(() => account.signIn("https://api.example.invalid"));
+  await waitFor(() => expect(account.accountId).toBe(mockAccountId));
+}
+
+function expectSeparateStatus(label: string) {
+  expect(screen.getByText(/^Compte (gratuit|Pro)$/)).toHaveTextContent(label);
+  const entry = screen.getByRole("button", { name: "Blockout Pro" });
+  expect(entry).toHaveTextContent(/^Blockout\s*Pro$/);
+  expect(entry).not.toHaveAccessibilityValue({ text: label });
+}
+
 it("opens the guest Pro invitation from the admitted profile", async () => {
   // Given
-  await mount(
-    <ProProvider>
-      <ProfileScreen admitted proEntry={<ProEntry />} />
-    </ProProvider>,
-  );
+  await mount(<Profile />);
   await screen.findByText("Session: guest");
+
   // When
   const user = userEvent.setup();
   await user.press(screen.getByRole("button", { name: "Blockout Pro" }));
+
   // Then
   expect(mockRouter.push).toHaveBeenCalledWith({
     pathname: "/sign-in-invitation",
     params: { returnTo: "/" },
   });
-  expect(screen.getByText("Blockout Pro")).toBeOnTheScreen();
+  expect(screen.queryByText(/^Compte (gratuit|Pro)$/)).toBeNull();
   expect(
     screen.getByRole("link", { name: "Politique de confidentialité" }),
   ).toBeOnTheScreen();
@@ -191,9 +217,7 @@ it("keeps Pro and its direct invitation behind ordinary F12 admission", async ()
   // When
   await mount(
     <>
-      <ProProvider>
-        <ProfileScreen admitted={admitted} proEntry={<ProEntry />} />
-      </ProProvider>
+      <Profile admitted={admitted} />
       <SignInInvitationScreen admitted={admitted} message={message} />
     </>,
   );
@@ -223,6 +247,7 @@ it("requests dismissal of the price-free invitation without consulting native of
   expect(mockRouter.back).toHaveBeenCalledTimes(1);
   expect(mockRouter.replace).not.toHaveBeenCalled();
   expect(screen.getByText("Poule conservée")).toBeOnTheScreen();
+  expect(screen.getByText("Vos équipes, à vos côtés.")).toBeOnTheScreen();
   expect(screen.getByText(message)).toBeOnTheScreen();
   expect(screen.queryByText(/€|EUR|acheter|restaurer/i)).not.toBeOnTheScreen();
   expect(mockPurchases.getCustomerInfo).not.toHaveBeenCalled();
@@ -249,7 +274,7 @@ it("starts hosted sign-in without opening Pro and keeps the invitation on cancel
   expect(mockPurchases.getCustomerInfo).not.toHaveBeenCalled();
 });
 
-it("shows membership only from verified current-session rights and clears it when the native principal changes", async () => {
+it("keeps verified account status separate from the Profile entry", async () => {
   // Given
   jest.replaceProperty(
     proSessionModule,
@@ -263,41 +288,24 @@ it("shows membership only from verified current-session rights and clears it whe
     >();
   mockPurchases.getCustomerInfo.mockReturnValue(read.promise);
   try {
-    await mount(
-      <ProProvider>
-        <ProEntry />
-      </ProProvider>,
-    );
+    await mount(<Profile />);
     await screen.findByText("Session: authenticated");
-    mockAccountId = "00000000-0000-4000-8000-000000000246";
-    mockAuth0.webAuth.mockResolvedValue(
-      credentialsFor(`auth0|${mockAccountId}`),
-    );
-    mockAuth0.getCredentials.mockResolvedValue(
-      credentialsFor(`auth0|${mockAccountId}`),
-    );
-    mockAuth0.saveCredentials.mockResolvedValue();
-    await act(() => account.signIn("https://api.example.invalid"));
-    await waitFor(() =>
-      expect(account.accountId).toBe("00000000-0000-4000-8000-000000000246"),
-    );
+    await signIn();
     await waitFor(() =>
       expect(mockPurchases.getCustomerInfo).toHaveBeenCalledTimes(1),
     );
-    // Then: pending or unavailable evidence must not be presented as free membership.
-    expect(screen.queryByText("Compte gratuit")).not.toBeOnTheScreen();
-    expect(screen.queryByText("Compte Pro")).not.toBeOnTheScreen();
+
+    // Then
+    const entry = await screen.findByRole("button", { name: "Blockout Pro" });
+    expect(entry).toBeEnabled();
+    expect(screen.queryByText(/^Compte (gratuit|Pro)$/)).toBeNull();
+
     // When
     await act(() => read.resolve(inactive));
+
     // Then
-    expect(await screen.findByText("Compte gratuit")).toBeOnTheScreen();
-    expect(
-      screen.getByRole("button", {
-        name: "Blockout Pro",
-        value: { text: "Compte gratuit" },
-      }),
-    ).toBeOnTheScreen();
-    expect(screen.queryByText("Compte Pro")).not.toBeOnTheScreen();
+    expectSeparateStatus("Compte gratuit");
+
     // Given
     const right = entitlement();
     mockPurchases.getCustomerInfo.mockResolvedValue(
@@ -307,24 +315,12 @@ it("shows membership only from verified current-session rights and clears it whe
         verification: right.verification,
       }),
     );
+
     // When
-    await act(async () => {
-      await proSessionModule.proSession.refresh(account);
-    });
+    await act(() => proSessionModule.proSession.refresh(account));
+
     // Then
-    expect(await screen.findByText("Compte Pro")).toBeOnTheScreen();
-    expect(
-      screen.getByRole("button", {
-        name: "Blockout Pro",
-        value: { text: "Compte Pro" },
-      }),
-    ).toBeOnTheScreen();
-    expect(screen.queryByText("Compte gratuit")).not.toBeOnTheScreen();
-    // When
-    await act(() => account.clearCredentials());
-    // Then
-    expect(screen.queryByText("Compte Pro")).not.toBeOnTheScreen();
-    expect(screen.queryByText("Compte gratuit")).not.toBeOnTheScreen();
+    expectSeparateStatus("Compte Pro");
   } finally {
     await act(() => read.resolve(inactive));
   }
@@ -332,22 +328,9 @@ it("shows membership only from verified current-session rights and clears it whe
 
 it("keeps the signed-in profile after cancelled browser logout, then returns home after successful SDK logout", async () => {
   // Given
-  await mount(
-    <ProProvider>
-      <ProfileScreen admitted proEntry={<ProEntry />} />
-    </ProProvider>,
-  );
+  await mount(<Profile />);
   await screen.findByText("Session: guest");
-  mockAccountId = "00000000-0000-4000-8000-000000000246";
-  mockAuth0.webAuth.mockResolvedValue(credentialsFor(`auth0|${mockAccountId}`));
-  mockAuth0.getCredentials.mockResolvedValue(
-    credentialsFor(`auth0|${mockAccountId}`),
-  );
-  mockAuth0.saveCredentials.mockResolvedValue();
-  await act(() => account.signIn("https://api.example.invalid"));
-  await waitFor(() =>
-    expect(account.accountId).toBe("00000000-0000-4000-8000-000000000246"),
-  );
+  await signIn();
   mockAuth0.webAuthLogout
     .mockReset()
     .mockRejectedValueOnce({

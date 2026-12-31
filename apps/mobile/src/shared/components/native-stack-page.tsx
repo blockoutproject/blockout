@@ -11,7 +11,10 @@ import {
 import { stackScreenOptions } from "@/shared/native/stack-screen-options";
 import { useTheme } from "@/shared/theme/theme-provider";
 import { tokens } from "@/shared/theme/tokens";
-import { supportsScrollEdge } from "./navigation-backdrop";
+import {
+  NavigationEdgeContext,
+  supportsScrollEdge,
+} from "./navigation-backdrop";
 import { Page } from "./page";
 import { BackButton } from "./page-header";
 import { PageScrollContext } from "./page-scroll-binding";
@@ -48,6 +51,20 @@ function useScrollEdge() {
     };
   }, []);
   return opaque ? stackScreenOptions.scrollEdgeEffects : softEdge;
+}
+
+/** Fixed controls stay opaque. UIKit alone can soften the content of each mounted vertical list. */
+export function FixedNavigation({ children }: PropsWithChildren) {
+  const scrollEdgeEffects = useScrollEdge();
+  if (!supportsScrollEdge) {
+    return children;
+  }
+  return (
+    <NavigationEdgeContext value={scrollEdgeEffects}>
+      <Stack.Screen options={{ scrollEdgeEffects }} />
+      {children}
+    </NavigationEdgeContext>
+  );
 }
 
 /** The native bar owns the top safe area across list and feedback replacements. */
@@ -107,16 +124,17 @@ export function NativeStackPage({
           </Stack.Toolbar.View>
         </Stack.Toolbar>
       )}
-      <PageScrollContext
-        value={{
-          // UIKit softens the first line below the bar. Keep its clearance stable when transparency changes.
-          contentInset:
-            headerHeight + (supportsScrollEdge ? tokens.spacing.lg : 0),
-          scrollEdgeEffects,
-        }}
-      >
-        {children}
-      </PageScrollContext>
+      <NavigationEdgeContext value={scrollEdgeEffects}>
+        <PageScrollContext
+          value={{
+            // UIKit softens the first line below the bar. Keep its clearance stable when transparency changes.
+            contentInset:
+              headerHeight + (supportsScrollEdge ? tokens.spacing.lg : 0),
+          }}
+        >
+          {children}
+        </PageScrollContext>
+      </NavigationEdgeContext>
     </Page>
   );
 }

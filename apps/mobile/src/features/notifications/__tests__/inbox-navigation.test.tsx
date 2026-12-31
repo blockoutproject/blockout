@@ -19,15 +19,17 @@ import { GestureHandlerRootView } from "react-native-gesture-handler";
 import TabsLayout from "@/app/(ordinary)/(tabs)/_layout";
 import SharedTabLayout, {
   unstable_settings as sharedTabSettings,
-} from "@/app/(ordinary)/(tabs)/(discovery,home,notifications,profile)/_layout";
-import NotificationsRoute from "@/app/(ordinary)/(tabs)/(notifications)/notifications";
-import { SearchVisitProvider } from "@/features/discovery/forms/search-visit";
-import { sheetScreenOptions } from "@/shared/components/sheet";
+} from "@/app/(ordinary)/(tabs)/(discovery,following,home,profile)/_layout";
+import HomeLayout, {
+  unstable_settings as homeSettings,
+} from "@/app/(ordinary)/(tabs)/(home)/(personal)/_layout";
+import HomeRoute from "@/app/(ordinary)/(tabs)/(home)/(personal)";
+import NotificationsRoute from "@/app/(ordinary)/(tabs)/(home)/(personal)/notifications";
+import OrdinaryLayout from "@/app/(ordinary)/_layout";
 import SearchRoute from "@/app/(ordinary)/(tabs)/(discovery)/search";
 import SearchFiltersRoute from "@/app/(ordinary)/search/(sheets)/filters";
 import SearchChoiceRoute from "@/app/(ordinary)/search/(sheets)/choice";
-import MatchRoute from "@/app/(ordinary)/(tabs)/(discovery,home,notifications,profile)/matches/[matchId]";
-import { NotificationState } from "../state/notification-state";
+import MatchRoute from "@/app/(ordinary)/(tabs)/(discovery,following,home,profile)/matches/[matchId]";
 import { createQueryClient } from "@/shared/query/query-client";
 import { ThemeProvider } from "@/shared/theme/theme-provider";
 import { AccountSessionProvider } from "@/features/accounts/session/account-session-provider";
@@ -90,6 +92,7 @@ jest.mock("expo-constants", () => {
     __esModule: true,
     default: {
       ...actual.default,
+      easConfig: { projectId: "synthetic-project" },
       expoConfig: {
         ...actual.default.expoConfig,
         extra: {
@@ -160,10 +163,8 @@ function SessionRoutes({
       <AccessAdmissionProvider>
         <ProProvider>
           <AdvertisingProvider enabled privacy={privacy}>
-            <NotificationState>
-              <NativeResponses registration={registration} />
-              <Stack screenOptions={{ headerShown: false }} />
-            </NotificationState>
+            <NativeResponses registration={registration} />
+            <Stack screenOptions={{ headerShown: false }} />
           </AdvertisingProvider>
         </ProProvider>
       </AccessAdmissionProvider>
@@ -215,6 +216,7 @@ beforeEach(async () => {
     .mocked(Notifications.addNotificationResponseReceivedListener)
     .mockClear();
   jest.mocked(Notifications.clearLastNotificationResponse).mockClear();
+  jest.mocked(Notifications.getPermissionsAsync).mockClear();
   match = { match: { ...row.match }, documents: [], streamUrl };
   jest.replaceProperty(
     proSessionModule,
@@ -240,6 +242,21 @@ beforeEach(async () => {
       }
       if (path.endsWith("accounts/me")) {
         return Response.json(accountResponse({ accountId: row.id }));
+      }
+      if (path.endsWith("/follow-options")) {
+        return Response.json({ seasons: [] });
+      }
+      if (path.endsWith("/matches")) {
+        const params = new URL(url).searchParams;
+        return Response.json({
+          hasAvailableFollows: false,
+          calendar: {
+            category: params.get("category"),
+            timeZone: params.get("timeZone"),
+            evaluatedAt: row.createdAt,
+            days: [],
+          },
+        });
       }
       if (path.endsWith("sporting-search-options")) {
         return Response.json({
@@ -284,41 +301,35 @@ afterEach(async () => {
   jest.restoreAllMocks();
 });
 
-/** Production tab/search/inbox/match entries retain their owners; Home and profile are controlled destinations. */
-async function openInbox() {
+/** Home, Search, Notifications and Match use their production route owners. */
+async function openJourney(initialUrl = "/notifications") {
   return renderRouter(
     {
       _layout: Root,
-      "(ordinary)/_layout": () => (
-        <SearchVisitProvider>
-          <Stack screenOptions={{ headerShown: false }}>
-            <Stack.Screen
-              name="search/(sheets)/filters"
-              options={sheetScreenOptions}
-            />
-            <Stack.Screen
-              name="search/(sheets)/choice"
-              options={sheetScreenOptions}
-            />
-          </Stack>
-        </SearchVisitProvider>
-      ),
+      "(ordinary)/_layout": OrdinaryLayout,
+      "(ordinary)/(sheets)/season": () => null,
+      "(ordinary)/(sheets)/club-season": () => null,
+      "(ordinary)/sign-in-invitation": () => null,
       "(ordinary)/(tabs)/_layout": TabsLayout,
-      "(ordinary)/(tabs)/(discovery,home,notifications,profile)/_layout": {
+      "(ordinary)/(tabs)/(discovery,following,home,profile)/_layout": {
         default: SharedTabLayout,
         unstable_settings: sharedTabSettings,
       },
-      "(ordinary)/(tabs)/(home)/(personal)/_layout": () => <Stack />,
-      "(ordinary)/(tabs)/(home)/(personal)/index": () => <Text>Accueil</Text>,
+      "(ordinary)/(tabs)/(home)/(personal)/_layout": {
+        default: HomeLayout,
+        unstable_settings: homeSettings,
+      },
+      "(ordinary)/(tabs)/(home)/(personal)/index": HomeRoute,
+      "(ordinary)/(tabs)/(following)/following": () => <Text>Suivis</Text>,
       "(ordinary)/(tabs)/(discovery)/search": SearchRoute,
       "(ordinary)/search/(sheets)/filters": SearchFiltersRoute,
       "(ordinary)/search/(sheets)/choice": SearchChoiceRoute,
       "(ordinary)/(tabs)/(profile)/profile": () => <Text>Profil</Text>,
-      "(ordinary)/(tabs)/(notifications)/notifications": NotificationsRoute,
-      "(ordinary)/(tabs)/(discovery,home,notifications,profile)/matches/[matchId]":
+      "(ordinary)/(tabs)/(home)/(personal)/notifications": NotificationsRoute,
+      "(ordinary)/(tabs)/(discovery,following,home,profile)/matches/[matchId]":
         MatchRoute,
     },
-    { initialUrl: "/notifications" },
+    { initialUrl },
   );
 }
 
@@ -326,7 +337,7 @@ it.each([false, true])(
   "retains server reading after a detail failure with lost acknowledgement=%s",
   async (lost) => {
     // Given: real Router, F03 screen, privacy/session owners and generated F07 commands.
-    await openInbox();
+    await openJourney();
     await screen.findByRole("link", { name: /non lue$/ });
     privateClient.setQueryDefaults([], { retry: false });
     const ordinary = mockFetch.getMockImplementation();
@@ -360,7 +371,7 @@ it.each([false, true])(
       await screen.findByRole("link", { name: /- lue$/ }),
     ).toBeOnTheScreen();
     expect(
-      await screen.findByRole("button", { name: "Notifications" }),
+      await screen.findByRole("header", { name: "Notifications" }),
     ).toBeOnTheScreen();
     const commands = mockFetch.mock.calls.filter(
       ([, init]) => init.method === "PATCH",
@@ -393,15 +404,17 @@ it.each(["owner", "foreign", "guest"] as const)(
       if (path.endsWith(`/notifications/${row.id}`)) {
         return new Response(null, { status: 404 });
       }
-      if (path.endsWith("/notifications")) {
-        return Response.json({ notifications: [] });
-      }
       return ordinary(url, init);
     });
-    await openInbox();
+    await openJourney("/");
     if (actor === "guest") {
       await screen.findByRole("tab", { name: "Équipes" });
       await waitFor(() => expect(screen).toHavePathname("/search"));
+    } else {
+      await screen.findByRole("button", { name: "Notifications" });
+      await waitFor(() =>
+        expect(Notifications.getPermissionsAsync).toHaveBeenCalled(),
+      );
     }
     await waitFor(() =>
       expect(
@@ -456,11 +469,12 @@ it.each(["owner", "foreign", "guest"] as const)(
 
       // Then
       expect(
-        await screen.findByText("Rien de neuf pour l’instant"),
-      ).toBeOnTheScreen();
-      expect(
         await screen.findByRole("button", { name: "Notifications" }),
       ).toBeOnTheScreen();
+      expect(screen).toHavePathname("/");
+      expect(
+        mockFetch.mock.calls.some(([url]) => url.endsWith("/notifications")),
+      ).toBe(false);
     }
   },
 );
@@ -470,7 +484,7 @@ it("opens the current match's exact contributed stream destination from the inbo
   match.streamContributionId = "00000000-0000-4000-8000-000000000290";
   const open = jest.spyOn(Linking, "openURL").mockResolvedValue(undefined);
   const user = userEvent.setup();
-  await openInbox();
+  await openJourney();
 
   // When
   await user.press(await screen.findByRole("link", { name: /non lue$/ }));
@@ -488,8 +502,8 @@ it("presents a prepared ad on the first inbox match open while leaving a native 
   // Given
   const stream = jest.spyOn(Linking, "openURL").mockResolvedValue(undefined);
   const user = userEvent.setup();
-  await openInbox();
-  await screen.findByRole("link", { name: /^F\/P/ });
+  await openJourney();
+  await screen.findByRole("link", { name: /F\/P/ });
   await waitFor(() => expect(mockCreateAd).toHaveBeenCalledTimes(1));
   const ad = mockCreateAd.mock.results[0].value;
   await act(() => ad.emit(AdEventType.LOADED));
@@ -518,7 +532,7 @@ it("presents a prepared ad on the first inbox match open while leaving a native 
 
   // When
   await user.press(screen.getByRole("button", { name: "Retour" }));
-  await user.press(await screen.findByRole("link", { name: /^F\/P/ }));
+  await user.press(await screen.findByRole("link", { name: /F\/P/ }));
 
   // Then
   expect(ad.show).toHaveBeenCalledTimes(1);
@@ -536,7 +550,7 @@ it("offers no fictional stream opening when the current match has no link", asyn
   // Given
   delete match.streamUrl;
   const open = jest.spyOn(Linking, "openURL").mockResolvedValue(undefined);
-  await openInbox();
+  await openJourney();
   const user = userEvent.setup();
 
   // When
@@ -584,24 +598,22 @@ it("keeps showing replay availability until an ordinary inbox refresh", async ()
     }
     return ordinary(url, init);
   });
-  await openInbox();
+  await openJourney();
   const user = userEvent.setup();
   await screen.findByRole("link", {
-    name: /^Rediffusion disponible\./,
+    name: /Replay/,
   });
   linkWithdrawn = true;
 
   // When
-  await user.press(
-    screen.getByRole("link", { name: /^Rediffusion disponible\./ }),
-  );
+  await user.press(screen.getByRole("link", { name: /Replay/ }));
   await screen.findByRole("header", { name: "Informations" });
   await user.press(screen.getByRole("button", { name: "Retour" }));
 
   // Then: the destination used current link authority; the retained public wording refreshes independently.
   expect(
     await screen.findByRole("link", {
-      name: /^Rediffusion disponible\./,
+      name: /Replay/,
     }),
   ).toBeOnTheScreen();
   expect(screen).toHavePathname("/notifications");
@@ -613,18 +625,16 @@ it("keeps showing replay availability until an ordinary inbox refresh", async ()
   // Then
   expect(
     await screen.findByRole("link", {
-      name: /^Poule A\. Équipe A, Score domicile : 3\. Équipe B, Score extérieur : 1\./,
+      name: /^Équipe A - Équipe B, 3 à 1\./,
     }),
   ).toBeOnTheScreen();
-  expect(
-    screen.queryByRole("link", { name: /^Rediffusion disponible\./ }),
-  ).toBeNull();
+  expect(screen.queryByRole("link", { name: /Replay/ })).toBeNull();
   expect(screen.queryByText(/Le lien n’est plus disponible/)).toBeNull();
 });
 
 it("retains a public inbox row after destination refusal until ordinary refresh removes it", async () => {
   // Given: actual Router, F03/F07 queries and the original private client; only HTTP is controlled.
-  await openInbox();
+  await openJourney();
   const user = userEvent.setup();
   await screen.findByRole("link", { name: /non lue$/ });
   privateClient.setQueryDefaults([], { retry: false });
@@ -682,11 +692,11 @@ it("offers the current upcoming Match video after opening an earlier result noti
     timeZone: "Europe/Paris",
     observedAt: "2026-10-25T12:00:00Z",
   };
-  await openInbox();
+  await openJourney();
   const user = userEvent.setup();
 
   // When
-  await user.press(await screen.findByRole("link", { name: /^F\/P/ }));
+  await user.press(await screen.findByRole("link", { name: /F\/P/ }));
 
   // Then
   expect(screen).toHavePathname(`/matches/${row.match.id}`);
@@ -695,12 +705,38 @@ it("offers the current upcoming Match video after opening an earlier result noti
   ).toBeOnTheScreen();
 });
 
-it("keeps the notification tab without a counter after returning from the match destination", async () => {
+it("opens the bell with push denied and returns from Match through the inbox to Home", async () => {
   // Given
-  await openInbox();
+  await openJourney("/");
   const user = userEvent.setup();
-  await user.press(await screen.findByRole("link", { name: /non lue$/ }));
+  await waitFor(() =>
+    expect(Notifications.getPermissionsAsync).toHaveBeenCalled(),
+  );
+
+  // When
+  await user.press(await screen.findByRole("tab", { name: "Terminés" }));
+  await screen.findByRole("tab", { name: "Terminés", selected: true });
+  await user.press(screen.getByRole("button", { name: "Notifications" }));
+  await screen.findByRole("link", { name: /non lue$/ });
+
+  // Then
+  expect(screen).toHavePathname("/notifications");
+  expect(screen.queryByRole("button", { name: /Notifications/ })).toBeNull();
+  expect(
+    screen.getByRole("button", { name: "Accueil", selected: true }),
+  ).toBeOnTheScreen();
+  expect(mockFetch.mock.calls.some(([, init]) => init.method === "PATCH")).toBe(
+    false,
+  );
+
+  // When
+  await user.press(screen.getByText("Équipe B"));
   await screen.findByRole("header", { name: "Informations" });
+  await user.press(screen.getByRole("button", { name: "Retour" }));
+
+  // Then
+  expect(await screen.findByRole("link", { name: /- lue$/ })).toBeOnTheScreen();
+  expect(screen).toHavePathname("/notifications");
 
   // When
   await user.press(screen.getByRole("button", { name: "Retour" }));
@@ -709,18 +745,18 @@ it("keeps the notification tab without a counter after returning from the match 
   expect(
     await screen.findByRole("button", { name: "Notifications" }),
   ).toBeOnTheScreen();
-  expect(screen).toHavePathname("/notifications");
+  expect(screen).toHavePathname("/");
   expect(
-    screen.queryByRole("button", { name: /Notifications, .* non lues/ }),
-  ).toBeNull();
+    screen.getByRole("tab", { name: "Terminés", selected: true }),
+  ).toBeOnTheScreen();
 });
 
-it("routes a guest to public search without requesting a personal inbox or showing its tab", async () => {
+it("routes a guest to public search without requesting a personal inbox or showing the bell", async () => {
   // Given
   mockAuth0.hasValidCredentials.mockResolvedValue(false);
 
   // When
-  await openInbox();
+  await openJourney();
   await screen.findByRole("tab", { name: "Équipes" });
 
   // Then
@@ -737,7 +773,7 @@ it("routes a guest to public search without requesting a personal inbox or showi
 it("retains the public search visit through its native sheets and a bottom-tab return", async () => {
   // Given
   mockAuth0.hasValidCredentials.mockResolvedValue(false);
-  await openInbox();
+  await openJourney();
   await screen.findByRole("tab", { name: "Équipes" });
   const user = userEvent.setup();
   await user.press(await screen.findByRole("button", { name: "Filtres" }));
@@ -772,7 +808,12 @@ it("retains native in-flight pagination on tab return and allows explicit refres
   const newest = {
     ...row,
     id: "00000000-0000-4000-8000-000000000239",
-    title: "Nouvelle information sportive",
+    match: {
+      ...row.match,
+      home: { ...row.match.home, name: "Nantes" },
+      result: undefined,
+    },
+    title: "",
   };
   let firstPage = true;
   const ordinary = mockFetch.getMockImplementation();
@@ -795,20 +836,20 @@ it("retains native in-flight pagination on tab return and allows explicit refres
     }
     return Promise.resolve(Response.json({ notifications: [newest] }));
   });
-  await openInbox();
+  await openJourney();
   const user = userEvent.setup();
   await fireEvent(
-    await screen.findByRole("link", { name: /^F\/P/ }),
+    await screen.findByRole("link", { name: /F\/P/ }),
     "endReached",
   );
 
   // When
   await user.press(screen.getByRole("button", { name: "Profil" }));
   await waitFor(() => expect(screen).toHavePathname("/profile"));
-  await user.press(screen.getByRole("button", { name: "Notifications" }));
+  await user.press(screen.getByRole("button", { name: "Accueil" }));
 
   // Then: returning to an existing observer does not replace its in-flight native page.
-  expect(await screen.findByRole("link", { name: /^F\/P/ })).toBeOnTheScreen();
+  expect(await screen.findByRole("link", { name: /F\/P/ })).toBeOnTheScreen();
   await act(async () => delayed.resolve(Response.json({ notifications: [] })));
 
   // When
@@ -816,9 +857,9 @@ it("retains native in-flight pagination on tab return and allows explicit refres
 
   // Then
   expect(
-    await screen.findByRole("link", { name: /^Nouvelle information/ }),
+    await screen.findByRole("link", { name: /^Nantes/ }),
   ).toBeOnTheScreen();
-  expect(screen.queryByRole("link", { name: /^F\/P/ })).toBeNull();
+  expect(screen.queryByRole("link", { name: /F\/P/ })).toBeNull();
 });
 
 it("distinguishes append retry from failed refresh in the real inbox route", async () => {
@@ -826,7 +867,12 @@ it("distinguishes append retry from failed refresh in the real inbox route", asy
   const second = {
     ...row,
     id: "00000000-0000-4000-8000-000000000239",
-    title: "Une autre information sportive",
+    match: {
+      ...row.match,
+      home: { ...row.match.home, name: "Tours" },
+      result: undefined,
+    },
+    title: "",
   };
   let failAppend = true;
   let failRefresh = false;
@@ -850,10 +896,10 @@ it("distinguishes append retry from failed refresh in the real inbox route", asy
     }
     return Response.json({ notifications: [row], nextCursor: "same-boundary" });
   });
-  await openInbox();
+  await openJourney();
   privateClient.setQueryDefaults([], { retry: false });
   const first = await screen.findByRole("link", {
-    name: /^F\/P/,
+    name: /F\/P/,
   });
   const user = userEvent.setup();
 
@@ -864,7 +910,7 @@ it("distinguishes append retry from failed refresh in the real inbox route", asy
   expect(
     await screen.findByRole("button", { name: "Réessayer" }),
   ).toBeOnTheScreen();
-  expect(screen.getByRole("link", { name: /^F\/P/ })).toBeOnTheScreen();
+  expect(screen.getByRole("link", { name: /F\/P/ })).toBeOnTheScreen();
   await fireEvent(first, "endReached");
   expect(
     mockFetch.mock.calls.filter(([url]) =>
@@ -875,7 +921,7 @@ it("distinguishes append retry from failed refresh in the real inbox route", asy
   // When
   failAppend = false;
   await user.press(screen.getByRole("button", { name: "Réessayer" }));
-  await screen.findByRole("link", { name: /^Une autre information/ });
+  await screen.findByRole("link", { name: /^Tours/ });
   failRefresh = true;
   await fireEvent(screen.getByLabelText("Actualiser les données"), "refresh");
 
@@ -883,10 +929,8 @@ it("distinguishes append retry from failed refresh in the real inbox route", asy
   expect(
     await screen.findByRole("alert", { name: "Oups, une erreur est survenue" }),
   ).toBeOnTheScreen();
-  expect(screen.queryByRole("link", { name: /^F\/P/ })).toBeNull();
-  expect(
-    screen.queryByRole("link", { name: /^Une autre information/ }),
-  ).toBeNull();
+  expect(screen.queryByRole("link", { name: /F\/P/ })).toBeNull();
+  expect(screen.queryByRole("link", { name: /^Tours/ })).toBeNull();
   expect(screen.getByRole("button", { name: "Réessayer" })).toBeOnTheScreen();
   expect(
     mockFetch.mock.calls
@@ -901,7 +945,7 @@ it("retains every native tab action and its full accessible name with enlarged t
   jest
     .spyOn(Dimensions, "get")
     .mockReturnValue({ ...window, width: 320, fontScale: 2 });
-  await openInbox();
+  await openJourney();
   const user = userEvent.setup();
   await screen.findByRole("link", { name: /non lue$/ });
 
@@ -910,16 +954,17 @@ it("retains every native tab action and its full accessible name with enlarged t
   await waitFor(() => expect(screen).toHavePathname("/profile"));
   await user.press(screen.getByRole("button", { name: "Rechercher" }));
   await waitFor(() => expect(screen).toHavePathname("/search"));
-  await user.press(screen.getByRole("button", { name: "Notifications" }));
+  await user.press(screen.getByRole("button", { name: "Accueil" }));
 
   // Then
   expect(
     await screen.findByRole("button", {
-      name: "Notifications",
+      name: "Accueil",
       selected: true,
     }),
   ).toBeOnTheScreen();
-  expect(screen.getByRole("button", { name: "Accueil" })).toBeOnTheScreen();
+  expect(screen.getByRole("button", { name: "Suivis" })).toBeOnTheScreen();
+  expect(screen).toHavePathname("/notifications");
   expect(mockFetch.mock.calls.some(([, init]) => init.method === "PATCH")).toBe(
     false,
   );

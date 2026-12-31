@@ -30,7 +30,7 @@ export function formatSportingTime(
 }
 
 /** Extracts a Gregorian day with Intl's date-specific zone rules, including DST. */
-function dayInZone(instant: Date, timeZone: string): string {
+export function dayInZone(instant: Date, timeZone: string): string {
   const parts = new Intl.DateTimeFormat("en", {
     timeZone,
     calendar: "gregory",

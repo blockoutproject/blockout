@@ -60,6 +60,7 @@ export function SignInArtwork() {
           </View>
           <View style={styles.gap}>
             <AppVersionLabel
+              color={ink}
               onLayout={({ nativeEvent: { layout } }) =>
                 setVersionHeight(layout.height)
               }

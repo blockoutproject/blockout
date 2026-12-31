@@ -11,12 +11,10 @@ import { useEffect, useEffectEvent, useState } from "react";
 import { StyleSheet } from "react-native";
 
 import {
-  Page,
   PageContent,
   PageScrollView,
   pageContentStyle,
 } from "@/shared/components/page";
-import { PageHeader } from "@/shared/components/page-header";
 
 import { BottomContentSpacer } from "@/shared/components/bottom-content-inset";
 import { ListContinuation } from "@/shared/components/list-continuation";
@@ -24,7 +22,6 @@ import { ReloadButton } from "@/shared/components/reload-button";
 import { DataRefreshControl } from "@/shared/components/data-refresh-control";
 import { EmptyState } from "@/shared/components/state-card";
 import { ScreenState } from "@/shared/components/screen-state";
-import { ListSeparator } from "@/shared/components/list-separator";
 import { useActionFeedback } from "@/shared/components/action-feedback";
 import { useInboxQueries } from "../api/use-inbox-queries";
 import type { InboxOwner, InboxQueries } from "../api/inbox-queries";
@@ -44,6 +41,15 @@ import { useSportingNavigation } from "@/features/sporting/navigation";
 /** Matching-account readiness scopes private inbox data without delaying permitted public navigation. */
 export function NotificationsScreen() {
   const authority = useInboxQueries();
+  if (authority.queries) {
+    return (
+      <Inbox
+        key={`${authority.owner.subject}:${authority.owner.accountId}`}
+        owner={authority.owner}
+        queries={authority.queries}
+      />
+    );
+  }
   const { account, session } = authority;
   const authenticated = session.status === "authenticated";
   const pending =
@@ -64,33 +70,18 @@ export function NotificationsScreen() {
   } else if (pending) {
     feedback = <NotificationLoading />;
   }
-  if (!authority.queries) {
-    return (
-      <Page edges={["top", "left", "right"]} header={<NotificationsHeader />}>
-        <PageScrollView>
-          <FeedbackLayout>{feedback}</FeedbackLayout>
-        </PageScrollView>
-      </Page>
-    );
-  }
   return (
-    <Inbox
-      key={`${authority.owner.subject}:${authority.owner.accountId}`}
-      owner={authority.owner}
-      queries={authority.queries}
-    />
+    <PageScrollView>
+      <FeedbackLayout>{feedback}</FeedbackLayout>
+    </PageScrollView>
   );
-}
-
-function NotificationsHeader() {
-  return <PageHeader title="Notifications" back={false} />;
 }
 
 function notificationKey(item: NotificationItemProps["notification"]) {
   return item.id;
 }
 
-/** Native growing list with a fully named, one-line page title; read and match navigation settle independently in their existing owners. */
+/** Read acknowledgment and Match navigation settle independently for the current account. */
 function Inbox({
   owner,
   queries,
@@ -216,53 +207,51 @@ function Inbox({
   }
 
   return (
-    <Page edges={["top", "left", "right"]} header={<NotificationsHeader />}>
-      <PageList
-        alwaysBounceVertical={rows.length > 0}
-        data={rows}
-        maintainVisibleContentPosition={false}
-        reveal={{ presentation }}
-        onEndReached={() => {
-          if (!query.isError) {
-            void loadMore();
-          }
-        }}
-        keyExtractor={notificationKey}
-        ItemSeparatorComponent={ListSeparator}
-        contentContainerStyle={
-          rows.length || continuationFailed || query.isFetchingNextPage
-            ? pageContentStyle
-            : styles.empty
+    <PageList
+      alwaysBounceVertical={rows.length > 0}
+      data={rows}
+      maintainVisibleContentPosition={false}
+      reveal={{ presentation }}
+      onEndReached={() => {
+        if (!query.isError) {
+          void loadMore();
         }
-        refreshControl={
-          // Android wraps the scroller here; keep its native ref stable through loading and errors.
-          <DataRefreshControl
-            onRefresh={refresh}
-            enabled={rows.length > 0}
-            fetching={query.isFetching}
+      }}
+      keyExtractor={notificationKey}
+      contentContainerStyle={
+        rows.length || continuationFailed || query.isFetchingNextPage
+          ? pageContentStyle
+          : styles.empty
+      }
+      refreshControl={
+        // Android wraps the scroller here; keep its native ref stable through loading and errors.
+        <DataRefreshControl
+          onRefresh={refresh}
+          enabled={rows.length > 0}
+          fetching={query.isFetching}
+        />
+      }
+      ListEmptyComponent={emptyContent() ?? undefined}
+      ListFooterComponent={
+        <>
+          <ListContinuation
+            loading={query.isFetchingNextPage}
+            failed={continuationFailed}
+            disabled={query.isFetching}
+            onRetry={() => void loadMore()}
           />
-        }
-        ListEmptyComponent={emptyContent() ?? undefined}
-        ListFooterComponent={
-          <>
-            <ListContinuation
-              loading={query.isFetchingNextPage}
-              failed={continuationFailed}
-              disabled={query.isFetching}
-              onRetry={() => void loadMore()}
-            />
-            <BottomContentSpacer />
-          </>
-        }
-        renderItem={({ item }) => (
-          <NotificationItem
-            notification={item}
-            pending={command.isPending && command.variables === item.id}
-            onPress={() => openNotification(item)}
-          />
-        )}
-      />
-    </Page>
+          <BottomContentSpacer />
+        </>
+      }
+      renderItem={({ item, index }) => (
+        <NotificationItem
+          notification={item}
+          previousCreatedAt={rows[index - 1]?.createdAt}
+          pending={command.isPending && command.variables === item.id}
+          onPress={() => openNotification(item)}
+        />
+      )}
+    />
   );
 }
 

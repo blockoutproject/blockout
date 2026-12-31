@@ -54,18 +54,13 @@ async function request(signal?: AbortSignal) {
   return { signal };
 }
 
-/** Shares the real choice and query boundary through selection controls; full list/calendar integration is tested with Home. */
+/** Exercises the choice and query boundary; real destinations are covered in personal-screen. */
 function PersonalProbe({ enabled = true }: Readonly<{ enabled?: boolean }>) {
   const season = usePersonalSeason(owner, request, enabled);
-  const [tab, setTab] = useState("upcoming");
+  const [type, setType] = useState<"team" | "pool">("team");
   const [choicesOpen, setChoicesOpen] = useState(false);
   const list = useInfiniteQuery({
-    ...createFollowListOptions(
-      owner,
-      request,
-      tab === "following" ? "pool" : "team",
-      season.seasonId,
-    ),
+    ...createFollowListOptions(owner, request, type, season.seasonId),
     enabled: enabled && Boolean(season.options.data),
   });
 
@@ -77,8 +72,7 @@ function PersonalProbe({ enabled = true }: Readonly<{ enabled?: boolean }>) {
   }
   return (
     <>
-      <Button label="Terminés" onPress={() => setTab("completed")} />
-      <Button label="Suivis" onPress={() => setTab("following")} />
+      <Button label="Poules" onPress={() => setType("pool")} />
       <PersonalSeasonSelector
         options={season.options.data}
         seasonId={season.seasonId}
@@ -155,7 +149,7 @@ afterEach(async () => {
   jest.restoreAllMocks();
 });
 
-it("shares one retained choice across all three tabs and both generated list selections", async () => {
+it("shares one retained choice across both generated list selections", async () => {
   // Given
   const user = userEvent.setup();
   await mount();
@@ -164,8 +158,7 @@ it("shares one retained choice across all three tabs and both generated list sel
   // When
   await user.press(screen.getByRole("button", { name: "Saison des suivis" }));
   await user.press(screen.getByRole("radio", { name: newer.label }));
-  await user.press(screen.getByRole("button", { name: "Terminés" }));
-  await user.press(screen.getByRole("button", { name: "Suivis" }));
+  await user.press(screen.getByRole("button", { name: "Poules" }));
 
   // Then
   await screen.findByText("Loaded");
@@ -203,7 +196,7 @@ it("omits seasonId for All seasons and resets to the latest successful proposed 
   );
   expect(
     screen.getByRole("button", { name: "Saison des suivis" }),
-  ).toHaveAccessibilityValue({ text: "Toutes saisons" });
+  ).toHaveAccessibilityValue({ text: "Toutes les saisons" });
 
   // When
   await user.press(screen.getByRole("button", { name: "Saison des suivis" }));
@@ -272,7 +265,7 @@ it.each(["empty", "default"])(
       expect(
         screen.getByRole("button", { name: "Saison des suivis" }),
       ).toHaveAccessibilityValue({
-        text: fallback === "empty" ? "Toutes saisons" : newer.label,
+        text: fallback === "empty" ? "Toutes les saisons" : newer.label,
       }),
     );
   },

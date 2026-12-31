@@ -1,7 +1,6 @@
 import { Image } from "expo-image";
-import { ArtworkHalo } from "@/shared/components/artwork-halo";
 import { ImageFallback } from "@/shared/components/image-fallback";
-import { useEffect, type ReactNode } from "react";
+import { useEffect } from "react";
 import { StyleSheet, View } from "react-native";
 import type { SportingIdentityResponse } from "../../../.generated/schemas/index.zod";
 import { useNativeImageLifecycle } from "@/shared/images/use-native-image-lifecycle";
@@ -26,8 +25,6 @@ export interface SportingMediaProps {
   themedFallback?: boolean;
   /** A native map marker snapshots its child after the fallback or decoded image is committed. */
   onArtworkSettled?: () => void;
-  /** The owner places both layers. A failed sharp source withdraws its decoration as well. */
-  renderWithAtmosphere?: (logo: ReactNode, atmosphere: ReactNode) => ReactNode;
 }
 
 /** Keeps the readable plate in place until the native foreground has drawn. */
@@ -42,7 +39,6 @@ export function SportingMedia({
   pendingPlaceholder = "fallback",
   themedFallback = false,
   onArtworkSettled,
-  renderWithAtmosphere,
 }: Readonly<SportingMediaProps>) {
   const { colors } = useTheme();
   const image = useNativeImageLifecycle(uri, readRevision);
@@ -68,7 +64,7 @@ export function SportingMedia({
   const imageSize = size / Math.SQRT2;
   const showSkeleton = busy && pendingPlaceholder === "skeleton";
   // Updating the slot's accessibility state keeps Expo Image's native props stable after display.
-  const logo = (
+  return (
     <View
       accessible
       accessibilityRole="image"
@@ -130,11 +126,6 @@ export function SportingMedia({
       )}
     </View>
   );
-  if (!renderWithAtmosphere) {
-    return logo;
-  }
-  const halo = available ? <ArtworkHalo uri={uri} visible={displayed} /> : null;
-  return renderWithAtmosphere(logo, halo);
 }
 
 const styles = StyleSheet.create({

@@ -5,7 +5,7 @@ import { Stack } from "expo-router";
 export const unstable_settings = {
   anchor: "search",
   home: { anchor: "(personal)" },
-  notifications: { anchor: "notifications" },
+  following: { anchor: "following" },
   profile: { anchor: "profile" },
 };
 

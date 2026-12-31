@@ -2,7 +2,7 @@ import { useContext, type ReactNode } from "react";
 import { ChevronRight } from "lucide-react-native";
 import { StyleSheet, Text, View } from "react-native";
 import Animated from "react-native-reanimated";
-import { SportingAction } from "./sporting-action";
+import { IdentityJunction } from "@/shared/components/identity-junction";
 import type {
   SportingClassificationResponse,
   SportingIdentityResponse,
@@ -54,7 +54,7 @@ export function SportingTabs({
   ].filter(Boolean);
   const backgroundImage =
     kind === "club"
-      ? colors.sporting.club
+      ? colors.identityGradient
       : division && colors.sporting.division;
   const ink = division ? colors.sporting.ink : colors.text;
   const attributeColor = division ? colors.sporting.attribute : colors.subtle;
@@ -172,7 +172,7 @@ export function SportingTabs({
             </SportingLink>
           )}
           <View style={follow ? !clubId && styles.beforeFollow : styles.level}>
-            <SportingAction compact>{follow}</SportingAction>
+            <IdentityJunction compact>{follow}</IdentityJunction>
           </View>
         </Animated.View>
       }
@@ -236,5 +236,5 @@ const styles = StyleSheet.create({
   },
   linkLabel: { flexShrink: 1, transform: tokens.slant },
   beforeFollow: { marginTop: tokens.sporting.identity.followGap },
-  level: { marginTop: tokens.spacing["2xl"] },
+  level: { marginTop: tokens.layout.identity.gap },
 });

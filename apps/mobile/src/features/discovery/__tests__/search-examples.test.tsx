@@ -23,7 +23,7 @@ import {
 } from "@testing-library/react-native";
 import { SearchJourneyLayout } from "../test-support/search-journey-layout";
 import { SearchScreen } from "../screens/search-screen";
-import ClubRoute from "@/app/(ordinary)/(tabs)/(discovery,home,notifications,profile)/clubs/[clubId]";
+import ClubRoute from "@/app/(ordinary)/(tabs)/(discovery,following,home,profile)/clubs/[clubId]";
 import { SearchFilters } from "../components/search-filters";
 import { SearchFilterChoice } from "../components/search-filter-choice";
 import { AccountFeedbackProvider } from "@/features/accounts/test-support/account-feedback-provider";

@@ -38,7 +38,7 @@ import { initializeSentry } from "@/shared/observability/sentry";
 import { ThemeProvider, useTheme } from "@/shared/theme/theme-provider";
 import { ActionFeedbackProvider } from "@/shared/components/action-feedback";
 import { hasReadError } from "@/shared/components/read-feedback";
-import { ProProvider, usePro } from "@/features/pro";
+import { ProProvider } from "@/features/pro";
 import {
   DiscoveryProvider,
   useDiscovery,
@@ -115,22 +115,21 @@ function Navigation({
   );
 }
 
-/** Projects membership into the theme and starts advertising in ordinary content. */
-function ThemedNavigation({
+/** Starts advertising and native purchase presentation under ordinary admission. */
+function ProNavigation({
   registration,
   privacy,
 }: Readonly<{
   registration: PushRegistration;
   privacy: ReturnType<typeof createInstallationAdvertisingPrivacy>;
 }>) {
-  const { state } = usePro();
   const session = useAccountSession();
   const discovery = useDiscovery();
   const [rootGroup] = useSegments();
   const presentation = useAnnouncementPresentation();
   const access = useAccessAdmission();
   return (
-    <ThemeProvider proAccent={state.status === "active"}>
+    <ProProvider presentationEnabled={access.ordinary}>
       <ActionFeedbackProvider scopeKey={session.subject ?? "guest"}>
         <AdvertisingProvider
           enabled={discovery.complete && rootGroup === "(ordinary)"}
@@ -160,21 +159,6 @@ function ThemedNavigation({
           {presentation?.reader}
         </AdvertisingProvider>
       </ActionFeedbackProvider>
-    </ThemeProvider>
-  );
-}
-
-function ProNavigation({
-  registration,
-  privacy,
-}: Readonly<{
-  registration: PushRegistration;
-  privacy: ReturnType<typeof createInstallationAdvertisingPrivacy>;
-}>) {
-  const access = useAccessAdmission();
-  return (
-    <ProProvider presentationEnabled={access.ordinary}>
-      <ThemedNavigation registration={registration} privacy={privacy} />
     </ProProvider>
   );
 }
@@ -200,28 +184,28 @@ function RootLayout() {
           <ApplicationAccessProvider>
             <DiscoveryProvider>
               <ConfirmationVisibility value={{ visible, setVisible }}>
-                <AccountSessionProvider
-                  removePushRegistration={registration.remove}
-                  abandonPushRegistration={registration.abandon}
-                  fallback={
-                    <ThemeProvider>
+                <ThemeProvider>
+                  <AccountSessionProvider
+                    removePushRegistration={registration.remove}
+                    abandonPushRegistration={registration.abandon}
+                    fallback={
                       <ActionFeedbackProvider scopeKey="startup">
                         <StartupAccessGate />
                       </ActionFeedbackProvider>
-                    </ThemeProvider>
-                  }
-                >
-                  <AccessAdmissionProvider>
-                    <SupportProvider>
-                      <AnnouncementProvider privacy={privacy}>
-                        <ProNavigation
-                          registration={registration}
-                          privacy={privacy}
-                        />
-                      </AnnouncementProvider>
-                    </SupportProvider>
-                  </AccessAdmissionProvider>
-                </AccountSessionProvider>
+                    }
+                  >
+                    <AccessAdmissionProvider>
+                      <SupportProvider>
+                        <AnnouncementProvider privacy={privacy}>
+                          <ProNavigation
+                            registration={registration}
+                            privacy={privacy}
+                          />
+                        </AnnouncementProvider>
+                      </SupportProvider>
+                    </AccessAdmissionProvider>
+                  </AccountSessionProvider>
+                </ThemeProvider>
               </ConfirmationVisibility>
             </DiscoveryProvider>
           </ApplicationAccessProvider>

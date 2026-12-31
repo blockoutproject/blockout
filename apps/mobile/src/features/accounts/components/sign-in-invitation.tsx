@@ -3,34 +3,91 @@ import { ChevronRight, X } from "lucide-react-native";
 import type { PropsWithChildren } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import { Button } from "@/shared/components/button";
-import { LoadingGroup } from "@/shared/components/loading-group";
 import { ButtonSkeleton } from "@/shared/components/button-skeleton";
 import { IconButton } from "@/shared/components/icon-button";
-import { Surface } from "@/shared/components/surface";
+import { LoadingGroup } from "@/shared/components/loading-group";
+import { SheetContent, SheetViewport } from "@/shared/components/sheet";
 import { Skeleton } from "@/shared/components/skeleton";
-import { SheetViewport } from "@/shared/components/sheet";
 import { useTheme } from "@/shared/theme/theme-provider";
 import { tokens } from "@/shared/theme/tokens";
 import { signInAppearance } from "./sign-in-appearance";
-import { SignInBackdrop } from "./sign-in-backdrop";
 
-const sceneHeight = 160;
-const sceneAspectRatio = 343 / 176.42;
-const sheetHeroPadding = tokens.spacing["2xl"];
-
-interface SignInInvitationBodyProps extends PropsWithChildren {
-  message: string;
+interface SignInInvitationProps {
+  title?: string;
+  message?: string;
   onSignIn(): void;
   label?: string;
   loading?: boolean;
 }
 
-/** Uses the native sheet as the invitation surface, keeping its close control outside the decorative artwork. */
+/** One inline card for Profile, protected actions and account recovery. The caller owns the session. */
+export function SignInInvitationCard({
+  title = "Vos équipes, à vos côtés.",
+  message,
+  onSignIn,
+  label = "Se connecter",
+  loading = false,
+}: Readonly<SignInInvitationProps>) {
+  const { colors, scheme } = useTheme();
+  return (
+    <View
+      style={[
+        styles.invitation,
+        {
+          backgroundColor: scheme === "light" ? colors.subtle : colors.surface,
+        },
+      ]}
+    >
+      <View aria-hidden style={styles.artwork}>
+        <View style={[styles.backdrop, { backgroundColor: colors.text }]} />
+        <Image
+          source={require("../../../../assets/accounts/invitation-title.svg")}
+          tintColor={colors.onAccent}
+          style={styles.title}
+          contentFit="contain"
+        />
+        <Image
+          source={signInAppearance[scheme].athlete}
+          style={styles.athlete}
+          contentFit="contain"
+        />
+      </View>
+      <View style={styles.content}>
+        <View style={styles.copy}>
+          <Text
+            style={[
+              tokens.typography.profileInvitation,
+              { color: colors.text },
+            ]}
+          >
+            {title}
+          </Text>
+          {message && (
+            <Text
+              style={[tokens.typography.body, { color: colors.secondaryText }]}
+            >
+              {message}
+            </Text>
+          )}
+        </View>
+        <Button
+          label={label}
+          onPress={onSignIn}
+          loading={loading}
+          trailingIcon={ChevronRight}
+          fullWidth
+        />
+      </View>
+    </View>
+  );
+}
+
+/** Keep the sheet dismissal separate from the shared card and its primary action. */
 export function SignInInvitationSheet({
   onClose,
   children,
 }: Readonly<PropsWithChildren<{ onClose(): void }>>) {
-  const { scheme } = useTheme();
+  const { colors } = useTheme();
   return (
     <SheetViewport>
       <View style={styles.close}>
@@ -38,20 +95,21 @@ export function SignInInvitationSheet({
           <X
             accessible={false}
             size={tokens.size.icon.lg}
-            color={signInAppearance[scheme].ink}
+            color={colors.icon}
           />
         </IconButton>
       </View>
-      {children}
+      <SheetContent>{children}</SheetContent>
     </SheetViewport>
   );
 }
 
-/** Reserves the known invitation card while session restoration decides whether guest actions may be exposed. */
 export function SignInInvitationLoading() {
   return (
     <LoadingGroup label="Chargement de la connexion">
-      <Skeleton height={sceneHeight + 2 * sheetHeroPadding} shape="rectangle" />
+      <View style={styles.artwork}>
+        <Skeleton height="100%" shape="rectangle" />
+      </View>
       <View style={styles.content}>
         <Skeleton />
         <Skeleton width="70%" />
@@ -61,116 +119,48 @@ export function SignInInvitationLoading() {
   );
 }
 
-/** Renders the approved invitation without imposing a modal, navigation or session owner. */
-export function SignInInvitationCard(
-  props: Readonly<SignInInvitationBodyProps>,
-) {
-  return (
-    <Surface raised style={styles.card}>
-      <SignInInvitationBody {...props} />
-    </Surface>
-  );
-}
-
-export function SignInInvitationBody({
-  message,
-  onSignIn,
-  label = "Se connecter",
-  loading = false,
-  presentation = "card",
-  children,
-}: Readonly<SignInInvitationBodyProps & { presentation?: "card" | "sheet" }>) {
-  const { colors, scheme } = useTheme();
-  const { athlete, ink } = signInAppearance[scheme];
-  const inSheet = presentation === "sheet";
-  return (
-    <>
-      <View
-        accessible={false}
-        importantForAccessibility="no-hide-descendants"
-        style={[styles.hero, inSheet && styles.sheetHero]}
-      >
-        <SignInBackdrop />
-        <View style={styles.illustration}>
-          <View style={styles.scene}>
-            <Image
-              source={require("../../../../assets/accounts/invitation-title.svg")}
-              tintColor={ink}
-              style={styles.title}
-              contentFit="contain"
-            />
-            <Image
-              source={athlete}
-              style={[styles.athlete, inSheet && styles.sheetAthlete]}
-              contentFit="contain"
-            />
-          </View>
-        </View>
-      </View>
-      <View style={styles.content}>
-        <Text style={[tokens.typography.strong, { color: colors.text }]}>
-          {message}
-        </Text>
-        {children}
-        <Button
-          label={label}
-          loading={loading}
-          fullWidth
-          trailingIcon={ChevronRight}
-          onPress={onSignIn}
-        />
-      </View>
-    </>
-  );
-}
-
 const styles = StyleSheet.create({
-  card: {
-    alignSelf: "stretch",
-    padding: 0,
-    gap: 0,
-  },
   close: {
     position: "absolute",
     top: tokens.spacing.sm,
     right: tokens.spacing.sm,
-    zIndex: 2,
-  },
-  hero: {
-    paddingVertical: tokens.spacing.md,
-    alignItems: "center",
-    justifyContent: "center",
     zIndex: 1,
   },
-  sheetHero: { paddingVertical: sheetHeroPadding },
-  // The title centers vertically; the athlete keeps its independent top clearance and lower overflow.
-  illustration: {
+  invitation: { alignSelf: "stretch", borderRadius: tokens.radius.invitation },
+  // Keep the athlete's transparent margins and overhang proportional to the 343-point scene.
+  artwork: {
+    alignSelf: "center",
     width: "100%",
-    maxWidth: sceneHeight * sceneAspectRatio,
+    maxWidth: 343,
+    aspectRatio: 343 / 214.4,
   },
-  // Resolve the available width before applying the aspect ratio, including a narrower card.
-  scene: {
-    width: "100%",
-    aspectRatio: sceneAspectRatio,
-    justifyContent: "center",
+  backdrop: {
+    position: "absolute",
+    top: "14.5%",
+    bottom: "14.5%",
+    left: "6.2%",
+    right: "6.2%",
+    borderRadius: tokens.radius.lg,
+    transform: tokens.slant,
   },
   title: {
-    marginLeft: "4.3275%",
-    width: "54.5863%",
-    aspectRatio: 187.2309 / 178.6349,
+    position: "absolute",
+    left: "13%",
+    top: "22.67%",
+    width: "37.5%",
+    aspectRatio: 128.6 / 122.7,
   },
   athlete: {
     position: "absolute",
-    left: "50.1237%",
-    top: "-11%",
-    width: "46.5%",
+    left: "41%",
+    top: "-3.87%",
+    width: "47.94%",
     aspectRatio: 2 / 3,
-    zIndex: 1,
   },
-  sheetAthlete: { width: "49.5%" },
   content: {
     padding: tokens.spacing.lg,
-    paddingTop: tokens.spacing.md,
-    gap: tokens.spacing.md,
+    paddingTop: 14,
+    gap: tokens.spacing.lg,
   },
-} as const);
+  copy: { gap: tokens.spacing.sm },
+});

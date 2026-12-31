@@ -1,25 +1,28 @@
-import { NoAvailableFollows } from "./no-available-follows";
-import { PageList } from "@/shared/components/page-list";
-import { useContentReveal } from "@/shared/components/content-reveal";
-import { useEffect, useState, type ReactNode } from "react";
 import { useInfiniteQuery } from "@tanstack/react-query";
-import { ChevronUp } from "lucide-react-native";
-import { DisclosureChevron } from "@/shared/components/disclosure-chevron";
-import { Pressable, StyleSheet, Text, View } from "react-native";
-import Animated, {
-  Easing,
-  ReduceMotion,
-  useAnimatedStyle,
-  useSharedValue,
-  withTiming,
-  type SharedValue,
-} from "react-native-reanimated";
-import { scheduleOnRN } from "react-native-worklets";
-import { PageScrollView } from "@/shared/components/page";
+import { useState } from "react";
+import { StyleSheet } from "react-native";
+import type {
+  PoolSummaryResponse,
+  TeamSummaryResponse,
+} from "../../../../.generated/schemas/index.zod";
+import { useSportingNavigation } from "@/features/sporting/navigation";
+import {
+  SportingRow,
+  SportingRowSeparator,
+  SportingRowsLoading,
+} from "@/features/sporting/sporting-row";
+import {
+  poolRow,
+  sportingRowKey,
+  teamRow,
+} from "@/features/sporting/sporting-row-data";
 import type { ApiFetchOptions } from "@/shared/api/api-fetch";
 import { BottomContentSpacer } from "@/shared/components/bottom-content-inset";
+import { useContentReveal } from "@/shared/components/content-reveal";
 import { DataRefreshControl } from "@/shared/components/data-refresh-control";
 import { ListContinuation } from "@/shared/components/list-continuation";
+import { PageScrollView, pageContentStyle } from "@/shared/components/page";
+import { PageList } from "@/shared/components/page-list";
 import { hasReadError, ReadFeedback } from "@/shared/components/read-feedback";
 import { ScreenState } from "@/shared/components/screen-state";
 import {
@@ -27,166 +30,50 @@ import {
   uniquePageRows,
 } from "@/shared/query/infinite-pages";
 import { tokens } from "@/shared/theme/tokens";
-import { useTheme } from "@/shared/theme/theme-provider";
-import {
-  SportingRow,
-  SportingRowsLoading,
-} from "@/features/sporting/sporting-row";
-import {
-  sportingRowKey,
-  poolRow,
-  teamRow,
-  type SportingRowData,
-} from "@/features/sporting/sporting-row-data";
-import { useSportingNavigation } from "@/features/sporting/navigation";
 import type { FollowingOwner, FollowingTarget } from "../api/following-keys";
-import {
-  createFollowListOptions,
-  type FollowListPage,
-} from "../api/personal-queries";
+import { createFollowListOptions } from "../api/personal-queries";
+import { NoAvailableFollows } from "./no-available-follows";
 
-/** Both current collections share the existing personal season, original owner and visible-tab admission. */
-export interface FollowedListsProps {
+interface FollowedListProps {
   owner: FollowingOwner;
   request: (signal?: AbortSignal) => Promise<ApiFetchOptions>;
+  type: FollowingTarget["type"];
   seasonId?: string;
   active: boolean;
   bypass: boolean;
 }
 
-/** One virtualized native list holds the two collapsible collections and their native loading feedback. */
-type FollowedRow =
-  | {
-      key: string;
-      kind: "heading" | "feedback";
-      resource: FollowingTarget["type"];
-    }
-  | {
-      key: string;
-      kind: "item";
-      resource: FollowingTarget["type"];
-      item: SportingRowData;
-    };
-
-const disclosureEasing = Easing.bezier(...tokens.motion.compact.easing);
-const followedResources = ["team", "pool"] as const;
-const followedLabels = { team: "Équipes suivies", pool: "Poules suivies" };
-
-/** Keeps a closing section in the list until its height reaches zero. */
-function useFollowedDisclosure(reducedMotion: boolean) {
-  const [phase, setPhase] = useState<"open" | "closing" | "closed">("open");
-  const progress = useSharedValue(1);
-  const expanded = phase === "open";
-
-  useEffect(() => {
-    let active = true;
-
-    function finishClosing() {
-      if (active) {
-        setPhase((current) => (current === "closing" ? "closed" : current));
-      }
-    }
-
-    progress.set(
-      withTiming(
-        expanded ? 1 : 0,
-        {
-          duration: reducedMotion ? 0 : tokens.motion.compact.duration,
-          easing: disclosureEasing,
-          reduceMotion: ReduceMotion.Never,
-        },
-        (finished) => {
-          if (finished && !expanded) {
-            scheduleOnRN(finishClosing);
-          }
-        },
-      ),
-    );
-
-    return () => {
-      active = false;
-    };
-  }, [expanded, progress, reducedMotion]);
-
-  return {
-    expanded,
-    visible: expanded || (phase === "closing" && !reducedMotion),
-    progress,
-    toggle: () =>
-      setPhase((current) => {
-        if (current !== "open") {
-          return "open";
-        }
-        return reducedMotion ? "closed" : "closing";
-      }),
-  };
-}
-
-/** Open rows participate in native layout immediately. Disclosure measures unclipped content during motion. */
-function FollowedDisclosureRow({
-  children,
-  expanded,
-  progress,
-}: Readonly<{
-  children: ReactNode;
-  expanded: boolean;
-  progress: SharedValue<number>;
-}>) {
-  const height = useSharedValue(0);
-  const layout = useAnimatedStyle(() => {
-    const fraction = progress.get();
-    return {
-      height: fraction === 1 ? "auto" : height.get() * fraction,
-      overflow: fraction === 1 ? "visible" : "hidden",
-    };
-  });
-  const contentLayout = useAnimatedStyle(() => ({
-    position: progress.get() === 1 ? "relative" : "absolute",
-  }));
-  return (
-    <Animated.View
-      accessibilityElementsHidden={!expanded}
-      importantForAccessibility={expanded ? "auto" : "no-hide-descendants"}
-      pointerEvents={expanded ? "auto" : "none"}
-      style={layout}
-    >
-      <Animated.View
-        onLayout={(event) => height.set(event.nativeEvent.layout.height)}
-        style={[styles.disclosureContent, contentLayout]}
-      >
-        {children}
-      </Animated.View>
-    </Animated.View>
-  );
-}
-
-/** Query owns each open collection's retained pages, continuation and reset semantics. */
-function useFollowedList<Resource extends FollowingTarget["type"]>(
-  props: FollowedListsProps,
-  type: Resource,
-  expanded: boolean,
-  toRow: (
-    item: FollowListPage<Resource>["items"][number],
-    season?: string,
-  ) => SportingRowData,
-) {
+/** Each settled tab owns its native list and retained traversal for the current season. */
+export function FollowedList({
+  owner,
+  request,
+  type,
+  seasonId,
+  active,
+  bypass,
+}: Readonly<FollowedListProps>) {
+  const { navigate } = useSportingNavigation(active);
   const [refreshing, setRefreshing] = useState(false);
-  const options = createFollowListOptions(
-    props.owner,
-    props.request,
-    type,
-    props.seasonId,
-    props.bypass,
-  );
-  const active = props.active && expanded;
   const query = useInfiniteQuery({
-    ...options,
-    enabled: (state) => active && state.state.status !== "error",
+    ...createFollowListOptions(owner, request, type, seasonId, bypass),
+    enabled: (query) => active && query.state.status !== "error",
   });
+  const rows = uniquePageRows(
+    (query.data?.pages ?? []).flatMap((page) =>
+      page.items.map((item) => {
+        const season = seasonId ? undefined : item.season.label;
+        return isTeam(item, type)
+          ? teamRow(item, season)
+          : poolRow(item, season);
+      }),
+    ),
+    sportingRowKey,
+  );
+  const presentation = useContentReveal(active && rows.length > 0);
 
-  /** Refetches the ordinary retained traversal; final failure belongs to the shared Following card. */
+  // A pull can retain the previous continuation error until the new first page settles.
   async function refresh() {
-    if (!active || !query.data || query.isFetching) {
+    if (!active || query.isFetching) {
       return;
     }
     setRefreshing(true);
@@ -197,295 +84,80 @@ function useFollowedList<Resource extends FollowingTarget["type"]>(
     }
   }
 
-  return {
-    query,
-    items: uniquePageRows(
-      (query.data?.pages ?? []).flatMap((page) =>
-        page.items.map((item) =>
-          toRow(item, props.seasonId ? undefined : item.season.label),
-        ),
-      ),
-      sportingRowKey,
-    ),
-    append: () => fetchNextPageIfReady(query, active),
-    refresh,
-    refreshing,
-  };
-}
-
-/** Home sections share one native list and open exact F03 sheets through the existing F11 owner. */
-export function FollowedLists(props: Readonly<FollowedListsProps>) {
-  const { reducedMotion } = useTheme();
-  const teamDisclosure = useFollowedDisclosure(reducedMotion);
-  const poolDisclosure = useFollowedDisclosure(reducedMotion);
-  const disclosure = { team: teamDisclosure, pool: poolDisclosure };
-  const teams = useFollowedList(
-    props,
-    "team",
-    teamDisclosure.expanded,
-    teamRow,
-  );
-  const pools = useFollowedList(
-    props,
-    "pool",
-    poolDisclosure.expanded,
-    poolRow,
-  );
-  const lists = { team: teams, pool: pools };
-  const sporting = useSportingNavigation(props.active);
-  const failed = followedResources
-    .filter((type) => {
-      const { query, refreshing } = lists[type];
-      return (
-        disclosure[type].expanded &&
-        hasReadError(query) &&
-        // A pull retains the previous continuation error until this collection's new read settles.
-        (!query.data || (!query.isFetchNextPageError && !refreshing))
-      );
-    })
-    .map((type) => lists[type].query);
-  const hasRows =
-    (teamDisclosure.visible && teams.items.length > 0) ||
-    (poolDisclosure.visible && pools.items.length > 0);
-  const presentation = useContentReveal(props.active && hasRows);
-
-  /** One pull refetches the open collections; their existing queries own both outcomes. */
-  async function refresh() {
-    await Promise.all([teams.refresh(), pools.refresh()]);
-  }
-
-  /** Rereads only open collections whose initial or complete read failed. */
-  async function retry() {
-    if (!props.active) {
-      return;
-    }
-    await Promise.all(
-      failed.map((query) => query.refetch({ cancelRefetch: false })),
-    );
-  }
-
-  if (failed.length > 0) {
+  const failed =
+    hasReadError(query) &&
+    (!query.data || (!query.isFetchNextPageError && !refreshing));
+  if (failed || (query.data && !rows.length && !query.hasNextPage)) {
     return (
       <PageScrollView>
         <ScreenState>
-          <ReadFeedback
-            query={{
-              ...failed[0],
-              isFetching: failed.some((query) => query.isFetching),
-            }}
-            loadingContent={null}
-            onRetry={retry}
-          />
-        </ScreenState>
-      </PageScrollView>
-    );
-  }
-
-  const rows: FollowedRow[] = followedResources.flatMap((resource) => [
-    { key: `${resource}-heading`, kind: "heading" as const, resource },
-    ...(disclosure[resource].visible
-      ? [
-          ...lists[resource].items.map((item): FollowedRow => ({
-            key: `${resource}-${sportingRowKey(item)}`,
-            kind: "item",
-            resource,
-            item,
-          })),
-          {
-            key: `${resource}-feedback`,
-            kind: "feedback" as const,
-            resource,
-          },
-        ]
-      : []),
-  ]);
-  const refreshControl = [teams, pools].some(
-    (list) => list.items.length > 0,
-  ) ? (
-    <DataRefreshControl
-      enabled={props.active}
-      onRefresh={refresh}
-      fetching={
-        (teamDisclosure.expanded && teams.query.isFetching) ||
-        (poolDisclosure.expanded && pools.query.isFetching)
-      }
-    />
-  ) : undefined;
-  if (
-    teams.query.data &&
-    pools.query.data &&
-    !teams.query.isError &&
-    !pools.query.isError &&
-    !teams.items.length &&
-    !pools.items.length &&
-    !teams.query.hasNextPage &&
-    !pools.query.hasNextPage
-  ) {
-    return (
-      <PageScrollView refreshControl={refreshControl}>
-        <ScreenState>
-          <NoAvailableFollows />
+          {failed ? (
+            <ReadFeedback
+              query={query}
+              loadingContent={null}
+              onRetry={() => query.refetch({ cancelRefetch: false })}
+            />
+          ) : (
+            <NoAvailableFollows />
+          )}
         </ScreenState>
       </PageScrollView>
     );
   }
   return (
     <PageList
-      accessibilityRole="list"
-      accessibilityLabel="Équipes et poules suivies"
+      accessibilityRole={rows.length ? "list" : undefined}
+      accessibilityLabel={
+        type === "team" ? "Équipes suivies" : "Poules suivies"
+      }
       data={rows}
-      reveal={{
-        blockKey: (row) => (row.kind === "item" ? row.key : undefined),
-        presentation,
-      }}
-      keyExtractor={(row) => row.key}
-      maintainVisibleContentPosition={false}
+      reveal={{ presentation }}
+      keyExtractor={sportingRowKey}
+      maintainVisibleContentPosition={{ size: false, data: true }}
+      recycleItems
       alwaysBounceVertical
-      refreshControl={refreshControl}
+      refreshControl={
+        rows.length ? (
+          <DataRefreshControl
+            enabled={active}
+            onRefresh={refresh}
+            fetching={query.isFetching}
+          />
+        ) : undefined
+      }
       contentContainerStyle={styles.content}
+      loadingFeedback={{
+        active: active && query.isPending && query.isFetching,
+        content: <SportingRowsLoading label="Chargement des suivis" />,
+      }}
       onEndReachedThreshold={0.5}
-      onEndReached={() => {
-        if (!teams.query.isError) {
-          teams.append();
-        }
-        if (!pools.query.isError) {
-          pools.append();
-        }
-      }}
-      ListFooterComponent={<BottomContentSpacer />}
-      renderItem={({ item: row }) => {
-        const list = lists[row.resource];
-        const section = disclosure[row.resource];
-        if (row.kind === "heading") {
-          return (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={followedLabels[row.resource]}
-              accessibilityState={{ expanded: section.expanded }}
-              onPress={section.toggle}
-              style={styles.heading}
-            >
-              <FollowedHeading
-                resource={row.resource}
-                expanded={section.expanded}
-              />
-            </Pressable>
-          );
-        }
-        let content: ReactNode;
-        if (row.kind === "item") {
-          content = (
-            <View style={styles.row}>
-              <SportingRow {...row.item} onOpen={sporting.navigate} />
-            </View>
-          );
-        } else if (!list.query.data) {
-          content =
-            (list.query.isEnabled || !section.expanded) &&
-            list.query.isPending &&
-            list.query.isFetching ? (
-              <FollowedRowsLoading resource={row.resource} />
-            ) : null;
-        } else if (!list.items.length && !list.query.hasNextPage) {
-          content = (
-            <View style={styles.feedback}>
-              <NoAvailableFollows />
-            </View>
-          );
-        } else {
-          content = (
-            <ListContinuation
-              loading={list.query.isFetchingNextPage}
-              failed={list.query.hasNextPage && list.query.isFetchNextPageError}
-              disabled={!props.active || list.query.isFetching}
-              onRetry={list.append}
-            />
-          );
-        }
-        return (
-          <FollowedDisclosureRow
-            expanded={section.expanded}
-            progress={section.progress}
-          >
-            {content}
-          </FollowedDisclosureRow>
-        );
-      }}
+      onEndReached={() => fetchNextPageIfReady(query, active && !query.isError)}
+      ItemSeparatorComponent={SportingRowSeparator}
+      renderItem={({ item }) => <SportingRow {...item} onOpen={navigate} />}
+      ListFooterComponent={
+        <>
+          <ListContinuation
+            loading={query.isFetchingNextPage}
+            failed={
+              !refreshing && query.hasNextPage && query.isFetchNextPageError
+            }
+            disabled={!active || query.isFetching}
+            onRetry={() => fetchNextPageIfReady(query, active)}
+          />
+          <BottomContentSpacer />
+        </>
+      }
     />
   );
 }
 
-/** The first visit opens both sections; the preview reserves their usual loading geometry. */
-export function FollowedListsPreview() {
-  return (
-    <View style={styles.content}>
-      {followedResources.map((resource) => (
-        <View key={resource}>
-          <View style={styles.heading}>
-            <FollowedHeading resource={resource} />
-          </View>
-          <FollowedRowsLoading resource={resource} />
-        </View>
-      ))}
-    </View>
-  );
-}
-
-function FollowedHeading({
-  resource,
-  expanded,
-}: Readonly<{ resource: FollowingTarget["type"]; expanded?: boolean }>) {
-  const { colors } = useTheme();
-  return (
-    <>
-      <Text
-        style={[
-          tokens.typography.navigation,
-          styles.title,
-          { color: colors.text },
-        ]}
-      >
-        {followedLabels[resource]}
-      </Text>
-      {expanded === undefined ? (
-        <ChevronUp
-          accessible={false}
-          size={tokens.size.icon.md}
-          color={colors.icon}
-        />
-      ) : (
-        <DisclosureChevron expanded={expanded} />
-      )}
-    </>
-  );
-}
-
-function FollowedRowsLoading({
-  resource,
-}: Readonly<{ resource: FollowingTarget["type"] }>) {
-  return (
-    <View style={styles.feedback}>
-      <SportingRowsLoading
-        label={
-          resource === "team"
-            ? "Chargement des équipes suivies"
-            : "Chargement des poules suivies"
-        }
-      />
-    </View>
-  );
+function isTeam(
+  item: TeamSummaryResponse | PoolSummaryResponse,
+  type: FollowingTarget["type"],
+): item is TeamSummaryResponse {
+  return type === "team" && "team" in item;
 }
 
 const styles = StyleSheet.create({
-  content: { paddingHorizontal: tokens.spacing.lg },
-  heading: {
-    minHeight: tokens.touch.minimum,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: tokens.spacing.sm,
-  },
-  title: { flex: 1, minWidth: 0 },
-  disclosureContent: { top: 0, left: 0, right: 0 },
-  row: { paddingBottom: tokens.sporting.row.gap },
-  feedback: { paddingBottom: tokens.spacing.xl },
+  content: { ...pageContentStyle, paddingTop: tokens.spacing.tight },
 });

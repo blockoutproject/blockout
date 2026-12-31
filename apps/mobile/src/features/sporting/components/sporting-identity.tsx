@@ -8,23 +8,19 @@ import { SportingMedia, type SportingMediaProps } from "../media";
 /** Addressed sporting identity; public native artwork and explicit bypass share the owning resource guard. */
 export type SportingLogoProps = Pick<
   SportingMediaProps,
-  | "size"
-  | "pendingPlaceholder"
-  | "themedFallback"
-  | "onArtworkSettled"
-  | "renderWithAtmosphere"
+  "size" | "pendingPlaceholder" | "themedFallback" | "onArtworkSettled"
 > & {
   identity: SportingIdentityResponse;
   kind: "club" | "team" | "division";
 };
 
-/** Native image failure keeps a readable identity; known resource restriction withdraws foreground and atmosphere. */
+/** Native image failure keeps a readable identity; known resource restriction withdraws the logo. */
 export function SportingLogo({
   identity,
   kind,
   ...media
 }: Readonly<SportingLogoProps>) {
-  const logo = useSportingLogo(identity, kind, !!media.renderWithAtmosphere);
+  const logo = useSportingLogo(identity, kind);
   return (
     <SportingMedia key={identity.id} identity={identity} {...media} {...logo} />
   );

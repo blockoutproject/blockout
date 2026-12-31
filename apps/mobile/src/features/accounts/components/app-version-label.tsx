@@ -4,7 +4,7 @@ import { StyleSheet, Text, type TextProps } from "react-native";
 import { useTheme } from "@/shared/theme/theme-provider";
 import { tokens } from "@/shared/theme/tokens";
 
-const handwrittenFamily = "Caveat-SemiBold";
+const handwrittenFamily = tokens.typography.version.fontFamily;
 const versionFonts = {
   [handwrittenFamily]: require("../../../../assets/fonts/Caveat-SemiBold.ttf"),
 };
@@ -12,7 +12,8 @@ const versionFonts = {
 /** Shares the version printed on Login and Profile from the installed native app. */
 export function AppVersionLabel({
   onLayout,
-}: Readonly<Pick<TextProps, "onLayout">>) {
+  color,
+}: Readonly<Pick<TextProps, "onLayout"> & { color?: string }>) {
   const { colors } = useTheme();
   const version = nativeApplicationVersion?.trim();
   const [handwritingLoaded] = useFonts(versionFonts);
@@ -20,13 +21,16 @@ export function AppVersionLabel({
     return null;
   }
 
-  const fontFamily = handwritingLoaded
-    ? handwrittenFamily
-    : tokens.typography.metadata.fontFamily;
   return (
     <Text
       onLayout={onLayout}
-      style={[styles.label, { fontFamily, color: colors.text }]}
+      style={[
+        styles.label,
+        !handwritingLoaded && {
+          fontFamily: tokens.typography.metadata.fontFamily,
+        },
+        { color: color ?? colors.secondaryText },
+      ]}
     >
       V{version}
     </Text>
@@ -34,5 +38,5 @@ export function AppVersionLabel({
 }
 
 const styles = StyleSheet.create({
-  label: { fontSize: 19, lineHeight: 23, textAlign: "center" },
+  label: { ...tokens.typography.version, textAlign: "center" },
 });

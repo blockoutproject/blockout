@@ -29,12 +29,6 @@ function ThemeConsumer() {
     <>
       <Text>{theme.scheme}</Text>
       <Text accessibilityLabel="Accent sportif">{theme.context.primary}</Text>
-      <Text accessibilityLabel="Accent de sélection">
-        {theme.membership.fill}
-      </Text>
-      <Text accessibilityLabel="Bordure de navigation">
-        {theme.membership.border}
-      </Text>
       <TextInput
         accessibilityLabel="Brouillon"
         value={value}
@@ -108,7 +102,7 @@ it("updates navigation surfaces and preserves a mounted draft when native appear
   expect(screen.getByDisplayValue("Valeur conservée")).toBeOnTheScreen();
 });
 
-it("changes sporting context and Pro presentation independently without losing the draft", async () => {
+it("changes sporting context without losing the draft", async () => {
   // Given
   jest.spyOn(Appearance, "getColorScheme").mockReturnValue("light");
   const sportingContext = {
@@ -123,27 +117,11 @@ it("changes sporting context and Pro presentation independently without losing t
   };
   const user = userEvent.setup();
   const root = await render(
-    <ThemeProvider proAccent>
+    <ThemeProvider>
       <ThemeConsumer />
     </ThemeProvider>,
   );
   await user.type(screen.getByLabelText("Brouillon"), "Saisie conservée");
-
-  // When
-  await root.rerender(
-    <ThemeProvider context={sportingContext} proAccent>
-      <ThemeConsumer />
-    </ThemeProvider>,
-  );
-
-  // Then
-  expect(screen.getByLabelText("Accent sportif")).toHaveTextContent(
-    sportingContext.light.primary,
-  );
-  expect(screen.getByLabelText("Accent de sélection")).toHaveTextContent(
-    "#E7D39B",
-  );
-  expect(screen.getByDisplayValue("Saisie conservée")).toBeOnTheScreen();
 
   // When
   await root.rerender(
@@ -155,9 +133,6 @@ it("changes sporting context and Pro presentation independently without losing t
   // Then
   expect(screen.getByLabelText("Accent sportif")).toHaveTextContent(
     sportingContext.light.primary,
-  );
-  expect(screen.getByLabelText("Accent de sélection")).toHaveTextContent(
-    "#171717",
   );
   expect(screen.getByText("light")).toBeOnTheScreen();
   expect(screen.getByDisplayValue("Saisie conservée")).toBeOnTheScreen();

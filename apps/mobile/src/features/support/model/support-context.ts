@@ -6,6 +6,7 @@ import {
 
 const screens = {
   home: "Accueil",
+  following: "Suivis",
   search: "Recherche",
   profile: "Profil",
   notifications: "Notifications",
@@ -30,6 +31,7 @@ const screens = {
   divisions: "Divisions",
 };
 const actions = {
+  season: "Sélection de la saison",
   document: "Ouverture du document",
   stream: "Ouverture du lien de diffusion",
   contribution: "Proposition de lien",
@@ -60,6 +62,7 @@ export function routeOrigin(pathname: string): SupportOrigin {
     case "":
       return { screen: "home" };
     case "onboarding":
+    case "following":
     case "search":
     case "notifications":
     case "season":
@@ -152,6 +155,7 @@ export function supportContext(origin: SupportOrigin): SupportContextRequest {
   if (
     origin.action &&
     (type.success ||
+      origin.action === "season" ||
       origin.action === "edit" ||
       origin.action === "erase" ||
       origin.action === "preview")

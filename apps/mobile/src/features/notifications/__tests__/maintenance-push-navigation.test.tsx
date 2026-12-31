@@ -17,7 +17,7 @@ import EntryRoute from "@/app/index";
 import OrdinaryLayout from "@/app/(ordinary)/_layout";
 import RecoveryLayout from "@/app/(recovery)/_layout";
 import SignInRoute from "@/app/(recovery)/sign-in";
-import MatchRoute from "@/app/(ordinary)/(tabs)/(discovery,home,notifications,profile)/matches/[matchId]";
+import MatchRoute from "@/app/(ordinary)/(tabs)/(discovery,following,home,profile)/matches/[matchId]";
 import { AccessGateScreen } from "@/features/access/screens/access-gate-screen";
 import { applicationAccessResponse } from "@/shared/api/test-support/application-access";
 import { accountResponse } from "@/features/accounts/test-support/account-response";

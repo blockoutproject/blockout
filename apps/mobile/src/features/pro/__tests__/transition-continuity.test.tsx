@@ -339,12 +339,7 @@ it("shows established Pro rights when Profile opens without another SDK read", a
   await act(() => router.push("/profile"));
 
   // Then
-  expect(
-    await screen.findByRole("button", {
-      name: "Blockout Pro",
-      value: { text: "Compte Pro" },
-    }),
-  ).toBeOnTheScreen();
+  expect(await screen.findByText("Compte Pro")).toBeVisible();
   expect(mockPurchases.getCustomerInfo).toHaveBeenCalledTimes(1);
 });
 

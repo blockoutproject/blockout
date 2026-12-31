@@ -1,4 +1,4 @@
-/** System sporting links select Search on cold and warm entry; internal Router navigation keeps its current tab. */
+/** System sporting links select Search on cold and warm entry; Following and the Home inbox keep their own stack on internal navigation. */
 export function redirectSystemPath({
   path,
 }: {

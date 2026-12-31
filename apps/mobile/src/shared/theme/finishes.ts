@@ -1,5 +1,3 @@
-import { mixHex, readableGradient, solidForeground } from "./solid-foreground";
-
 /** The same neutral base supports surface-specific translucency. */
 export const neutralSurface = { light: "#FFFFFF", dark: "#181819" };
 
@@ -69,34 +67,5 @@ export const announcementSurface = {
     card: pearlSurface(true),
     arrow: { backgroundColor: "#FFFFFF16", borderColor: "#FFFFFF22" },
     byline: "#ECEBF4",
-  },
-};
-
-/** Both ends of the vertical fade must support the same ink as the original accent. */
-export function accentGradient(fill: string) {
-  if (fill.length !== 7 || /^#(000000|ffffff)$/i.test(fill)) {
-    return undefined;
-  }
-  const stops =
-    fill === neutralSelection.light
-      ? ["#FFFFFF", fill]
-      : [mixHex(fill, "#FFFFFF", 0.08), mixHex(fill, "#000000", 0.04)];
-  return readableGradient(solidForeground(fill), stops)
-    ? `linear-gradient(180deg, ${stops.join(", ")})`
-    : undefined;
-}
-
-/** The frosted background sits over the native blur, underneath selection and labels. */
-export const capsuleFinish = {
-  light: {
-    backgroundColor: neutralSurface.light + "C7",
-    backgroundImage:
-      "linear-gradient(151deg, #FFFFFF78, #FAFCFF33 52%, #FFFFFF22)",
-    boxShadow: "inset 0px 0px 0px 0.65px #23375529",
-  },
-  dark: {
-    backgroundColor: neutralSurface.dark + "C7",
-    backgroundImage: "linear-gradient(151deg, #FFFFFF0F, #FFFFFF00 62%)",
-    boxShadow: "inset 0px 0px 0px 0.65px #F0F5FF29",
   },
 };

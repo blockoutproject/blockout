@@ -44,8 +44,8 @@ import {
 import { initializeV2Installation } from "@/features/onboarding/initialize-v2-installation";
 import { FollowTarget } from "../test-support/follow-target";
 import { FollowerCount } from "../components/follower-count";
-import TeamRoute from "@/app/(ordinary)/(tabs)/(discovery,home,notifications,profile)/teams/[teamId]";
-import PoolRoute from "@/app/(ordinary)/(tabs)/(discovery,home,notifications,profile)/pools/[poolId]";
+import TeamRoute from "@/app/(ordinary)/(tabs)/(discovery,following,home,profile)/teams/[teamId]";
+import PoolRoute from "@/app/(ordinary)/(tabs)/(discovery,following,home,profile)/pools/[poolId]";
 import { matchDetail } from "@/features/sporting/test-support/consultation-data";
 import {
   followStateKey,

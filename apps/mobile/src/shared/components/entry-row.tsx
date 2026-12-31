@@ -1,6 +1,6 @@
 import { actionState } from "./action";
 import { controlOpacity } from "./control-styles";
-import type { ReactNode } from "react";
+import type { ReactElement, ReactNode } from "react";
 import { ChevronRight, type LucideIcon } from "lucide-react-native";
 import {
   Pressable,
@@ -19,8 +19,8 @@ import { DisclosureChevron } from "./disclosure-chevron";
 export interface EntryRowProps extends PressableProps {
   style?: ViewProps["style"];
   label: string;
-  /** Optional visible text inside the row label. The string label remains its accessible name. */
-  labelContent?: ReactNode;
+  /** A formatted label or product signature can replace the default text without changing its accessible name. */
+  labelContent?: ReactElement;
   /** A non-interactive badge sits beside the label or underneath it for open choices. */
   labelAccessory?: ReactNode;
   /** Open choices have compact insets, a larger leading slot and stacked wording. */
@@ -113,15 +113,17 @@ export function EntryRow({
           loadingWithoutIcon && styles.hidden,
         ]}
       >
-        <Text
-          style={[
-            styles.label,
-            choice && tokens.typography.navigation,
-            { color: colors.text },
-          ]}
-        >
-          {labelContent ?? label}
-        </Text>
+        {labelContent ?? (
+          <Text
+            style={[
+              entryRowLayout.label,
+              choice && tokens.typography.navigation,
+              { color: colors.text },
+            ]}
+          >
+            {label}
+          </Text>
+        )}
         {labelAccessory}
       </View>
       {loadingWithoutIcon && (
@@ -148,6 +150,7 @@ export const entryRowLayout = StyleSheet.create({
     paddingVertical: tokens.spacing.sm,
     gap: tokens.spacing.md,
   },
+  label: { ...tokens.typography.row, flexShrink: 1, minWidth: 0 },
   choice: {
     minHeight: tokens.size.control.default,
     paddingHorizontal: tokens.spacing.xs,
@@ -179,5 +182,4 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: tokens.spacing.sm,
   },
-  label: { ...tokens.typography.row, flexShrink: 1, minWidth: 0 },
 });

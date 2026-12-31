@@ -1,8 +1,6 @@
 import type {
   ListPersonalMatchesParams,
   PersonalMatchCalendarResponse,
-  ListTeamFollows200,
-  ListPoolFollows200,
 } from "../../../../.generated/schemas/index.zod";
 import { isResourceReadRefused } from "@/shared/api/access-denied";
 import {
@@ -29,29 +27,16 @@ import {
 } from "./following-keys";
 import { withdrawRefusedFollowingQuery } from "./follow-queries";
 
-type FollowListPages = { team: ListTeamFollows200; pool: ListPoolFollows200 };
-
-/** Canonical F03 summaries remain inside their generated F06 collection envelopes. */
-export type FollowListPage<Resource extends FollowingTarget["type"]> =
-  FollowListPages[Resource];
-
-const listFollows: {
-  [Resource in FollowingTarget["type"]]: (
-    ...args: Parameters<typeof listTeamFollows>
-  ) => Promise<FollowListPage<Resource>>;
-} = { team: listTeamFollows, pool: listPoolFollows };
-
 /** Retains each private type/season traversal, with pageParam owning its bounded continuation. */
-export function createFollowListOptions<
-  Resource extends FollowingTarget["type"],
->(
+export function createFollowListOptions(
   owner: FollowingOwner,
   request: (signal?: AbortSignal) => Promise<ApiFetchOptions>,
-  type: Resource,
+  type: FollowingTarget["type"],
   seasonId: string | undefined,
   bypass = false,
 ) {
   const selection = seasonId ? { seasonId } : {};
+  const listFollows = type === "team" ? listTeamFollows : listPoolFollows;
   const queryKey = followListKey(owner, type, selection, bypass);
   return infiniteQueryOptions({
     queryKey,
@@ -59,7 +44,7 @@ export function createFollowListOptions<
     queryFn: async ({ signal, pageParam, client }) => {
       try {
         const options = await request(signal);
-        const result = await listFollows[type](
+        const result = await listFollows(
           owner.accountId,
           { ...selection, page: pageParam },
           options,

@@ -1,5 +1,5 @@
 import { useRouter } from "expo-router";
-import { Telescope } from "lucide-react-native";
+import { Search } from "lucide-react-native";
 import { Button } from "@/shared/components/button";
 import { EmptyState } from "@/shared/components/state-card";
 
@@ -8,12 +8,12 @@ export function NoAvailableFollows() {
   const router = useRouter();
   return (
     <EmptyState
-      title="C’est vide là-dedans"
+      title="Aucun suivi à afficher"
       description="Recherchez une équipe ou une poule pour suivre ses matchs."
     >
       <Button
-        label="Rechercher une équipe ou une poule"
-        trailingIcon={Telescope}
+        label="Rechercher"
+        leadingIcon={Search}
         fullWidth
         onPress={() => router.push("/search")}
       />

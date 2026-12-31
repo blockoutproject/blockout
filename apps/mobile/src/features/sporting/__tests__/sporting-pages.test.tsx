@@ -43,8 +43,8 @@ import type { AccountSession } from "@/features/accounts";
 import { accountResponse } from "@/features/accounts/test-support/account-response";
 import { ownContributions } from "@/features/contributions/test-support/contribution-data";
 import { emptyClubContacts } from "@/features/sporting-administration/test-support/club-contacts";
-import TeamRoute from "@/app/(ordinary)/(tabs)/(discovery,home,notifications,profile)/teams/[teamId]";
-import PoolRoute from "@/app/(ordinary)/(tabs)/(discovery,home,notifications,profile)/pools/[poolId]";
+import TeamRoute from "@/app/(ordinary)/(tabs)/(discovery,following,home,profile)/teams/[teamId]";
+import PoolRoute from "@/app/(ordinary)/(tabs)/(discovery,following,home,profile)/pools/[poolId]";
 import PresentationRoute from "@/app/(operations)/administration/presentation/[kind]/[id]";
 import { renderRouter } from "expo-router/testing-library";
 import { router, Stack } from "expo-router";
@@ -56,7 +56,6 @@ import {
   credentialsFor,
   mockAuth0,
 } from "@/features/accounts/test-support/native-auth0";
-import * as nativePreview from "@/shared/api/binary-image-preview";
 import { applicationAccessResponse } from "@/shared/api/test-support/application-access";
 import {
   clubDetail,
@@ -2603,73 +2602,35 @@ it("shows a versioned replacement after an uncached legacy logo fails", async ()
   ).not.toBeOnTheScreen();
 });
 
-it("reuses one versioned download for a division logo and its halo when reopening a card", async () => {
+it("hands each versioned division crest to the native memory cache", async () => {
   // Given
-  const firstUrl = `/divisions/${sportingId}/logo?v=${"a".repeat(64)}`;
-  const replacementUrl = `/divisions/${sportingId}/logo?v=${"b".repeat(64)}`;
-  const firstImage = "data:image/png;base64,Zmlyc3Q=";
-  const replacementImage = "data:image/png;base64,c2Vjb25k";
-  jest
-    .spyOn(nativePreview, "binaryImagePreview")
-    .mockResolvedValueOnce(firstImage)
-    .mockResolvedValueOnce(replacementImage);
-  mockFetch.mockImplementation((url: string, request?: RequestInit) =>
-    new URL(url).pathname === `/divisions/${sportingId}/logo`
-      ? Promise.resolve(
-          new Response("synthetic image", {
-            headers: { "Content-Type": "image/png" },
-          }),
-        )
-      : reads(url, request),
-  );
-  const card = (logoUrl: string) => (
+  const crest = (version: string) => (
     <SportingLogo
       kind="division"
-      identity={{ id: sportingId, name: "Prénationale", logoUrl }}
-      renderWithAtmosphere={(logo, halo) => (
-        <>
-          {halo}
-          {logo}
-        </>
-      )}
+      identity={{
+        id: sportingId,
+        name: "Prénationale",
+        logoUrl: `/divisions/${sportingId}/logo?v=${version}`,
+      }}
     />
   );
-  const opened = await renderPage(card(firstUrl));
-  expect(await screen.findByTestId("sporting-logo-atmosphere")).toHaveProp(
-    "source",
-    expect.objectContaining({ uri: firstImage }),
-  );
-  expect(screen.getByTestId("sporting-logo-image")).toHaveProp(
-    "source",
-    expect.arrayContaining([{ uri: firstImage }]),
-  );
+  const view = await renderPage(crest("a".repeat(64)));
 
   // When
-  await opened.rerender(<Text>Closed resource</Text>);
-  await opened.rerender(card(firstUrl));
-  expect(await screen.findByTestId("sporting-logo-atmosphere")).toHaveProp(
-    "source",
-    expect.objectContaining({ uri: firstImage }),
-  );
-  await opened.rerender(card(replacementUrl));
+  const version = "b".repeat(64);
+  await view.rerender(crest(version));
 
   // Then
-  await waitFor(() =>
-    expect(screen.getByTestId("sporting-logo-atmosphere")).toHaveProp(
-      "source",
-      expect.objectContaining({ uri: replacementImage }),
-    ),
+  const image = screen.getByTestId("sporting-logo-image");
+  expect(image).toHaveProp("cachePolicy", "memory");
+  expect(image).toHaveProp(
+    "source",
+    expect.arrayContaining([
+      {
+        uri: `https://api.example.invalid/divisions/${sportingId}/logo?v=${version}`,
+      },
+    ]),
   );
-  expect(
-    mockFetch.mock.calls
-      .map(([url]) => String(url))
-      .filter(
-        (url) => new URL(url).pathname === `/divisions/${sportingId}/logo`,
-      ),
-  ).toEqual([
-    `https://api.example.invalid${firstUrl}`,
-    `https://api.example.invalid${replacementUrl}`,
-  ]);
 });
 
 it.each([
