@@ -1971,7 +1971,7 @@ it.each([
   ["unconfirmed", "Résultat non confirmé"],
   ["final", "Terminé"],
 ] as const)(
-  "keeps a published zero and missing total in the body and only the %s status in the compact title",
+  "preserves the %s status and which side has a published zero in the match recap",
   async (state, status) => {
     // Given
     match.match.category = "completed";
@@ -1996,9 +1996,13 @@ it.each([
       ).toBeOnTheScreen();
     }
     const header = screen.getByRole("header", {
-      name: `Home - ${status} - Away`,
+      name: `Home - ${status}, 0 à indisponible - Away`,
     });
-    expect(header).toHaveTextContent(status);
+    for (const text of [status, "0", "-"]) {
+      expect(
+        within(header).getByText(text, { includeHiddenElements: true }),
+      ).toBeOnTheScreen();
+    }
     expect(screen.queryByLabelText(/^Set \d/)).toBeNull();
   },
 );
@@ -2054,9 +2058,11 @@ it("keeps the pool link and full result when its division logo fails to decode",
   expect(screen.getAllByText(teamDivision.name)).toHaveLength(2);
   expect(screen.getByLabelText("Score : 3 à 0")).toBeOnTheScreen();
   const header = screen.getByRole("header", {
-    name: "Home - Terminé - Away",
+    name: "Home - Terminé, 3 à 0 - Away",
   });
-  expect(header).toHaveTextContent(/^Terminé$/);
+  expect(
+    within(header).getByText("Terminé", { includeHiddenElements: true }),
+  ).toBeOnTheScreen();
   const logos = within(header).getAllByRole("image", {
     includeHiddenElements: true,
   });

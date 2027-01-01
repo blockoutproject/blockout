@@ -251,6 +251,9 @@ it("rereads on foreground only while focused, then applies result withdrawal on 
   // Then
   expect(await screen.findByLabelText("Score : 3 à 2")).toBeOnTheScreen();
   expect(
+    screen.getByRole("header", { name: "Home - Terminé, 3 à 2 - Away" }),
+  ).toBeOnTheScreen();
+  expect(
     screen.getByRole("link", { name: "Feuille de match" }),
   ).toBeOnTheScreen();
   expect(screen.getByRole("link", { name: "Statistiques" })).toBeOnTheScreen();
@@ -386,7 +389,7 @@ it("reveals Match documents in the third slot after a covered read withdraws the
     fireEvent.layout(layoutHost(node), { x: 0, y, width: 390, height });
   await reportLayout(content.parent, 0, 844);
   await reportLayout(content, 0, 650);
-  // The summary and the set ribbon also measure themselves within their sections.
+  // The team row and the set ribbon also measure themselves within their sections.
   await reportLayout(layoutHost(screen.getByText("Home")).parent, 0, 180);
   await reportLayout(layoutHost(score).parent, 200, 130);
   await reportLayout(information, 350, 120);

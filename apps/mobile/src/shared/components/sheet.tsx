@@ -88,19 +88,7 @@ export function Sheet({
             {title}
           </Text>
           {!back && (
-            <IconButton
-              surface="header"
-              label="Fermer"
-              targetSize={sheetActionSize}
-              onPress={onClose}
-              disabled={closeDisabled}
-            >
-              <X
-                accessible={false}
-                size={tokens.size.icon.lg}
-                color={colors.icon}
-              />
-            </IconButton>
+            <SheetCloseButton onClose={onClose} disabled={closeDisabled} />
           )}
         </View>
         {message && (
@@ -114,12 +102,31 @@ export function Sheet({
   );
 }
 
+export function SheetCloseButton({
+  onClose,
+  disabled,
+}: Readonly<{ onClose(): void; disabled?: boolean }>) {
+  const { colors } = useTheme();
+  return (
+    <IconButton
+      surface="header"
+      label="Fermer"
+      targetSize={sheetActionSize}
+      onPress={onClose}
+      disabled={disabled}
+    >
+      <X accessible={false} size={tokens.size.icon.lg} color={colors.icon} />
+    </IconButton>
+  );
+}
+
 /** Keeps intrinsic content inside one bounded native scroll view; the presenter owns detents and dismissal. */
 export function SheetViewport({
+  backgroundColor,
   refreshControl,
   onScroll,
   children,
-}: Readonly<SheetViewportProps>) {
+}: Readonly<SheetViewportProps & { backgroundColor?: string }>) {
   const { colors } = useTheme();
   const onLayout = useNativeSplashLayout();
   const frame = useSafeAreaFrame();
@@ -131,7 +138,7 @@ export function SheetViewport({
       onLayout={onLayout}
       style={[
         styles.screen,
-        { backgroundColor: colors.surface },
+        { backgroundColor: backgroundColor ?? colors.surface },
         // Screens' Android presenter excludes the top system inset; bound the scroll viewport to the same space.
         Platform.OS === "android" && {
           maxHeight: frame.height - insets.top,

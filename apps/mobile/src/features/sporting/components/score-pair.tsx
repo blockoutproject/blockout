@@ -29,7 +29,7 @@ export function ScorePair({
   );
 }
 
-/** Calendar and inbox use the same compact score treatment. */
+/** Shared by calendars, the inbox and the collapsed match header. */
 const calendar = tokens.sporting.calendar;
 
 export const scoreBadgeStyle = {

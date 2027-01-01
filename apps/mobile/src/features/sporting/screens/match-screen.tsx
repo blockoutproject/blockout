@@ -17,7 +17,10 @@ import { useTheme } from "@/shared/theme/theme-provider";
 import { AppState, StyleSheet, View } from "react-native";
 import { useConsultationQueries } from "../api/use-consultation-queries";
 import { MatchSummary, MatchSummaryLoading } from "../components/match-summary";
-import { MatchPageHeader } from "../components/match-page-header";
+import {
+  MatchPageHeader,
+  MatchRefreshBackground,
+} from "../components/match-page-header";
 import { MatchSetScores } from "../components/match-set-scores";
 import { MatchInformation } from "../components/match-information";
 import { MatchLinkActions, MatchStreamAction } from "../components/match-links";
@@ -36,7 +39,7 @@ export function MatchScreen({
   focused = true,
 }: Readonly<MatchScreenProps>) {
   const { colors } = useTheme();
-  const summaryHeight = useSharedValue(0);
+  const badgeLayout = { rowTop: useSharedValue(0), bottom: useSharedValue(0) };
   const [displayTimeZone, setDisplayTimeZone] = useState(
     currentSportingTimeZone,
   );
@@ -129,9 +132,7 @@ export function MatchScreen({
                 <MatchSummary
                   match={data.match}
                   displayTimeZone={displayTimeZone}
-                  onLayout={({ nativeEvent }) =>
-                    summaryHeight.set(nativeEvent.layout.height)
-                  }
+                  badgeLayout={badgeLayout}
                 />
                 <MatchStreamAction detail={data} contribution={contribution} />
               </View>
@@ -154,12 +155,13 @@ export function MatchScreen({
     <Page
       header={
         data && !failed ? (
-          <MatchPageHeader match={data.match} summaryHeight={summaryHeight} />
+          <MatchPageHeader match={data.match} badgeLayout={badgeLayout} />
         ) : (
           <PageHeader title="Le match" titleAlignment="center" />
         )
       }
     >
+      {division && !failed && <MatchRefreshBackground color={division.color} />}
       <PageScrollView
         onLayout={reveal.onViewportLayout}
         refreshControl={

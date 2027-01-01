@@ -6,6 +6,7 @@ import {
   useWindowDimensions,
   type ViewProps,
 } from "react-native";
+import type { SharedValue } from "react-native-reanimated";
 import type {
   MatchSummaryResponse,
   SportingIdentityResponse,
@@ -16,16 +17,24 @@ import { SportingLink } from "../link";
 import { SportingLogo } from "./sporting-identity";
 import { calendarStyles } from "./calendar-styles";
 
+/** Badge coordinates are relative to the team row, which can move as the date wraps. */
+export interface MatchBadgeLayout {
+  rowTop: SharedValue<number>;
+  bottom: SharedValue<number>;
+}
+
 /** Match gives each team its own link and enough room for the full name. */
 export function MatchTeams({
   match,
   badgeStyle,
   badgeLabel,
+  badgeLayout,
   children,
 }: Readonly<{
   match: MatchSummaryResponse;
   badgeStyle: ViewProps["style"];
   badgeLabel: string;
+  badgeLayout: MatchBadgeLayout;
   children: ReactNode;
 }>) {
   const { colors } = useTheme();
@@ -78,16 +87,23 @@ export function MatchTeams({
   }
 
   return (
-    <View style={matchTeamStyles.matchContent}>
+    <View
+      style={matchTeamStyles.matchContent}
+      onLayout={({ nativeEvent }) =>
+        badgeLayout.rowTop.set(nativeEvent.layout.y)
+      }
+    >
       {team(match.home, true)}
       <View
         accessible
         accessibilityLabel={badgeLabel}
-        onLayout={
-          compact
-            ? ({ nativeEvent }) => setBadgeHeight(nativeEvent.layout.height)
-            : undefined
-        }
+        onLayout={({ nativeEvent }) => {
+          const { y, height } = nativeEvent.layout;
+          badgeLayout.bottom.set(y + height);
+          if (compact) {
+            setBadgeHeight(height);
+          }
+        }}
         style={[
           badgeStyle,
           compact && {
