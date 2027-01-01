@@ -30,7 +30,7 @@ Select, crop, cancel, replace and remove a synthetic photo. Verify that only exp
 
 - Scroll to the last item, open the editor, then return without saving. The last item and version must retain their position above the measured navigation bar, with and without the offer.
 
-Compare both audiences on iOS and Android in both themes. At 320 with enlarged text, a 32-character username and long email, check the [group order](spec.md#functional-requirements), one known status beneath the email and no gap when unknown. Compare the member portrait transition with Club and the guest card with the Pro and follow invitations. Vary grants, required advertising choices, version and Instagram independently. Check the same group order, a separate social row and a handwritten version. Open the official profile externally. Cancel guest sign-in. On a member account exercise Back, refused discard and accepted save with one confirmation.
+Compare both audiences on iOS and Android in both themes. At 320 with enlarged text, a 32-character username and long email, check the [group order](spec.md#functional-requirements), one known status beneath the email and no gap when unknown. Compare the member portrait transition with Club and the guest card with Pro, follow and broadcast invitations. Check a single sheet surface through the bottom safe area, upper-right close, native dismissal and return to the same origin. Vary grants, required advertising choices, version and Instagram independently. Check the same group order, a separate social row and a handwritten version. Open the official profile externally. Cancel guest sign-in. On a member account exercise Back, refused discard and accepted save with one confirmation.
 
 ### Account and photo readiness — A34
 

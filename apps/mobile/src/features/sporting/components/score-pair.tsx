@@ -1,5 +1,8 @@
 import { StyleSheet, Text, View, useWindowDimensions } from "react-native";
+import type { MatchSummaryResponse } from "../../../../.generated/schemas/index.zod";
+import { useTheme } from "@/shared/theme/theme-provider";
 import { tokens } from "@/shared/theme/tokens";
+import { divisionTextColor } from "../presentation";
 
 /** Equal digit slots keep the separator centered independently of the shape of either numeral. */
 export function ScorePair({
@@ -29,7 +32,31 @@ export function ScorePair({
   );
 }
 
-/** Calendar and inbox use the same compact score treatment. */
+/** Callers decide which results are eligible. The same compact badge displays their published totals. */
+export function ScoreBadge({
+  result,
+  backgroundColor,
+}: Readonly<{
+  result: MatchSummaryResponse["result"];
+  backgroundColor: string;
+}>) {
+  const { colors } = useTheme();
+  return (
+    <View
+      style={[
+        scoreBadgeStyle,
+        { backgroundColor, boxShadow: colors.scoreShadow },
+      ]}
+    >
+      <ScorePair
+        home={result?.homeSets}
+        away={result?.awaySets}
+        color={divisionTextColor(backgroundColor)}
+      />
+    </View>
+  );
+}
+
 const calendar = tokens.sporting.calendar;
 
 export const scoreBadgeStyle = {

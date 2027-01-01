@@ -1,13 +1,8 @@
 import { Image } from "expo-image";
-import { ChevronRight, X } from "lucide-react-native";
-import type { PropsWithChildren } from "react";
+import { ChevronRight } from "lucide-react-native";
 import { StyleSheet, Text, View } from "react-native";
 import { Button } from "@/shared/components/button";
-import { ButtonSkeleton } from "@/shared/components/button-skeleton";
-import { IconButton } from "@/shared/components/icon-button";
-import { LoadingGroup } from "@/shared/components/loading-group";
-import { SheetContent, SheetViewport } from "@/shared/components/sheet";
-import { Skeleton } from "@/shared/components/skeleton";
+import { SheetCloseButton, SheetViewport } from "@/shared/components/sheet";
 import { useTheme } from "@/shared/theme/theme-provider";
 import { tokens } from "@/shared/theme/tokens";
 import { signInAppearance } from "./sign-in-appearance";
@@ -20,8 +15,22 @@ interface SignInInvitationProps {
   loading?: boolean;
 }
 
-/** One inline card for Profile, protected actions and account recovery. The caller owns the session. */
-export function SignInInvitationCard({
+function useInvitationBackground() {
+  const { colors, scheme } = useTheme();
+  return scheme === "light" ? colors.subtle : colors.surface;
+}
+
+export function SignInInvitationCard(props: Readonly<SignInInvitationProps>) {
+  const backgroundColor = useInvitationBackground();
+  return (
+    <View style={[styles.invitation, { backgroundColor }]}>
+      <SignInInvitation {...props} />
+    </View>
+  );
+}
+
+/** Inline cards and native sheets supply their own surface. */
+function SignInInvitation({
   title = "Vos équipes, à vos côtés.",
   message,
   onSignIn,
@@ -30,14 +39,7 @@ export function SignInInvitationCard({
 }: Readonly<SignInInvitationProps>) {
   const { colors, scheme } = useTheme();
   return (
-    <View
-      style={[
-        styles.invitation,
-        {
-          backgroundColor: scheme === "light" ? colors.subtle : colors.surface,
-        },
-      ]}
-    >
+    <>
       <View aria-hidden style={styles.artwork}>
         <View style={[styles.backdrop, { backgroundColor: colors.text }]} />
         <Image
@@ -78,48 +80,29 @@ export function SignInInvitationCard({
           fullWidth
         />
       </View>
-    </View>
+    </>
   );
 }
 
-/** Keep the sheet dismissal separate from the shared card and its primary action. */
 export function SignInInvitationSheet({
   onClose,
-  children,
-}: Readonly<PropsWithChildren<{ onClose(): void }>>) {
-  const { colors } = useTheme();
+  ...props
+}: Readonly<SignInInvitationProps & { onClose(): void }>) {
+  const backgroundColor = useInvitationBackground();
   return (
-    <SheetViewport>
+    <SheetViewport backgroundColor={backgroundColor}>
       <View style={styles.close}>
-        <IconButton surface="header" label="Fermer" onPress={onClose}>
-          <X
-            accessible={false}
-            size={tokens.size.icon.lg}
-            color={colors.icon}
-          />
-        </IconButton>
+        <SheetCloseButton onClose={onClose} />
       </View>
-      <SheetContent>{children}</SheetContent>
+      <View style={styles.sheet}>
+        <SignInInvitation {...props} />
+      </View>
     </SheetViewport>
   );
 }
 
-export function SignInInvitationLoading() {
-  return (
-    <LoadingGroup label="Chargement de la connexion">
-      <View style={styles.artwork}>
-        <Skeleton height="100%" shape="rectangle" />
-      </View>
-      <View style={styles.content}>
-        <Skeleton />
-        <Skeleton width="70%" />
-        <ButtonSkeleton />
-      </View>
-    </LoadingGroup>
-  );
-}
-
 const styles = StyleSheet.create({
+  sheet: { paddingTop: tokens.layout.section.gap },
   close: {
     position: "absolute",
     top: tokens.spacing.sm,

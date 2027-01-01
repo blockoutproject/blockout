@@ -1,4 +1,4 @@
-import { StyleSheet, Text, View, type ViewProps } from "react-native";
+import { StyleSheet, Text, View } from "react-native";
 import type {
   MatchSummaryResponse,
   SportingDivisionResponse,
@@ -11,7 +11,11 @@ import { TextSkeleton } from "@/shared/components/text-skeleton";
 import { divisionTextColor } from "../presentation";
 import { matchScoreLabel } from "../model/match-presentation";
 import { formatSportingSchedule } from "../model/sporting-time";
-import { MatchTeams, matchTeamStyles } from "./match-teams";
+import {
+  MatchTeams,
+  matchTeamStyles,
+  type MatchBadgeLayout,
+} from "./match-teams";
 import { ScorePair } from "./score-pair";
 
 const sizes = tokens.sporting.match;
@@ -38,11 +42,11 @@ export function DivisionBadge({
 export function MatchSummary({
   match,
   displayTimeZone,
-  onLayout,
+  badgeLayout,
 }: Readonly<{
   match: MatchSummaryResponse;
   displayTimeZone?: string;
-  onLayout?: ViewProps["onLayout"];
+  badgeLayout: MatchBadgeLayout;
 }>) {
   const { colors } = useTheme();
   const { schedule, category, result } = match;
@@ -61,7 +65,7 @@ export function MatchSummary({
   const incomplete =
     result && category === "completed" && result.state !== "final";
   return (
-    <View style={styles.summary} onLayout={onLayout}>
+    <View style={styles.summary}>
       <View style={styles.context}>
         {division && <DivisionBadge division={division} />}
         <Text style={[styles.date, { color: colors.secondaryText }]}>
@@ -70,6 +74,7 @@ export function MatchSummary({
       </View>
       <MatchTeams
         match={match}
+        badgeLayout={badgeLayout}
         badgeLabel={
           value || (score ? `Score : ${score}` : "Score indisponible")
         }

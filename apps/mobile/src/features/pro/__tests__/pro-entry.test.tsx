@@ -226,6 +226,9 @@ it("keeps Pro and its direct invitation behind ordinary F12 admission", async ()
   expect(
     screen.queryByRole("button", { name: "Blockout Pro" }),
   ).not.toBeOnTheScreen();
+  expect(
+    screen.queryByRole("button", { name: "Fermer" }),
+  ).not.toBeOnTheScreen();
   expect(screen.queryByText(message)).not.toBeOnTheScreen();
   expect(
     screen.queryByRole("button", { name: "Se connecter" }),

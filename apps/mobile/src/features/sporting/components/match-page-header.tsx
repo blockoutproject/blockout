@@ -2,9 +2,11 @@ import { useContext } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import Animated, {
   clamp,
+  Easing,
+  ReduceMotion,
   useAnimatedStyle,
   useDerivedValue,
-  type SharedValue,
+  withTiming,
 } from "react-native-reanimated";
 import type { MatchSummaryResponse } from "../../../../.generated/schemas/index.zod";
 import { NavigationSafeAreaContext } from "@/shared/components/navigation-backdrop";
@@ -12,33 +14,91 @@ import { PageScrollContext } from "@/shared/components/page-scroll-binding";
 import { PageHeader } from "@/shared/components/page-header";
 import { tokens } from "@/shared/theme/tokens";
 import { useTheme } from "@/shared/theme/theme-provider";
-import { matchStatusLabel } from "../model/match-presentation";
+import { matchScoreLabel, matchStatusLabel } from "../model/match-presentation";
+import type { MatchBadgeLayout } from "./match-teams";
+import { ScoreBadge } from "./score-pair";
 import { SportingLogo } from "./sporting-identity";
 
 const crestSize = tokens.sporting.identity.compactLogo;
+const shift = tokens.motion.contentReveal.initialTranslateY;
 
-/** The status stays centered. The two crests replace the expanded teams as the summary leaves the viewport. */
+function DivisionTint({ color }: Readonly<{ color: string }>) {
+  const { colors } = useTheme();
+  return (
+    <View style={[StyleSheet.absoluteFill, { backgroundColor: color }]}>
+      <View
+        style={[
+          StyleSheet.absoluteFill,
+          { backgroundColor: colors.sporting.divisionTop },
+        ]}
+      />
+    </View>
+  );
+}
+
+/** Paint behind the native refresh control, leaving the bottom overscroll untouched. */
+export function MatchRefreshBackground({ color }: Readonly<{ color: string }>) {
+  const page = useContext(PageScrollContext);
+  const pull = useAnimatedStyle(() => ({
+    height:
+      (page?.contentInset ?? 0) + Math.max(0, -(page?.offset?.get() ?? 0)),
+  }));
+  return (
+    <Animated.View pointerEvents="none" style={[styles.refresh, pull]}>
+      <DivisionTint color={color} />
+    </Animated.View>
+  );
+}
+
 export function MatchPageHeader({
   match,
-  summaryHeight,
+  badgeLayout: { rowTop, bottom },
 }: Readonly<{
   match: MatchSummaryResponse;
-  summaryHeight: SharedValue<number>;
+  badgeLayout: MatchBadgeLayout;
 }>) {
   const offset = useContext(PageScrollContext)?.offset;
   const top = useContext(NavigationSafeAreaContext);
   const { colors, reducedMotion } = useTheme();
   const division = match.pool.classification.division;
   const label = matchStatusLabel(match);
+  const score = matchScoreLabel(match.result);
+  const title = score ? `${label}, ${score}` : label;
   const reveal = useDerivedValue(() => {
-    const height = summaryHeight.get();
-    const progress = height ? clamp((offset?.get() ?? 0) / height, 0, 1) : 0;
+    const threshold = rowTop.get() + bottom.get();
+    const progress = threshold
+      ? clamp((offset?.get() ?? 0) / threshold, 0, 1)
+      : 0;
     return reducedMotion ? Number(progress >= 1) : progress;
   });
+  // Finish the handoff even if scrolling stops at the very edge of the badge.
+  const collapsed = useDerivedValue(() => reveal.get() >= 1);
+  const transition = useDerivedValue(() => {
+    if (!score) {
+      return 0;
+    }
+    const target = Number(collapsed.get());
+    return reducedMotion
+      ? target
+      : withTiming(target, {
+          duration: tokens.motion.compact.duration,
+          easing: Easing.bezier(...tokens.motion.compact.easing),
+          reduceMotion: ReduceMotion.Never,
+        });
+  });
   const backdrop = useAnimatedStyle(() => ({ opacity: reveal.get() }));
-  const gap = useAnimatedStyle(() => ({
-    gap: tokens.spacing.sm * reveal.get(),
+  const status = useAnimatedStyle(() => ({
+    opacity: 1 - transition.get(),
+    transform: [{ translateY: -transition.get() * shift }],
   }));
+  const recap = useAnimatedStyle(() => {
+    const visible = score ? transition.get() : 1;
+    return {
+      opacity: visible,
+      transform: [{ translateY: (1 - visible) * shift }],
+      gap: tokens.spacing.sm * reveal.get(),
+    };
+  });
   // Reserve space as the crests appear so a long status does not jump on the first scroll.
   const crest = useAnimatedStyle(() => ({
     opacity: reveal.get(),
@@ -59,23 +119,27 @@ export function MatchPageHeader({
     );
   }
 
+  const statusPill = (
+    <View style={[styles.status, { backgroundColor: colors.surface }]}>
+      <Text
+        numberOfLines={1}
+        style={[tokens.typography.label, { color: colors.text }]}
+      >
+        {label}
+      </Text>
+    </View>
+  );
+
   return (
     <View>
       <View
         pointerEvents="none"
         style={[
           StyleSheet.absoluteFill,
-          { top: -top, backgroundColor: division?.color ?? colors.page },
+          { top: -top, backgroundColor: colors.page },
         ]}
       >
-        {division && (
-          <View
-            style={[
-              StyleSheet.absoluteFill,
-              { backgroundColor: colors.sporting.divisionTop },
-            ]}
-          />
-        )}
+        {division && <DivisionTint color={division.color} />}
         <Animated.View
           style={[
             StyleSheet.absoluteFill,
@@ -85,31 +149,39 @@ export function MatchPageHeader({
         />
       </View>
       <PageHeader
-        title={`${match.home.name} - ${label} - ${match.away.name}`}
+        title={`${match.home.name} - ${title} - ${match.away.name}`}
         titleAlignment="center"
       >
-        <Animated.View
-          pointerEvents="none"
-          aria-hidden
-          style={[styles.recap, gap]}
-        >
-          {teamCrest(match.home)}
-          <View style={[styles.status, { backgroundColor: colors.surface }]}>
-            <Text
-              numberOfLines={1}
-              style={[tokens.typography.label, { color: colors.text }]}
+        <View pointerEvents="none" aria-hidden style={styles.viewport}>
+          <Animated.View style={[styles.recap, recap]}>
+            {teamCrest(match.home)}
+            {score ? (
+              <ScoreBadge
+                result={match.result}
+                backgroundColor={division?.color ?? colors.inverse}
+              />
+            ) : (
+              statusPill
+            )}
+            {teamCrest(match.away)}
+          </Animated.View>
+          {score && (
+            <Animated.View
+              style={[StyleSheet.absoluteFill, styles.center, status]}
             >
-              {label}
-            </Text>
-          </View>
-          {teamCrest(match.away)}
-        </Animated.View>
+              {statusPill}
+            </Animated.View>
+          )}
+        </View>
       </PageHeader>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
+  refresh: { position: "absolute", top: 0, left: 0, right: 0 },
+  viewport: { width: "100%", alignItems: "center" },
+  center: { alignItems: "center", justifyContent: "center" },
   recap: {
     flexDirection: "row",
     alignItems: "center",

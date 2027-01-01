@@ -1,8 +1,9 @@
 import { useStackScreenOptions } from "@/shared/native/stack-screen-options";
 import { NotificationState } from "@/features/notifications/state/notification-state";
 import { Stack, usePathname } from "expo-router";
-import { useSheetScreenOptions } from "@/shared/components/sheet";
+import { Platform } from "react-native";
 import { tokens } from "@/shared/theme/tokens";
+import { useSheetScreenOptions } from "@/shared/components/sheet";
 import { SearchVisitProvider } from "@/features/discovery/forms/search-visit";
 import { ClubSeasonProvider } from "@/features/sporting/components/club-season-sheet";
 import {
@@ -56,7 +57,11 @@ function OrdinaryStack() {
       </Stack.Protected>
       <Stack.Screen
         name="sign-in-invitation"
-        options={{ ...sheetOptions, sheetCornerRadius: tokens.radius.panel }}
+        options={{
+          ...sheetOptions,
+          // Android defaults to square corners. UIKit chooses the radius for its current presentation.
+          sheetCornerRadius: Platform.select({ android: tokens.radius.panel }),
+        }}
       />
     </Stack>
   );

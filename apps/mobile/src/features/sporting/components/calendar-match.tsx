@@ -7,7 +7,7 @@ import { divisionTextColor } from "../presentation";
 import { SportingLink } from "../link";
 import { matchScoreLabel, matchStatusLabel } from "../model/match-presentation";
 import { formatSportingTime } from "../model/sporting-time";
-import { ScorePair, scoreBadgeStyle } from "./score-pair";
+import { ScoreBadge, scoreBadgeStyle } from "./score-pair";
 import { CalendarTeam } from "./calendar-team";
 import { calendarStyles } from "./calendar-styles";
 
@@ -67,7 +67,6 @@ export function CalendarMatch({
   const { fontScale } = useWindowDimensions();
   const backgroundColor =
     match.pool.classification.division?.color ?? colors.inverse;
-  const color = divisionTextColor(backgroundColor);
   const { score, value, status, extra, label, missing } = matchDetails(
     match,
     displayTimeZone,
@@ -100,33 +99,29 @@ export function CalendarMatch({
       )}
       <View style={calendarStyles.matchContent}>
         <CalendarTeam identity={match.home} />
-        <View
-          style={[
-            scoreBadgeStyle,
-            !score && styles.textBadge,
-            missing && { width: calendar.statusWidth * fontScale },
-            { backgroundColor, boxShadow: colors.scoreShadow },
-          ]}
-        >
-          {score ? (
-            <ScorePair
-              home={match.result?.homeSets}
-              away={match.result?.awaySets}
-              color={color}
-            />
-          ) : (
+        {score ? (
+          <ScoreBadge result={match.result} backgroundColor={backgroundColor} />
+        ) : (
+          <View
+            style={[
+              scoreBadgeStyle,
+              styles.textBadge,
+              missing && { width: calendar.statusWidth * fontScale },
+              { backgroundColor, boxShadow: colors.scoreShadow },
+            ]}
+          >
             <Text
               android_hyphenationFrequency="normal"
               style={[
                 missing ? tokens.typography.calendarStatus : styles.time,
                 styles.center,
-                { color },
+                { color: divisionTextColor(backgroundColor) },
               ]}
             >
               {value}
             </Text>
-          )}
-        </View>
+          </View>
+        )}
         <CalendarTeam identity={match.away} />
       </View>
       {extra && (
