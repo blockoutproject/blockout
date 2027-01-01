@@ -1,13 +1,7 @@
 import { homeHref } from "@/shared/native/home-href";
-import { SheetContent } from "@/shared/components/sheet";
-import { ErrorState } from "@/shared/components/state-card";
 import { useIsFocused, useRouter } from "expo-router";
 import { useCallback, useEffect } from "react";
-import {
-  SignInInvitation,
-  SignInInvitationLoading,
-  SignInInvitationSheet,
-} from "../components/sign-in-invitation";
+import { SignInInvitationSheet } from "../components/sign-in-invitation";
 import { useContextualSignIn } from "../hooks/use-contextual-sign-in";
 import { useAccountSession } from "../session/account-session-provider";
 
@@ -25,10 +19,11 @@ export function SignInInvitationScreen({
   message,
   returnTo,
 }: Readonly<SignInInvitationScreenProps>) {
-  const account = useAccountSession();
+  const { status } = useAccountSession();
+  const ready = admitted && status !== "restoring";
   const router = useRouter();
   const focused = useIsFocused();
-  const signIn = useContextualSignIn(admitted);
+  const signIn = useContextualSignIn(ready);
 
   /** Use the captured internal destination if a new native subject remounted the stack. */
   const close = useCallback(() => {
@@ -40,40 +35,20 @@ export function SignInInvitationScreen({
   }, [returnTo, router]);
 
   useEffect(() => {
-    if (
-      admitted &&
-      focused &&
-      account.status !== "restoring" &&
-      !signIn.visible
-    ) {
+    if (ready && focused && !signIn.visible) {
       close();
     }
-  }, [admitted, focused, account.status, signIn.visible, close]);
+  }, [ready, focused, signIn.visible, close]);
 
-  if (!admitted) {
-    return (
-      <SignInInvitationSheet onClose={close}>
-        <SheetContent>
-          <ErrorState />
-        </SheetContent>
-      </SignInInvitationSheet>
-    );
-  }
-  const restoring = account.status === "restoring";
-  if (!restoring && !signIn.visible) {
+  if (!ready || !signIn.visible) {
     return null;
   }
   return (
-    <SignInInvitationSheet onClose={close}>
-      {restoring ? (
-        <SignInInvitationLoading />
-      ) : (
-        <SignInInvitation
-          message={message}
-          onSignIn={signIn.start}
-          loading={signIn.pending}
-        />
-      )}
-    </SignInInvitationSheet>
+    <SignInInvitationSheet
+      message={message}
+      onClose={close}
+      onSignIn={signIn.start}
+      loading={signIn.pending}
+    />
   );
 }

@@ -1,12 +1,8 @@
 import { Image } from "expo-image";
 import { ChevronRight } from "lucide-react-native";
-import type { PropsWithChildren } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import { Button } from "@/shared/components/button";
-import { ButtonSkeleton } from "@/shared/components/button-skeleton";
-import { LoadingGroup } from "@/shared/components/loading-group";
 import { SheetCloseButton, SheetViewport } from "@/shared/components/sheet";
-import { Skeleton } from "@/shared/components/skeleton";
 import { useTheme } from "@/shared/theme/theme-provider";
 import { tokens } from "@/shared/theme/tokens";
 import { signInAppearance } from "./sign-in-appearance";
@@ -34,7 +30,7 @@ export function SignInInvitationCard(props: Readonly<SignInInvitationProps>) {
 }
 
 /** Inline cards and native sheets supply their own surface. */
-export function SignInInvitation({
+function SignInInvitation({
   title = "Vos équipes, à vos côtés.",
   message,
   onSignIn,
@@ -90,31 +86,18 @@ export function SignInInvitation({
 
 export function SignInInvitationSheet({
   onClose,
-  children,
-}: Readonly<PropsWithChildren<{ onClose(): void }>>) {
+  ...props
+}: Readonly<SignInInvitationProps & { onClose(): void }>) {
   const backgroundColor = useInvitationBackground();
   return (
     <SheetViewport backgroundColor={backgroundColor}>
       <View style={styles.close}>
         <SheetCloseButton onClose={onClose} />
       </View>
-      <View style={styles.sheet}>{children}</View>
+      <View style={styles.sheet}>
+        <SignInInvitation {...props} />
+      </View>
     </SheetViewport>
-  );
-}
-
-export function SignInInvitationLoading() {
-  return (
-    <LoadingGroup label="Chargement de la connexion">
-      <View style={styles.artwork}>
-        <Skeleton height="100%" shape="rectangle" />
-      </View>
-      <View style={styles.content}>
-        <Skeleton />
-        <Skeleton width="70%" />
-        <ButtonSkeleton />
-      </View>
-    </LoadingGroup>
   );
 }
 

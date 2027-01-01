@@ -4,16 +4,14 @@ import type { NotificationResponse } from "../../../../.generated/schemas/index.
 import { actionState } from "@/shared/components/action";
 import { tokens } from "@/shared/theme/tokens";
 import { useTheme } from "@/shared/theme/theme-provider";
-import { divisionTextColor } from "@/features/sporting/presentation";
 import {
   SportingLogo,
-  ScorePair,
+  ScoreBadge,
   currentSportingTimeZone,
   dayInZone,
   formatSportingDay,
   formatSportingTime,
   matchScoreLabel,
-  scoreBadgeStyle,
 } from "@/features/sporting/notification-presentation";
 import {
   NotificationRow,
@@ -121,21 +119,7 @@ export function NotificationItem({
     score || result?.specialLabel || video ? (
       <>
         {score && (
-          <View
-            style={[
-              scoreBadgeStyle,
-              {
-                backgroundColor: division.color,
-                boxShadow: colors.scoreShadow,
-              },
-            ]}
-          >
-            <ScorePair
-              home={result?.homeSets}
-              away={result?.awaySets}
-              color={divisionTextColor(division.color)}
-            />
-          </View>
+          <ScoreBadge result={result} backgroundColor={division.color} />
         )}
         {!!result?.specialLabel && (
           <Text style={detailStyle}>{result.specialLabel}</Text>

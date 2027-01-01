@@ -3,6 +3,7 @@ import { StyleSheet, Text, View } from "react-native";
 import Animated, {
   clamp,
   Easing,
+  ReduceMotion,
   useAnimatedStyle,
   useDerivedValue,
   withTiming,
@@ -14,9 +15,8 @@ import { PageHeader } from "@/shared/components/page-header";
 import { tokens } from "@/shared/theme/tokens";
 import { useTheme } from "@/shared/theme/theme-provider";
 import { matchScoreLabel, matchStatusLabel } from "../model/match-presentation";
-import { divisionTextColor } from "../presentation";
 import type { MatchBadgeLayout } from "./match-teams";
-import { ScorePair, scoreBadgeStyle } from "./score-pair";
+import { ScoreBadge } from "./score-pair";
 import { SportingLogo } from "./sporting-identity";
 
 const crestSize = tokens.sporting.identity.compactLogo;
@@ -52,7 +52,7 @@ export function MatchRefreshBackground({ color }: Readonly<{ color: string }>) {
 
 export function MatchPageHeader({
   match,
-  badgeLayout,
+  badgeLayout: { rowTop, bottom },
 }: Readonly<{
   match: MatchSummaryResponse;
   badgeLayout: MatchBadgeLayout;
@@ -63,11 +63,12 @@ export function MatchPageHeader({
   const division = match.pool.classification.division;
   const label = matchStatusLabel(match);
   const score = matchScoreLabel(match.result);
-  const backgroundColor = division?.color ?? colors.inverse;
   const title = score ? `${label}, ${score}` : label;
   const reveal = useDerivedValue(() => {
-    const bottom = badgeLayout.rowTop.get() + badgeLayout.bottom.get();
-    const progress = bottom ? clamp((offset?.get() ?? 0) / bottom, 0, 1) : 0;
+    const threshold = rowTop.get() + bottom.get();
+    const progress = threshold
+      ? clamp((offset?.get() ?? 0) / threshold, 0, 1)
+      : 0;
     return reducedMotion ? Number(progress >= 1) : progress;
   });
   // Finish the handoff even if scrolling stops at the very edge of the badge.
@@ -82,26 +83,19 @@ export function MatchPageHeader({
       : withTiming(target, {
           duration: tokens.motion.compact.duration,
           easing: Easing.bezier(...tokens.motion.compact.easing),
+          reduceMotion: ReduceMotion.Never,
         });
   });
   const backdrop = useAnimatedStyle(() => ({ opacity: reveal.get() }));
   const status = useAnimatedStyle(() => ({
     opacity: 1 - transition.get(),
-    transform: [
-      {
-        translateY: -transition.get() * shift,
-      },
-    ],
+    transform: [{ translateY: -transition.get() * shift }],
   }));
   const recap = useAnimatedStyle(() => {
     const visible = score ? transition.get() : 1;
     return {
       opacity: visible,
-      transform: [
-        {
-          translateY: (1 - visible) * shift,
-        },
-      ],
+      transform: [{ translateY: (1 - visible) * shift }],
       gap: tokens.spacing.sm * reveal.get(),
     };
   });
@@ -162,13 +156,10 @@ export function MatchPageHeader({
           <Animated.View style={[styles.recap, recap]}>
             {teamCrest(match.home)}
             {score ? (
-              <View style={[scoreBadgeStyle, { backgroundColor }]}>
-                <ScorePair
-                  home={match.result?.homeSets}
-                  away={match.result?.awaySets}
-                  color={divisionTextColor(backgroundColor)}
-                />
-              </View>
+              <ScoreBadge
+                result={match.result}
+                backgroundColor={division?.color ?? colors.inverse}
+              />
             ) : (
               statusPill
             )}
