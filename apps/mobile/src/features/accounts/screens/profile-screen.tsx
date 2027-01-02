@@ -1,35 +1,34 @@
-import { FixedNavigation } from "@/shared/components/native-stack-page";
-import { homeHref } from "@/shared/native/home-href";
-import { Page, PageContent, PageScrollView } from "@/shared/components/page";
-import { useAnnouncementEntry } from "@/features/announcements/announcement-provider";
-import { useSupportAccess } from "@/features/support";
-import { EntryRow } from "@/shared/components/entry-row";
 import { useIsFocused, useRouter } from "expo-router";
 import { Flag, SquarePen } from "lucide-react-native";
-import { IconButton } from "@/shared/components/icon-button";
 import type { ReactNode } from "react";
-import { useProfilePhoto } from "../api/use-profile-editing";
-import { EntrySection } from "@/shared/components/entry-group";
+import { AdministrationEntry } from "@/features/access/entry";
+import { useAnnouncementEntry } from "@/features/announcements/announcement-provider";
+import { useSupportAccess } from "@/features/support";
 import { useActionFeedback } from "@/shared/components/action-feedback";
 import { ActionGroup } from "@/shared/components/action-group";
 import { Button } from "@/shared/components/button";
-import { AdministrationEntry } from "@/features/access/entry";
-import { useCurrentAccount } from "../api/use-current-account";
-import { useProfileRefresh } from "../api/use-profile-refresh";
-import { ProfileLegalLinks } from "../components/public-account-links";
-import { AppVersionLabel } from "../components/app-version-label";
-import { ProfileSocialLinks } from "../components/profile-social-links";
-import { ProfileLoading } from "../components/profile-loading";
-import { profileReadFeedback } from "../components/profile-read-feedback";
-import { ProfileIdentity } from "../components/profile-identity";
-import { useContextualSignIn } from "../hooks/use-contextual-sign-in";
-import { SignInInvitationCard } from "../components/sign-in-invitation";
-import { useAccountSession } from "../session/account-session-provider";
-import { PageHeader } from "@/shared/components/page-header";
-
 import { DataRefreshControl } from "@/shared/components/data-refresh-control";
+import { EntrySection } from "@/shared/components/entry-group";
+import { EntryRow } from "@/shared/components/entry-row";
+import { IconButton } from "@/shared/components/icon-button";
+import { FixedNavigation } from "@/shared/components/native-stack-page";
+import { Page, PageContent, PageScrollView } from "@/shared/components/page";
+import { PageHeader } from "@/shared/components/page-header";
+import { homeHref } from "@/shared/native/home-href";
 import { useTheme } from "@/shared/theme/theme-provider";
 import { tokens } from "@/shared/theme/tokens";
+import { useCurrentAccount } from "../api/use-current-account";
+import { useProfilePhoto } from "../api/use-profile-editing";
+import { useProfileRefresh } from "../api/use-profile-refresh";
+import { AppVersionLabel } from "../components/app-version-label";
+import { ProfileIdentity } from "../components/profile-identity";
+import { ProfileLoading } from "../components/profile-loading";
+import { profileReadFeedback } from "../components/profile-read-feedback";
+import { ProfileSocialLinks } from "../components/profile-social-links";
+import { ProfileLegalLinks } from "../components/public-account-links";
+import { SignInInvitationCard } from "../components/sign-in-invitation";
+import { useContextualSignIn } from "../hooks/use-contextual-sign-in";
+import { useAccountSession } from "../session/account-session-provider";
 
 /** Ordinary account overview; route-owned account controls and membership retain their independent authorities. */
 export interface ProfileScreenProps {
@@ -47,10 +46,18 @@ export function ProfileScreen({
   advertisingChoices,
 }: Readonly<ProfileScreenProps>) {
   const { colors } = useTheme();
-  const session = useAccountSession();
-  const account = useCurrentAccount();
   const router = useRouter();
   const feedback = useActionFeedback();
+  const support = useSupportAccess();
+  const session = useAccountSession();
+  const account = useCurrentAccount();
+  const { saving, refresh } = useProfileRefresh(account);
+  const signIn = useContextualSignIn(admitted);
+  const member = signIn.connected ? account.data : undefined;
+  const photo = useProfilePhoto(
+    member?.accountId ?? "",
+    !!member?.hasPhoto && account.isSuccess,
+  );
 
   /** Uses SDK browser logout; cancellation preserves the signed-in account and safe retry feedback. */
   async function signOut() {
@@ -63,11 +70,6 @@ export function ProfileScreen({
     }
   }
 
-  const { saving, refresh } = useProfileRefresh(account);
-  const signIn = useContextualSignIn(admitted);
-  const showInvitation = admitted && signIn.visible;
-  const connected = session.status === "authenticated" && !showInvitation;
-  const support = useSupportAccess();
   const help = (
     <EntrySection title="Aide">
       <EntryRow
@@ -90,7 +92,7 @@ export function ProfileScreen({
     );
   }
 
-  const blockingContent = showInvitation
+  const blockingContent = signIn.visible
     ? null
     : profileReadFeedback({
         admitted,
@@ -104,11 +106,7 @@ export function ProfileScreen({
           </>
         ),
       });
-  const member = connected && admitted ? account.data : undefined;
-  const photo = useProfilePhoto(
-    member?.accountId ?? "",
-    !!member?.hasPhoto && account.isSuccess,
-  );
+
   return (
     <FixedNavigation>
       <Page
@@ -122,7 +120,7 @@ export function ProfileScreen({
           key={`${session.subject}:${member?.accountId ?? "guest"}`}
           style={{ backgroundColor: colors.page }}
           refreshControl={
-            connected && !blockingContent ? (
+            signIn.connected && !blockingContent ? (
               <DataRefreshControl
                 enabled={!saving}
                 fetching={account.isFetching}
@@ -155,7 +153,7 @@ export function ProfileScreen({
                 <EntrySection title="Informations légales">
                   <ProfileLegalLinks />
                 </EntrySection>
-                {connected && (
+                {signIn.connected && (
                   <ActionGroup>
                     <Button
                       label="Se déconnecter"

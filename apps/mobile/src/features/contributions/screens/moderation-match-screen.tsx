@@ -6,7 +6,6 @@ import type {
   ModeratedStreamContributionResponse,
   StreamModerationActionEnum,
 } from "../../../../.generated/schemas/index.zod";
-import { AccountSessionFeedback } from "@/features/accounts/current-account";
 import { isAccessDenied } from "@/shared/api/access-denied";
 import { useActionFeedback } from "@/shared/components/action-feedback";
 import { BottomContentSpacer } from "@/shared/components/bottom-content-inset";
@@ -23,7 +22,7 @@ import {
 import { PageHeader } from "@/shared/components/page-header";
 import { PageList } from "@/shared/components/page-list";
 import { PagedTabs } from "@/shared/components/paged-tabs";
-import { hasReadError, ReadFeedback } from "@/shared/components/read-feedback";
+import { hasReadError } from "@/shared/components/read-feedback";
 import { ScreenState } from "@/shared/components/screen-state";
 import { useActionConfirmation } from "@/shared/forms/use-action-confirmation";
 import { uniquePageRows } from "@/shared/query/infinite-pages";
@@ -33,6 +32,10 @@ import { useModerationMatch, useModerationVersions } from "../api/moderation";
 import { ContributionHistory } from "../components/contribution-history";
 import { ModerationMatchLoading } from "../components/moderation-loading";
 import { ModerationMatchContext } from "../components/moderation-match-context";
+import {
+  ModerationReadFeedback,
+  moderationReadState,
+} from "../components/moderation-read-feedback";
 import {
   ModerationPublicationForm,
   type ModerationPublicationFormHandle,
@@ -65,33 +68,6 @@ export function ModerationMatchScreen({
     "historical",
     tab === "historical",
   );
-
-  /** Selects the committed moderation tab without changing independent query ownership. */
-  function selectedVersions() {
-    if (tab === "pending") {
-      return pending;
-    }
-    if (tab === "historical") {
-      return historical;
-    }
-    return editing;
-  }
-
-  const selected = selectedVersions();
-  const current =
-    selected.canRetain && !isAccessDenied(selected.query.error)
-      ? (selected.query.data?.pages[0] ?? editing.query.data?.pages[0])
-      : undefined;
-  const activeCurrent =
-    editing.canRetain && !isAccessDenied(editing.query.error)
-      ? editing.query.data?.pages[0]
-      : undefined;
-  const canPreview = selected.canRetain && !hasReadError(selected.account);
-  const versionsPreview = canPreview ? (
-    <PageContent>
-      <ModerationMatchLoading />
-    </PageContent>
-  ) : undefined;
   const feedback = useActionFeedback();
   const confirmation = useActionConfirmation();
   const mounted = useRef(true);
@@ -101,6 +77,19 @@ export function ModerationMatchScreen({
       mounted.current = false;
     };
   }, []);
+
+  const versions = { pending, historical };
+  const selected =
+    tab === "pending" || tab === "historical" ? versions[tab] : editing;
+  const current =
+    selected.canRetain && !isAccessDenied(selected.query.error)
+      ? (selected.query.data?.pages[0] ?? editing.query.data?.pages[0])
+      : undefined;
+  const activeCurrent =
+    editing.canRetain && !isAccessDenied(editing.query.error)
+      ? editing.query.data?.pages[0]
+      : undefined;
+  const canPreview = selected.canRetain && !hasReadError(selected.account);
   const busy =
     !editing.canRetain ||
     editing.change.isPending ||
@@ -163,6 +152,32 @@ export function ModerationMatchScreen({
       .catch(() => feedback.error());
   }
 
+  function versionTab(id: keyof typeof versions, label: string) {
+    return {
+      id,
+      label,
+      preview: canPreview ? (
+        <PageContent>
+          <ModerationMatchLoading />
+        </PageContent>
+      ) : undefined,
+      content: (
+        <VersionScene
+          matchId={matchId}
+          state={id}
+          reading={versions[id]}
+          confirmed={confirmed}
+          pendingDecision={pendingDecision}
+          active={tab === id}
+          busy={busy}
+          onAction={decide}
+          refreshContext={editing.refresh}
+          contextFetching={editing.query.isFetching}
+        />
+      ),
+    };
+  }
+
   return (
     <Page fullBleed>
       <PagedTabs
@@ -191,46 +206,13 @@ export function ModerationMatchScreen({
               />
             ),
           },
-          {
-            id: "pending",
-            label: current
+          versionTab(
+            "pending",
+            current
               ? `Propositions (${current.counts.pending})`
               : "Propositions",
-            preview: versionsPreview,
-            content: (
-              <VersionScene
-                matchId={matchId}
-                state="pending"
-                reading={pending}
-                confirmed={confirmed}
-                pendingDecision={pendingDecision}
-                active={tab === "pending"}
-                busy={busy}
-                onAction={decide}
-                refreshContext={editing.refresh}
-                contextFetching={editing.query.isFetching}
-              />
-            ),
-          },
-          {
-            id: "historical",
-            label: "Historique",
-            preview: versionsPreview,
-            content: (
-              <VersionScene
-                matchId={matchId}
-                state="historical"
-                reading={historical}
-                confirmed={confirmed}
-                pendingDecision={pendingDecision}
-                active={tab === "historical"}
-                busy={busy}
-                onAction={decide}
-                refreshContext={editing.refresh}
-                contextFetching={editing.query.isFetching}
-              />
-            ),
-          },
+          ),
+          versionTab("historical", "Historique"),
         ]}
       />
     </Page>
@@ -275,42 +257,11 @@ function ActiveScene({
   }
 
   const published = current?.activeContribution;
-  const requiredRead =
-    editing.account.isError || editing.account.isPending
-      ? editing.account
-      : editing.query;
+  const state = moderationReadState(editing);
+  const { requiredRead } = state;
   const blocked = !current || hasReadError(requiredRead);
   const initialLoading = !hasReadError(requiredRead) && requiredRead.isLoading;
   const FeedbackLayout = initialLoading ? View : ScreenState;
-
-  /** Session recovery stays with F05; this destination presents its own required private read. */
-  function renderReadState() {
-    if (editing.session.status !== "authenticated") {
-      return (
-        <AccountSessionFeedback
-          loadingContent={<ModerationMatchLoading editor />}
-        />
-      );
-    }
-    if (!editing.canRetain && editing.account.isSuccess) {
-      return (
-        <Text style={[tokens.typography.body, { color: colors.text }]}>
-          La modération des liens vidéo n’est pas autorisée.
-        </Text>
-      );
-    }
-    return (
-      <ReadFeedback
-        loadingContent={<ModerationMatchLoading editor />}
-        query={requiredRead}
-        onRetry={
-          active
-            ? () => requiredRead.refetch({ cancelRefetch: false })
-            : undefined
-        }
-      />
-    );
-  }
 
   return (
     <FormScrollView
@@ -326,7 +277,11 @@ function ActiveScene({
       <View style={styles.header}>
         {blocked && (
           <FeedbackLayout style={initialLoading ? undefined : styles.feedback}>
-            {renderReadState()}
+            <ModerationReadFeedback
+              state={state}
+              active={active}
+              loadingContent={<ModerationMatchLoading editor />}
+            />
           </FeedbackLayout>
         )}
         <View style={[styles.content, blocked && styles.hidden]}>
@@ -398,6 +353,9 @@ function VersionScene({
   contextFetching: boolean;
 }>) {
   const [refreshing, setRefreshing] = useState(false);
+  const navigation = useNavigation();
+  const feedback = useActionFeedback();
+  const { colors } = useTheme();
   const { query } = reading;
   const pages =
     reading.canRetain && !isAccessDenied(query.error)
@@ -408,9 +366,6 @@ function VersionScene({
     pages?.flatMap((page) => page.items) ?? [],
     (item) => item.id,
   );
-  const navigation = useNavigation();
-  const feedback = useActionFeedback();
-  const { colors } = useTheme();
 
   /** Rereads this traversal and shared active context; independent read failures never discard authorized rows. */
   async function refresh() {
@@ -427,7 +382,7 @@ function VersionScene({
   }
 
   /** Only the current scene continues; its footer owns failures and retries the original cursor. */
-  async function more() {
+  function loadMore() {
     if (
       !active ||
       refreshing ||
@@ -442,77 +397,29 @@ function VersionScene({
       return;
     }
     feedback.clear();
-    await query.fetchNextPage({ cancelRefetch: false });
+    void query.fetchNextPage({ cancelRefetch: false });
   }
 
-  const failed =
-    hasReadError(reading.account) ||
-    (hasReadError(query) && !query.isFetchNextPageError);
-  if (
-    !current &&
-    !failed &&
-    (reading.session.status === "restoring" ||
-      !!reading.session.operation ||
-      (reading.session.status === "authenticated" &&
-        (reading.account.isLoading || (reading.canRetain && query.isLoading))))
-  ) {
+  const readState = moderationReadState(reading);
+  if (!current || readState.listFailed) {
     return (
       <PageScrollView
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
       >
-        <View style={pageContentStyle}>
-          <ModerationMatchLoading />
-        </View>
-      </PageScrollView>
-    );
-  }
-  if (!current || failed) {
-    /** Renders exact-tab admission and read feedback while Query retains authorized versions. */
-    function renderVersionsState() {
-      if (reading.session.status !== "authenticated") {
-        return (
-          <AccountSessionFeedback loadingContent={<ModerationMatchLoading />} />
-        );
-      }
-      if (!reading.canRetain && reading.account.isSuccess) {
-        return (
-          <Text style={[tokens.typography.body, { color: colors.text }]}>
-            La modération des liens vidéo n’est pas autorisée.
-          </Text>
-        );
-      }
-      const read =
-        reading.account.isError || reading.account.isPending
-          ? reading.account
-          : query;
-      return (
-        <ReadFeedback
-          loadingContent={<ModerationMatchLoading />}
-          query={read}
-          onRetry={
-            active ? () => read.refetch({ cancelRefetch: false }) : undefined
-          }
-        />
-      );
-    }
-
-    return (
-      <PageScrollView
-        keyboardShouldPersistTaps="handled"
-        keyboardDismissMode="on-drag"
-      >
-        <ScreenState
-          style={
-            reading.session.status === "authenticated" &&
-            !reading.canRetain &&
-            reading.account.isSuccess
-              ? styles.centered
-              : undefined
-          }
-        >
-          {renderVersionsState()}
-        </ScreenState>
+        {readState.listLoading ? (
+          <View style={pageContentStyle}>
+            <ModerationMatchLoading />
+          </View>
+        ) : (
+          <ScreenState style={readState.denied ? styles.centered : undefined}>
+            <ModerationReadFeedback
+              state={readState}
+              active={active}
+              loadingContent={<ModerationMatchLoading />}
+            />
+          </ScreenState>
+        )}
       </PageScrollView>
     );
   }
@@ -529,7 +436,7 @@ function VersionScene({
       ItemSeparatorComponent={ListSeparator}
       onEndReached={() => {
         if (!query.isError) {
-          void more();
+          loadMore();
         }
       }}
       refreshControl={
@@ -589,7 +496,7 @@ function VersionScene({
             loading={query.isFetchingNextPage}
             failed={query.isFetchNextPageError}
             disabled={!active || query.isFetching || busy}
-            onRetry={() => void more()}
+            onRetry={loadMore}
           />
           <BottomContentSpacer />
         </>

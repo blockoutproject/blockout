@@ -41,18 +41,20 @@ function SignInInvitation({
   return (
     <>
       <View aria-hidden style={styles.artwork}>
-        <View style={[styles.backdrop, { backgroundColor: colors.text }]} />
-        <Image
-          source={require("../../../../assets/accounts/invitation-title.svg")}
-          tintColor={colors.onAccent}
-          style={styles.title}
-          contentFit="contain"
-        />
-        <Image
-          source={signInAppearance[scheme].athlete}
-          style={styles.athlete}
-          contentFit="contain"
-        />
+        <View style={styles.scene}>
+          <View style={[styles.backdrop, { backgroundColor: colors.text }]} />
+          <Image
+            source={require("../../../../assets/accounts/invitation-title.svg")}
+            tintColor={colors.onAccent}
+            style={styles.title}
+            contentFit="contain"
+          />
+          <Image
+            source={signInAppearance[scheme].athlete}
+            style={styles.athlete}
+            contentFit="contain"
+          />
+        </View>
       </View>
       <View style={styles.content}>
         <View style={styles.copy}>
@@ -110,13 +112,13 @@ const styles = StyleSheet.create({
     zIndex: 1,
   },
   invitation: { alignSelf: "stretch", borderRadius: tokens.radius.invitation },
-  // Keep the athlete's transparent margins and overhang proportional to the 343-point scene.
+  // Constrain the width before applying the aspect ratio in wider cards and sheets.
   artwork: {
     alignSelf: "center",
     width: "100%",
     maxWidth: 343,
-    aspectRatio: 343 / 214.4,
   },
+  scene: { aspectRatio: 343 / 214.4 },
   backdrop: {
     position: "absolute",
     top: "14.5%",
@@ -142,7 +144,7 @@ const styles = StyleSheet.create({
   },
   content: {
     padding: tokens.spacing.lg,
-    paddingTop: 14,
+    paddingTop: tokens.spacing.sm,
     gap: tokens.spacing.lg,
   },
   copy: { gap: tokens.spacing.sm },

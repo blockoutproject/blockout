@@ -1415,7 +1415,7 @@ it.each([
     function ConcurrentReads() {
       useModerationQueue({});
       useModerationMatch(sporting.id, "active");
-      useModerationReports(sporting.id, versionId, true);
+      useModerationReports(sporting.id, versionId);
       return null;
     }
 
@@ -2835,7 +2835,7 @@ it.each(["queue", "historical"] as const)(
 
     /** Keeps the refusing HTTP resource observed without inventing a second presentation store. */
     function ReportReader() {
-      useModerationReports(sporting.id, versionId, true);
+      useModerationReports(sporting.id, versionId);
       return null;
     }
 

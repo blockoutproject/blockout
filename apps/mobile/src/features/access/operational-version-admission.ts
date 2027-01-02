@@ -5,8 +5,8 @@ import { accessPresentation } from "./state/access-presentation";
  * Presents the current F12 minimum-version availability for independently admitted operational UI.
  */
 export function useOperationalVersionAdmission() {
-  const { snapshot } = useApplicationAccess();
+  const { query } = useApplicationAccess();
   return {
-    satisfied: accessPresentation(snapshot).version === "satisfied",
+    satisfied: accessPresentation(query).version === "satisfied",
   };
 }

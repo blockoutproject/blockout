@@ -14,7 +14,7 @@ import {
   AccountSessionProvider,
   useAccountSession,
 } from "@/features/accounts/session/account-session-provider";
-import { useProfileEditing } from "@/features/accounts/api/use-profile-editing";
+import { useProfileSave } from "@/features/accounts/api/use-profile-editing";
 import { initializeV2Installation } from "@/features/onboarding/initialize-v2-installation";
 import {
   credentialsFor,
@@ -109,18 +109,17 @@ function Providers({ children }: Readonly<PropsWithChildren>) {
 }
 
 /** Exposes existing business hooks so scenarios can exercise generated calls and real provider state together. */
-async function renderAccessHooks() {
-  const hook = await renderHook(
+function renderAccessHooks() {
+  return renderHook(
     () => ({
       ordinary: useOrdinaryRequest(),
       access: useAccessAdmission(),
       session: useAccountSession(),
-      profile: useProfileEditing(account.accountId),
+      profileSave: useProfileSave(account.accountId),
       account: useCurrentAccount(),
     }),
     { wrapper: Providers },
   );
-  return hook;
 }
 
 it("does not admit the public from a successful partial management read", async () => {
@@ -152,7 +151,7 @@ it("does not admit the public from a successful partial management read", async 
   );
 
   // Then
-  expect(result.current.access.snapshot.complete).toBeUndefined();
+  expect(result.current.access.query.data).toBeUndefined();
   expect(result.current.access.ordinary).toBe(false);
   expect(result.current.access.operations).toBe(false);
 
@@ -186,7 +185,7 @@ it("retains complete data but closes ordinary presentation after a failed comple
   // Then
   expect(result.current.access.ordinary).toBe(false);
   expect(result.current.access.gate).toBe("unavailable");
-  expect(result.current.access.snapshot.complete).toEqual(full);
+  expect(result.current.access.query.data).toEqual(full);
 
   // When
   mockFetch.mockImplementation(async (url) =>
@@ -300,6 +299,31 @@ it("requires explicit choice for binary requests while independent identificatio
   ).toBe(false);
 });
 
+it("blocks an existing maintenance bypass when the app falls below the new minimum version", async () => {
+  // Given
+  const { result } = await renderAccessHooks();
+  await waitFor(() => expect(result.current.access.canBypass).toBe(true));
+  await act(() => {
+    result.current.access.bypassMaintenance();
+  });
+  expect(result.current.access.ordinary).toBe(true);
+
+  // When
+  full.versions.ios = {
+    minimumVersion: "9999.0.0",
+    storeUrl: "https://apps.apple.com/app/id123",
+  };
+  await act(async () => {
+    await result.current.access.retry();
+  });
+
+  // Then
+  await waitFor(() => expect(result.current.access.ordinary).toBe(false));
+  expect(result.current.access.gate).toBe("maintenance");
+  expect(result.current.access.canBypass).toBe(false);
+  expect(result.current.ordinary.admitted).toBe(false);
+});
+
 it("clears personal choice only after a successful complete inactive check", async () => {
   // Given
   const { result } = await renderAccessHooks();
@@ -377,7 +401,7 @@ it("keeps the new operator's choice when the previous operator's save is refused
   });
   const response = Promise.withResolvers<Response>();
   mockFetch.mockReturnValueOnce(response.promise);
-  const save = result.current.profile.save.mutateAsync({
+  const save = result.current.profileSave.mutateAsync({
     metadata: { username: "Updated" },
   });
   await waitFor(() =>
@@ -415,7 +439,7 @@ it("keeps the new operator's choice when the previous operator's save is refused
 
   // Then
   await waitFor(() =>
-    expect(result.current.access.snapshot.maintenance?.message).toBe(
+    expect(result.current.access.query.data?.maintenance.message).toBe(
       "Updated maintenance",
     ),
   );
@@ -446,6 +470,6 @@ it.each([401, 403])(
 
     // Then
     expect(result.current.ordinary.bypass).toBeUndefined();
-    expect(result.current.access.snapshot.maintenance?.active).toBe(true);
+    expect(result.current.access.query.data?.maintenance.active).toBe(true);
   },
 );

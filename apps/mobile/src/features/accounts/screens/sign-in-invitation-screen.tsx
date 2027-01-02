@@ -40,7 +40,7 @@ export function SignInInvitationScreen({
     }
   }, [ready, focused, signIn.visible, close]);
 
-  if (!ready || !signIn.visible) {
+  if (!signIn.visible) {
     return null;
   }
   return (

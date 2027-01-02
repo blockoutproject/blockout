@@ -32,14 +32,14 @@ export function profileSaveKey(accountId: string | undefined) {
 }
 
 /** Publishes confirmed profile fields to the original private account before ordinary read invalidation. */
-export function useProfileEditing(accountId: string) {
+export function useProfileSave(accountId: string) {
   const { request } = useOrdinaryRequest();
   const session = useAccountSession();
   const client = useQueryClient();
   const photoKey = getGetAccountPhotoQueryKey(accountId);
   const currentKey = getGetMyAccountQueryKey();
 
-  const save = useMutation({
+  return useMutation({
     mutationKey: profileSaveKey(accountId),
     mutationFn: async (body: ChangeAccountProfileBody) => {
       const credentials = await session.getCredentials();
@@ -84,7 +84,6 @@ export function useProfileEditing(accountId: string) {
       }
     },
   });
-  return { save };
 }
 
 /** Keeps the owner-only photo in the private session cache between visits; the owner refreshes explicitly or after a save. */

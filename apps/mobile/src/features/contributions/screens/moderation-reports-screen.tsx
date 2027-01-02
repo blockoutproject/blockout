@@ -13,11 +13,15 @@ import { PageList } from "@/shared/components/page-list";
 import { PageReadState } from "@/shared/components/page-read-state";
 import { hasReadError, ReadFeedback } from "@/shared/components/read-feedback";
 import { ErrorState } from "@/shared/components/state-card";
-import { uniquePageRows } from "@/shared/query/infinite-pages";
+import {
+  fetchNextPageIfReady,
+  uniquePageRows,
+} from "@/shared/query/infinite-pages";
 import { useTheme } from "@/shared/theme/theme-provider";
 import { tokens } from "@/shared/theme/tokens";
 import { useModerationReports } from "../api/moderation";
 import { ModerationReportsLoading } from "../components/moderation-loading";
+import { moderationReadState } from "../components/moderation-read-feedback";
 import { moderationTime } from "../model/moderation-presentation";
 
 /** The active editor or a proposed/historical version supplies its exact match and version. */
@@ -31,23 +35,21 @@ export function ModerationReportsScreen({
   matchId,
   versionId,
 }: Readonly<ModerationReportsScreenProps>) {
-  const reading = useModerationReports(matchId, versionId, true);
+  const reading = useModerationReports(matchId, versionId);
   const { query } = reading;
   const navigation = useNavigation();
   const { colors } = useTheme();
-  const denied = isAccessDenied(query.error);
-  const pages = reading.canRetain && !denied ? query.data?.pages : undefined;
+  const state = moderationReadState(reading);
+  const reportsDenied = isAccessDenied(query.error);
+  const pages =
+    reading.canRetain && !reportsDenied ? query.data?.pages : undefined;
   const reports = uniquePageRows(
     pages?.flatMap((page) => page.items) ?? [],
     (report) => report.id,
   );
-  const requiredRead =
-    hasReadError(reading.account) || reading.account.isPending
-      ? reading.account
-      : query;
   const pending =
     reading.session.status === "restoring" ||
-    (!hasReadError(requiredRead) && requiredRead.isLoading);
+    (!hasReadError(state.requiredRead) && state.requiredRead.isLoading);
 
   /** A native pull rereads this traversal; Query retains rows behind required-read feedback on failure. */
   async function refresh() {
@@ -58,39 +60,30 @@ export function ModerationReportsScreen({
   }
 
   /** Automatic edges and explicit append Retry share Query's current next page; failed edges never retry themselves. */
-  async function loadMore() {
-    if (
-      !reading.canRetain ||
-      !navigation.isFocused() ||
-      denied ||
-      !query.hasNextPage ||
-      query.isFetching ||
-      (query.isError && !query.isFetchNextPageError)
-    ) {
-      return;
-    }
-    await query.fetchNextPage({ cancelRefetch: false });
+  function loadMore() {
+    fetchNextPageIfReady(
+      query,
+      reading.canRetain &&
+        navigation.isFocused() &&
+        !reportsDenied &&
+        (!query.isError || query.isFetchNextPageError),
+    );
   }
 
   /** Recovers exact-version report admission before interpreting empty results. */
   function renderEmptyState() {
-    if (reading.session.status !== "authenticated") {
+    if (!state.authenticated) {
       return (
         <AccountSessionFeedback loadingContent={<ModerationReportsLoading />} />
       );
     }
-    if (!reading.canRetain && reading.account.isSuccess) {
+    if (state.denied) {
       return <ErrorState />;
     }
-    if (
-      !pages ||
-      hasReadError(query) ||
-      hasReadError(reading.account) ||
-      reading.account.isPending
-    ) {
+    if (!pages || !reading.account.isSuccess || hasReadError(query)) {
       return (
         <ReadFeedback
-          query={requiredRead}
+          query={state.requiredRead}
           loadingContent={<ModerationReportsLoading />}
         />
       );
@@ -106,9 +99,7 @@ export function ModerationReportsScreen({
 
   return (
     <Page header={<PageHeader title="Signalements" />}>
-      {reports.length === 0 ||
-      hasReadError(reading.account) ||
-      (hasReadError(query) && !query.isFetchNextPageError) ? (
+      {reports.length === 0 || state.listFailed ? (
         <PageReadState pending={pending}>{renderEmptyState()}</PageReadState>
       ) : (
         <PageList
@@ -127,7 +118,7 @@ export function ModerationReportsScreen({
           }
           onEndReached={() => {
             if (!query.isError) {
-              void loadMore();
+              loadMore();
             }
           }}
           onEndReachedThreshold={0.5}
@@ -163,7 +154,7 @@ export function ModerationReportsScreen({
                 loading={query.isFetchingNextPage}
                 failed={query.isFetchNextPageError}
                 disabled={!reading.canRetain || query.isFetching}
-                onRetry={() => void loadMore()}
+                onRetry={loadMore}
               />
               <BottomContentSpacer />
             </>

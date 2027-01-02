@@ -27,10 +27,9 @@ export function ProfileEditScreen({
   const account = useCurrentAccount();
   const close = useCloseEditor();
   const { saving, refresh } = useProfileRefresh(account);
-
   const signIn = useContextualSignIn(admitted);
-  const showInvitation = admitted && signIn.visible;
-  const blockingContent = showInvitation ? (
+  const member = signIn.connected ? account.data : undefined;
+  const blockingContent = signIn.visible ? (
     <ScreenState>
       <SignInInvitationCard
         message="Connectez-vous pour modifier votre profil."
@@ -47,36 +46,26 @@ export function ProfileEditScreen({
     })
   );
 
-  let content;
-  if (
-    admitted &&
-    !showInvitation &&
-    session.status === "authenticated" &&
-    account.data
-  ) {
-    content = (
-      <ProfileForm
-        key={`${session.subject}:${account.data.accountId}`}
-        refreshControl={
-          <DataRefreshControl
-            enabled={!saving && !hasReadError(account)}
-            fetching={account.isFetching}
-            onRefresh={refresh}
-          />
-        }
-        account={account.data}
-        disabled={!account.isSuccess}
-        readFeedback={blockingContent}
-        onCancel={close}
-        onSaved={close}
-      />
-    );
-  } else {
-    content = <FormScrollView>{blockingContent}</FormScrollView>;
-  }
   return (
     <Page header={<PageHeader title="Modifier mon profil" onBack={close} />}>
-      {content}
+      {member ? (
+        <ProfileForm
+          key={`${session.subject}:${member.accountId}`}
+          account={member}
+          disabled={!account.isSuccess}
+          readFeedback={blockingContent}
+          onClose={close}
+          refreshControl={
+            <DataRefreshControl
+              enabled={!saving && !hasReadError(account)}
+              fetching={account.isFetching}
+              onRefresh={refresh}
+            />
+          }
+        />
+      ) : (
+        <FormScrollView>{blockingContent}</FormScrollView>
+      )}
     </Page>
   );
 }

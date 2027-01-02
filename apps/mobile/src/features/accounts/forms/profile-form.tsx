@@ -23,7 +23,7 @@ import { useImageSelection } from "@/shared/images/use-image-selection";
 import { usePreparedImages } from "@/shared/images/use-prepared-images";
 import { tokens } from "@/shared/theme/tokens";
 import { toProfileBody } from "../api/profile-request";
-import { useProfileEditing, useProfilePhoto } from "../api/use-profile-editing";
+import { useProfilePhoto, useProfileSave } from "../api/use-profile-editing";
 import { profileSchema, type ProfileValues } from "../schemas/profile-schema";
 import { profileValues } from "./profile-values";
 
@@ -38,10 +38,8 @@ export interface ProfileFormProps {
   disabled: boolean;
   /** Replaces the fields while keeping RHF, prepared files and native scroll ancestors mounted. */
   readFeedback?: ReactNode;
-  /** Ordinary route departure; the shared dirty-form guard owns cancellation confirmation. */
-  onCancel: () => void;
-  /** Called only after a current acknowledged save resets the draft. */
-  onSaved: () => void;
+  /** Cancellation keeps the dirty-form guard. Acknowledged saves reset the draft before leaving. */
+  onClose(): void;
 }
 
 /** Keeps mounted input through ordinary save failures and preserves each submitted photo until settlement. */
@@ -50,11 +48,10 @@ export function ProfileForm({
   account,
   disabled,
   readFeedback,
-  onCancel,
-  onSaved,
+  onClose,
 }: Readonly<ProfileFormProps>) {
   const feedback = useActionFeedback({ retainSuccessOnUnmount: true });
-  const { save } = useProfileEditing(account.accountId);
+  const save = useProfileSave(account.accountId);
   const files = usePreparedImages();
   const submission = useFormSubmission();
   const selection = useImageSelection({
@@ -111,22 +108,19 @@ export function ProfileForm({
   );
 
   const draft = useWatch({ control, name: "photo" });
-  const photo = useProfilePhoto(
-    account.accountId,
-    !disabled && account.hasPhoto && draft.action === "keep",
-  );
+  const keepPhoto = draft.action === "keep" && account.hasPhoto;
+  const photo = useProfilePhoto(account.accountId, !disabled && keepPhoto);
   let photoUri: string | undefined;
   if (draft.action === "replace") {
     photoUri = draft.prepared.uri;
-  } else if (draft.action === "keep" && account.hasPhoto && photo.data) {
+  } else if (keepPhoto && photo.data) {
     photoUri = photo.data;
   }
   const image =
     photoUri === undefined
       ? undefined
       : { id: "profile-photo", uri: photoUri, label: "Photo de profil" };
-  const hasPhoto =
-    draft.action === "replace" || (draft.action === "keep" && account.hasPhoto);
+  const hasPhoto = draft.action === "replace" || keepPhoto;
 
   function resetDraft(snapshot: AccountResponse) {
     const photo = getValues("photo");
@@ -186,7 +180,7 @@ export function ProfileForm({
         resetDraft(accepted);
         disablePrevention();
         feedback.success("Profil enregistré.");
-        onSaved();
+        onClose();
       },
       onError: refused,
     });
@@ -220,9 +214,7 @@ export function ProfileForm({
                   draft.action === "keep" ? photo.dataUpdatedAt : undefined
                 }
                 hasImage={hasPhoto}
-                loading={
-                  draft.action === "keep" && account.hasPhoto && photo.isLoading
-                }
+                loading={keepPhoto && photo.isLoading}
                 selection={selection}
                 disabled={disabled || busy}
                 addLabel="Ajouter une photo"
@@ -280,7 +272,7 @@ export function ProfileForm({
               variant="secondary"
               fullWidth
               disabled={busy}
-              onPress={onCancel}
+              onPress={onClose}
             />
           </ActionGroup>
         </View>

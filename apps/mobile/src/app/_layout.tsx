@@ -68,7 +68,7 @@ function Navigation({
   const session = useAccountSession();
   const { origin } = useSupportAccess();
   const waiting =
-    (!access.snapshot.complete && !hasReadError(access.query)) ||
+    (!access.query.data && !hasReadError(access.query)) ||
     (access.ordinary && (discovery.loading || session.status === "restoring"));
   if (waiting) {
     return null;

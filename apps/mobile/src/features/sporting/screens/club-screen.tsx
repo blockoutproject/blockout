@@ -1,54 +1,62 @@
-import { teamRow } from "../sporting-row-data";
-import {
-  SportingRow,
-  SportingRowsLoading,
-  SportingRowSeparator,
-} from "../sporting-row";
-import { useSportingNavigation } from "../navigation";
-import {
-  ClubInformationSkeleton,
-  SportingClubLoading,
-} from "../components/sporting-loading";
-import { CalendarLoading } from "../components/calendar-loading";
-import { ClubInformation } from "../components/club-information";
-import { PageList } from "@/shared/components/page-list";
-import { SportingInitialComposition } from "../components/sporting-initial-composition";
-import { SportingCalendar } from "../components/sporting-calendar";
-import { SportingTabs } from "../components/sporting-tabs";
-import { useContentReveal } from "@/shared/components/content-reveal";
-import {
-  SectionContentReveal,
-  useSectionContentReveal,
-} from "@/shared/components/section-content-reveal";
+import type { LegendListRef } from "@legendapp/list/react-native";
+import { hashKey, useQuery, type UseQueryResult } from "@tanstack/react-query";
+import { useRouter } from "expo-router";
+import { useRef, useState, type ReactNode } from "react";
+import { StyleSheet, Text, View } from "react-native";
+import type { ClubDetailResponse } from "../../../../.generated/schemas/index.zod";
+import { isAccessDenied } from "@/shared/api/access-denied";
 import { BottomContentSpacer } from "@/shared/components/bottom-content-inset";
-import { SportingReadError } from "../components/sporting-read-error";
-import { hasReadError } from "@/shared/components/read-feedback";
-import { ScreenState } from "@/shared/components/screen-state";
-import { PageHeader } from "@/shared/components/page-header";
+import { useContentReveal } from "@/shared/components/content-reveal";
+import { DataRefreshControl } from "@/shared/components/data-refresh-control";
 import {
   PageContent,
   PageScrollView,
   pageContentStyle,
 } from "@/shared/components/page";
-import { isAccessDenied } from "@/shared/api/access-denied";
-import { EmptyState } from "@/shared/components/state-card";
-import { hashKey, useQuery, type UseQueryResult } from "@tanstack/react-query";
-import { useRef, useState, type ReactNode } from "react";
-import type { LegendListRef } from "@legendapp/list/react-native";
-import { StyleSheet, Text, View } from "react-native";
-import { tokens } from "@/shared/theme/tokens";
-import { useTheme } from "@/shared/theme/theme-provider";
-import { DataRefreshControl } from "@/shared/components/data-refresh-control";
+import { PageHeader } from "@/shared/components/page-header";
+import { PageList } from "@/shared/components/page-list";
+import { hasReadError } from "@/shared/components/read-feedback";
 import { ReloadButton } from "@/shared/components/reload-button";
+import { ScreenState } from "@/shared/components/screen-state";
 import { SeasonSelector } from "@/shared/components/season-selector";
-import { useRouter } from "expo-router";
+import {
+  SectionContentReveal,
+  useSectionContentReveal,
+} from "@/shared/components/section-content-reveal";
+import { EmptyState } from "@/shared/components/state-card";
+import { useTheme } from "@/shared/theme/theme-provider";
+import { tokens } from "@/shared/theme/tokens";
+import { useConsultationQueries } from "../api/use-consultation-queries";
+import { CalendarLoading } from "../components/calendar-loading";
+import { ClubInformation } from "../components/club-information";
 import {
   clubSeasonTitle,
   noClubSeasonTitle,
   useClubSeasonSelection,
 } from "../components/club-season-sheet";
-import { useConsultationQueries } from "../api/use-consultation-queries";
-import type { ClubDetailResponse } from "../../../../.generated/schemas/index.zod";
+import {
+  calendarTabs,
+  SportingCalendar,
+} from "../components/sporting-calendar";
+import { SportingInitialComposition } from "../components/sporting-initial-composition";
+import {
+  ClubInformationSkeleton,
+  SportingClubLoading,
+} from "../components/sporting-loading";
+import { SportingReadError } from "../components/sporting-read-error";
+import { SportingTabs } from "../components/sporting-tabs";
+import { useSportingNavigation } from "../navigation";
+import {
+  SportingRow,
+  SportingRowsLoading,
+  SportingRowSeparator,
+} from "../sporting-row";
+import { teamRow } from "../sporting-row-data";
+
+const seasonTabs = [
+  { id: "teams", label: "Équipes" },
+  ...calendarTabs,
+] as const;
 
 /** Exact club identity; the page composes the single native calendar owner. */
 export interface ClubScreenProps {
@@ -112,12 +120,6 @@ function ClubTabs({
     await club.refetch({ cancelRefetch: false });
   }
 
-  const tabs = [
-    { id: "info", label: "Infos" },
-    { id: "teams", label: "Équipes" },
-    { id: "upcoming", label: "À venir" },
-    { id: "completed", label: "Terminés" },
-  ] as const;
   const seasonControls = season ? (
     <SeasonSelector
       label={season.label}
@@ -135,6 +137,60 @@ function ClubTabs({
       }}
     />
   ) : undefined;
+  const seasonHeader = <View style={styles.seasonRow}>{seasonControls}</View>;
+  const seasonScenes = seasonTabs.map(({ id, label }) => {
+    const active = tab === id;
+    if (!season) {
+      return {
+        id,
+        label,
+        content: (
+          <PageScrollView>
+            <ScreenState>
+              <EmptyState title={noClubSeasonTitle}>
+                <ReloadButton
+                  onReload={refresh}
+                  fetching={club.isFetching}
+                  disabled={!active}
+                />
+              </EmptyState>
+            </ScreenState>
+          </PageScrollView>
+        ),
+        preview: (
+          <ScreenState>
+            <EmptyState title={noClubSeasonTitle} />
+          </ScreenState>
+        ),
+      };
+    }
+
+    const teams = id === "teams";
+    return {
+      id,
+      label,
+      resetKey: season.id,
+      content: teams ? (
+        <ClubTeams clubId={clubId} seasonId={season.id} active={active}>
+          {seasonControls}
+        </ClubTeams>
+      ) : (
+        <SportingCalendar
+          selection={{ clubId, seasonId: season.id, category: id }}
+          active={active}
+        >
+          {seasonHeader}
+        </SportingCalendar>
+      ),
+      preview: (
+        <PageContent style={!teams && styles.calendarPreview}>
+          {seasonHeader}
+          {teams ? <ClubTeamsLoading /> : <CalendarLoading />}
+        </PageContent>
+      ),
+    };
+  });
+
   const { city, postalCode } = data.contacts;
   const information = (
     <PageScrollView
@@ -166,70 +222,19 @@ function ClubTabs({
       subtitle={
         city && postalCode ? city + " (" + postalCode + ")" : city || postalCode
       }
-      tabs={tabs.map(({ id: value, label }) => {
-        /** Chooses the retained Info, season-owned Teams or calendar scene without joining their read lifetimes. */
-        function renderTabContent() {
-          if (value !== "info" && !season) {
-            return (
-              <PageScrollView>
-                <ScreenState>
-                  <EmptyState title={noClubSeasonTitle}>
-                    <ReloadButton
-                      onReload={refresh}
-                      fetching={club.isFetching}
-                      disabled={tab !== value}
-                    />
-                  </EmptyState>
-                </ScreenState>
-              </PageScrollView>
-            );
-          }
-          if ((value === "upcoming" || value === "completed") && season) {
-            return (
-              <SportingCalendar
-                selection={{ clubId, seasonId: season.id, category: value }}
-                active={tab === value}
-              >
-                <View style={styles.seasonRow}>{seasonControls}</View>
-              </SportingCalendar>
-            );
-          }
-          if (value === "teams" && season) {
-            return (
-              <ClubTeams
-                clubId={clubId}
-                seasonId={season.id}
-                active={tab === value}
-              >
-                {seasonControls}
-              </ClubTeams>
-            );
-          }
-          return information;
-        }
-
-        return {
-          id: value,
-          resetKey: value === "info" ? undefined : season?.id,
-          label,
-          content: renderTabContent(),
-          preview:
-            value === "info" ? (
-              <PageContent style={styles.information}>
-                <ClubInformationSkeleton />
-              </PageContent>
-            ) : season ? (
-              <PageContent style={value !== "teams" && styles.calendarPreview}>
-                <View style={styles.seasonRow}>{seasonControls}</View>
-                {value === "teams" ? <ClubTeamsLoading /> : <CalendarLoading />}
-              </PageContent>
-            ) : (
-              <ScreenState>
-                <EmptyState title={noClubSeasonTitle} />
-              </ScreenState>
-            ),
-        };
-      })}
+      tabs={[
+        {
+          id: "info",
+          label: "Infos",
+          content: information,
+          preview: (
+            <PageContent style={styles.information}>
+              <ClubInformationSkeleton />
+            </PageContent>
+          ),
+        },
+        ...seasonScenes,
+      ]}
     />
   );
 }

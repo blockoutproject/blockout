@@ -303,15 +303,11 @@ export function useModerationMatch(
 }
 
 /** Paged reports retain their exact version; exposed authority keeps recovery with the account while reads are disabled. */
-export function useModerationReports(
-  matchId: string,
-  versionId: string,
-  enabled: boolean,
-) {
+export function useModerationReports(matchId: string, versionId: string) {
   const authority = useModerationAuthority();
   const query = useInfiniteQuery({
     queryKey: getListStreamReportsQueryKey(matchId, versionId),
-    enabled: authority.canRetain && enabled,
+    enabled: authority.canRetain,
     gcTime: 0,
     refetchOnMount: "always",
     refetchOnReconnect: false,
