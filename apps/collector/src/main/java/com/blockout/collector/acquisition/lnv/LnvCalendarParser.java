@@ -186,10 +186,12 @@ final class LnvCalendarParser {
       }
       try {
         URI logo = URI.create(image.absUrl("src"));
-        if (logo.getPath() == null) {
+        String path = logo.getPath();
+        if (path == null) {
           continue;
         }
-        String file = logo.getPath().substring(logo.getPath().lastIndexOf('/') + 1);
+        // A foreign logo with the same filename still makes the roster identity ambiguous.
+        String file = logoFile(path);
         RosterTeam item = new RosterTeam(id.attr("value"), logo);
         RosterTeam previous = result.putIfAbsent(file, item);
         if (previous != null && !previous.equals(item)) {
@@ -201,6 +203,15 @@ final class LnvCalendarParser {
     }
     ambiguous.forEach(result::remove);
     return result;
+  }
+
+  private static String logoFile(String path) {
+    return path.substring(path.lastIndexOf('/') + 1);
+  }
+
+  private static boolean isTeamLogo(URI logo) {
+    return "images.dataproject.com".equalsIgnoreCase(logo.getHost())
+        && logo.getPath().startsWith("/lnv/TeamLogo/");
   }
 
   /**
@@ -235,16 +246,11 @@ final class LnvCalendarParser {
       throw LnvPage.invalid();
     }
     URI uri = URI.create(matcher.group(1));
-    if (!"images.dataproject.com".equalsIgnoreCase(uri.getHost())
-        || !uri.getPath().startsWith("/lnv/TeamLogo/")) {
+    if (!isTeamLogo(uri)) {
       throw LnvPage.invalid();
     }
-    RosterTeam identity = roster.get(uri.getPath().substring(uri.getPath().lastIndexOf('/') + 1));
-    if (identity == null) {
-      throw LnvPage.invalid();
-    }
-    if (!"images.dataproject.com".equalsIgnoreCase(identity.logo().getHost())
-        || !identity.logo().getPath().startsWith("/lnv/TeamLogo/")) {
+    RosterTeam identity = roster.get(logoFile(uri.getPath()));
+    if (identity == null || !isTeamLogo(identity.logo())) {
       throw LnvPage.invalid();
     }
     String label = text(row, side.equals("Home") ? "_Label2" : "_Label4");

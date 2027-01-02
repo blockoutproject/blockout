@@ -26,6 +26,8 @@ import tools.jackson.databind.node.ObjectNode;
 /** Narrow auxiliary document interpretation; XML never supplies sporting identity or facts. */
 @Component
 public class LnvDocumentReferences {
+  private static final DateTimeFormatter INDEX_DATE_FORMAT =
+      DateTimeFormatter.ofPattern("dd-MM-uuuu");
   private static final Pattern TAB =
       Pattern.compile(
           "\\$create\\(Telerik\\.Web\\.UI\\.RadTabStrip,\\s*(\\{.*?\\}),\\s*null,\\s*null,\\s*\\$get\\(\"([^\"]+)\"\\)\\)");
@@ -176,14 +178,14 @@ public class LnvDocumentReferences {
     if (competition == null) {
       throw LnvPage.invalid();
     }
+    String matchDate = date.format(INDEX_DATE_FORMAT);
     List<Element> matches =
         competition.select("Match").stream()
             .filter(
                 match ->
                     homeLabel.equals(match.select("EquipeDomicile").text())
                         && awayLabel.equals(match.select("EquipeExterieur").text())
-                        && date.format(DateTimeFormatter.ofPattern("dd-MM-uuuu"))
-                            .equals(match.select("Date").text()))
+                        && matchDate.equals(match.select("Date").text()))
             .toList();
     if (matches.size() != 1) {
       return null;

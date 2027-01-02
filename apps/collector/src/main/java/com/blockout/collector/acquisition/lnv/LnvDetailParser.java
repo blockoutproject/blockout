@@ -2,6 +2,7 @@ package com.blockout.collector.acquisition.lnv;
 
 import com.blockout.collector.acquisition.application.SportingObservation;
 import java.time.format.DateTimeFormatter;
+import java.time.format.ResolverStyle;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -15,6 +16,10 @@ import org.springframework.stereotype.Component;
  */
 @Component
 public class LnvDetailParser {
+  private static final DateTimeFormatter DETAIL_DATE_FORMAT =
+      DateTimeFormatter.ofPattern("EEEE d MMMM uuuu", Locale.FRENCH)
+          .withResolverStyle(ResolverStyle.STRICT);
+
   /** Valid independent facts and whether every published field was usable. */
   public record Read(SportingObservation.Facts facts, boolean complete) {}
 
@@ -36,9 +41,7 @@ public class LnvDetailParser {
     SportingObservation.Facts time = SportingObservation.Facts.builder().build();
     if (date != null) {
       try {
-        time =
-            LnvPage.time(
-                date.text(), DateTimeFormatter.ofPattern("EEEE d MMMM uuuu", Locale.FRENCH));
+        time = LnvPage.time(date.text(), DETAIL_DATE_FORMAT);
       } catch (LnvAcquisitionException invalidTime) {
         complete = false;
       }

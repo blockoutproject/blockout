@@ -34,6 +34,7 @@ public class IgnClubGeocoder implements ClubGeocoder {
           new BasicHeader("Cache-Control", "no-store"),
           new BasicHeader("Accept", "application/json"));
   private static final Set<Integer> ACCEPTED_STATUSES = Set.of(200, 400);
+  private static final int RESULT_LIMIT = 50;
   private static final JsonMapper JSON = JsonMapper.builder().build();
   private final ProviderHttpClient http;
 
@@ -56,17 +57,13 @@ public class IgnClubGeocoder implements ClubGeocoder {
     if (address != null && !address.isBlank()) {
       String fullAddress =
           address.strip() + " " + (postalCode == null ? "" : postalCode + " ") + municipality;
-      ProviderHttpClient.StatusResponse response =
-          search(fullAddress, municipality, postalCode, false);
       SportingObservation.Locality point =
-          parse(response.status(), response.body(), revision, false);
+          search(fullAddress, municipality, postalCode, revision, false);
       if (point.outcome() == GeocodingOutcomeEnum.LOCATED) {
         return point;
       }
     }
-    ProviderHttpClient.StatusResponse response =
-        search(municipality, municipality, postalCode, true);
-    return parse(response.status(), response.body(), revision, true);
+    return search(municipality, municipality, postalCode, revision, true);
   }
 
   @Override
@@ -80,11 +77,12 @@ public class IgnClubGeocoder implements ClubGeocoder {
    * @param query address with current context, or municipality alone for fallback
    * @param municipality permitted current city filter
    * @param postalCode optional current postal filter
+   * @param revision original F02 locality revision
    * @param municipal restrict the fallback to native municipality features
-   * @return bounded response, retaining only the specifically interpretable HTTP400
+   * @return the qualified result for the requested address or municipality
    */
-  private ProviderHttpClient.StatusResponse search(
-      String query, String municipality, String postalCode, boolean municipal) {
+  private SportingObservation.Locality search(
+      String query, String municipality, String postalCode, String revision, boolean municipal) {
     try {
       URIBuilder uri =
           new URIBuilder(SEARCH)
@@ -92,14 +90,16 @@ public class IgnClubGeocoder implements ClubGeocoder {
               .setParameter("city", municipality)
               .setParameter("index", "address")
               .setParameter("autocomplete", "0")
-              .setParameter("limit", "50");
+              .setParameter("limit", Integer.toString(RESULT_LIMIT));
       if (municipal) {
         uri.setParameter("type", "municipality");
       }
       if (postalCode != null) {
         uri.setParameter("postcode", postalCode);
       }
-      return http.readStatus(uri.build(), SEARCH_HEADERS, ACCEPTED_STATUSES);
+      ProviderHttpClient.StatusResponse response =
+          http.readStatus(uri.build(), SEARCH_HEADERS, ACCEPTED_STATUSES);
+      return parse(response.status(), response.body(), revision, municipal);
     } catch (URISyntaxException invalid) {
       throw invalid();
     }
@@ -144,14 +144,15 @@ public class IgnClubGeocoder implements ClubGeocoder {
         return new SportingObservation.Locality(revision, GeocodingOutcomeEnum.EMPTY, null, null);
       }
     }
+    JsonNode features = response.path("features");
     if (status != 200
         || !response.path("type").asString().equals("FeatureCollection")
-        || !response.path("features").isArray()) {
+        || !features.isArray()) {
       throw new InvalidResponse();
     }
     Map<String, SportingObservation.Locality> candidates = new LinkedHashMap<>();
     boolean municipalCandidate = false;
-    for (JsonNode feature : response.path("features")) {
+    for (JsonNode feature : features) {
       JsonNode properties = feature.path("properties");
       JsonNode coordinates = feature.path("geometry").path("coordinates");
       String type = properties.path("type").asString();
@@ -195,7 +196,7 @@ public class IgnClubGeocoder implements ClubGeocoder {
     if (candidates.isEmpty()) {
       return new SportingObservation.Locality(revision, GeocodingOutcomeEnum.EMPTY, null, null);
     }
-    if (!municipalCandidate && candidates.size() == 1 && response.path("features").size() < 50) {
+    if (!municipalCandidate && candidates.size() == 1 && features.size() < RESULT_LIMIT) {
       return candidates.values().iterator().next();
     }
     return new SportingObservation.Locality(revision, GeocodingOutcomeEnum.AMBIGUOUS, null, null);

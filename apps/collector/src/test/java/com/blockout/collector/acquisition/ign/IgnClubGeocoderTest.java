@@ -17,6 +17,7 @@ import com.blockout.collector.acquisition.infrastructure.provider.ProviderHttpCl
 import com.blockout.collector.generated.ingestion.model.GeocodingOutcomeEnum;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
+import java.util.Collections;
 import java.util.List;
 import java.util.Set;
 import org.apache.hc.core5.http.Header;
@@ -24,6 +25,7 @@ import org.apache.hc.core5.net.URIBuilder;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import tools.jackson.core.JacksonException;
@@ -113,6 +115,21 @@ class IgnClubGeocoderTest {
     assertThat(result.outcome()).isEqualTo(GeocodingOutcomeEnum.AMBIGUOUS);
     assertThat(result.latitude()).isNull();
     assertThat(result.longitude()).isNull();
+  }
+
+  @ParameterizedTest
+  @CsvSource({"49, LOCATED", "50, AMBIGUOUS"})
+  @DisplayName("Repeated rows prove one municipality only below the requested result limit")
+  void requiresUntruncatedMunicipalResults(int count, GeocodingOutcomeEnum expected) {
+    // Given
+    String row = feature("00123", "00100", 0.8, 2.3, 48.8);
+    String json = collection(String.join(",", Collections.nCopies(count, row)));
+
+    // When
+    SportingObservation.Locality result = IgnClubGeocoder.parse(200, bytes(json), "7", true);
+
+    // Then
+    assertThat(result.outcome()).isEqualTo(expected);
   }
 
   @Test
@@ -237,7 +254,7 @@ class IgnClubGeocoderTest {
   }
 
   @ParameterizedTest
-  @ValueSource(strings = {"", "ambiguous", "municipality"})
+  @ValueSource(strings = {"", "ambiguous", "municipality", "limit"})
   @DisplayName("Normal unusable address results fall back once to the current municipality")
   void fallsBackToMunicipality(String kind) {
     // Given
@@ -246,6 +263,8 @@ class IgnClubGeocoderTest {
         switch (kind) {
           case "ambiguous" ->
               addressFeature("address-1", 2.3, 48.8) + "," + addressFeature("address-2", 2.4, 48.9);
+          case "limit" ->
+              String.join(",", Collections.nCopies(50, addressFeature("address-1", 2.3, 48.8)));
           case "municipality" -> feature("75056", "75001", 0.609, 2.34, 48.86);
           default -> "";
         };
