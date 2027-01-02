@@ -214,13 +214,13 @@ it.each([
   "opens the paywall with the native $animationType transition when reduced motion is $reducedMotion",
   async ({ reducedMotion, animationType }) => {
     // Given
-    jest
-      .spyOn(AccessibilityInfo, "isReduceMotionEnabled")
-      .mockResolvedValue(reducedMotion);
     await mount();
     await waitFor(() => expect(account.status).toBe("authenticated"));
     await signIn();
     const user = userEvent.setup();
+    jest
+      .mocked(AccessibilityInfo.isReduceMotionEnabled)
+      .mockResolvedValueOnce(reducedMotion);
 
     // When
     await user.press(screen.getByRole("button", { name: "Blockout Pro" }));

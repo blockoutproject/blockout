@@ -164,8 +164,8 @@ it.each([
   async ({ reducedMotion, entryTimings }) => {
     // Given
     jest
-      .spyOn(AccessibilityInfo, "isReduceMotionEnabled")
-      .mockResolvedValue(reducedMotion);
+      .mocked(AccessibilityInfo.isReduceMotionEnabled)
+      .mockResolvedValueOnce(reducedMotion);
     const user = userEvent.setup();
     await render(<Surface />);
 

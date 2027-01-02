@@ -708,12 +708,12 @@ it("uses the SDK entitlement listener after the native purchase view is removed"
 
 it("keeps inactive sporting access public when consent and the Pro banner price are unavailable", async () => {
   // Given
-  jest
-    .spyOn(nativeAdvertising.AdsConsent, "requestInfoUpdate")
-    .mockRejectedValue(new Error("Native consent unavailable"));
-  jest
-    .spyOn(nativeAdvertising.AdsConsent, "getConsentInfo")
-    .mockRejectedValue(new Error("No cached native consent"));
+  nativeAdvertising.AdsConsent.requestInfoUpdate.mockRejectedValueOnce(
+    new Error("Native consent unavailable"),
+  );
+  nativeAdvertising.AdsConsent.getConsentInfo.mockRejectedValueOnce(
+    new Error("No cached native consent"),
+  );
   mockPurchases.getOfferings.mockRejectedValueOnce(
     new Error("No native offer"),
   );

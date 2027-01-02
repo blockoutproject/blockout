@@ -6,17 +6,8 @@ import { CardIllustration } from "../card-illustration";
 
 jest.mock("expo-image", () => ({ Image: jest.fn(() => null) }));
 
-afterEach(() => {
-  jest.restoreAllMocks();
-  jest.mocked(Image).mockClear();
-});
-
 it("pauses the configured image after a live motion preference change", async () => {
   // Given
-  jest
-    .spyOn(AccessibilityInfo, "isReduceMotionEnabled")
-    .mockResolvedValue(false);
-  const subscribe = jest.spyOn(AccessibilityInfo, "addEventListener");
   const uri = "https://assets.example.invalid/maintenance.gif";
   await render(
     <ThemeProvider>
@@ -31,9 +22,9 @@ it("pauses the configured image after a live motion preference change", async ()
   });
 
   // When
-  const listener = subscribe.mock.calls.find(
-    ([event]) => event === "reduceMotionChanged",
-  )?.[1];
+  const listener = jest
+    .mocked(AccessibilityInfo.addEventListener)
+    .mock.calls.find(([event]) => event === "reduceMotionChanged")?.[1];
   expect(listener).toBeDefined();
   await act(() => listener?.(true));
 

@@ -232,8 +232,8 @@ it.each([
   async ({ width, offset, reducedMotion }) => {
     // Given
     jest
-      .spyOn(AccessibilityInfo, "isReduceMotionEnabled")
-      .mockResolvedValue(reducedMotion);
+      .mocked(AccessibilityInfo.isReduceMotionEnabled)
+      .mockResolvedValueOnce(reducedMotion);
     await render(<Example />);
     await layoutNativeTabs(320);
     const next = screen.getByRole("tab", { name: "Deuxième" });
@@ -390,9 +390,6 @@ it("does not admit a page briefly crossed before the swipe settles elsewhere", a
 
 it("keeps the selected intermediate page if an earlier animated jump ends elsewhere", async () => {
   // Given
-  jest
-    .spyOn(AccessibilityInfo, "isReduceMotionEnabled")
-    .mockResolvedValue(false);
   await render(<Example />);
   await layoutNativeTabs();
   const user = userEvent.setup();
@@ -483,8 +480,8 @@ it("uses nonanimated confirmation and preserves a visited draft while hiding the
   // Given
   jest.replaceProperty(Platform, "OS", "ios");
   jest
-    .spyOn(AccessibilityInfo, "isReduceMotionEnabled")
-    .mockResolvedValue(true);
+    .mocked(AccessibilityInfo.isReduceMotionEnabled)
+    .mockResolvedValueOnce(true);
   await render(<Example />);
   await layoutNativeTabs();
   const user = userEvent.setup();

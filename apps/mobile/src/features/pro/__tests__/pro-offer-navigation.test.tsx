@@ -531,8 +531,8 @@ it.each([
     // Given
     mockAuth0.hasValidCredentials.mockResolvedValue(signedIn);
     jest
-      .spyOn(AccessibilityInfo, "isReduceMotionEnabled")
-      .mockResolvedValue(true);
+      .mocked(AccessibilityInfo.isReduceMotionEnabled)
+      .mockResolvedValueOnce(true);
 
     // When
     await openJourney();
@@ -557,9 +557,6 @@ it.each([
 it("keeps the guest banner on public screens and opens the compact sign-in sheet", async () => {
   // Given
   mockAuth0.hasValidCredentials.mockResolvedValue(false);
-  jest
-    .spyOn(AccessibilityInfo, "isReduceMotionEnabled")
-    .mockResolvedValue(false);
   const user = userEvent.setup();
 
   // When
@@ -655,9 +652,6 @@ it("retains the bar and offer beneath an existing contextual route", async () =>
 
 it("hides the offer for active rights and clears the account price on sign-out", async () => {
   // Given
-  jest
-    .spyOn(AccessibilityInfo, "isReduceMotionEnabled")
-    .mockResolvedValue(false);
   await openJourney();
   await screen.findByRole("button", { name: offerName });
   mockPurchases.getCustomerInfo.mockResolvedValue(activeCustomerInfo());
