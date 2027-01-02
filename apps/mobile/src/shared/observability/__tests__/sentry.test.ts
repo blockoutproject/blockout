@@ -1,13 +1,15 @@
 import * as Sentry from "@sentry/react-native";
-import type { ErrorEvent } from "@sentry/react-native";
 import { initializeSentry } from "../sentry";
 
-jest.mock("@sentry/react-native", () => ({ init: jest.fn() }));
+/** Read the options passed by the application to the shared SDK double. */
+function sentryOptions() {
+  initializeSentry();
+  return jest.mocked(Sentry.init).mock.calls[0][0];
+}
 
 it("excludes advertising choices, location and private support data from diagnostics", async () => {
   // Given
-  initializeSentry();
-  const options = jest.mocked(Sentry.init).mock.calls[0][0];
+  const options = sentryOptions();
   const privateData = {
     age: 17,
     consent: "synthetic-consent-string",
@@ -18,7 +20,7 @@ it("excludes advertising choices, location and private support data from diagnos
     providerObject: { receipt: "synthetic-private-provider-object" },
     originalAccountId: "synthetic-original-target",
   };
-  const event: ErrorEvent = {
+  const event: Sentry.ErrorEvent = {
     type: undefined,
     tags: {
       feature: "advertising",
@@ -53,8 +55,7 @@ it("excludes advertising choices, location and private support data from diagnos
 
 it("retains only finite Pro operation context while stripping raw provider diagnostics", async () => {
   // Given
-  initializeSentry();
-  const options = jest.mocked(Sentry.init).mock.calls[0][0];
+  const options = sentryOptions();
   const event: Sentry.ErrorEvent = {
     type: undefined,
     tags: {
@@ -90,22 +91,11 @@ it("retains only finite Pro operation context while stripping raw provider diagn
   expect(JSON.stringify(result)).not.toMatch(/private|receipt|customer/);
 });
 
-const originalDsn = process.env.EXPO_PUBLIC_SENTRY_DSN;
-
-afterEach(() => {
-  jest.restoreAllMocks();
-  if (originalDsn === undefined) {
-    delete process.env.EXPO_PUBLIC_SENTRY_DSN;
-  } else {
-    process.env.EXPO_PUBLIC_SENTRY_DSN = originalDsn;
-  }
-});
-
 it.each(["app:///index.android.bundle", "app:///main.jsbundle"])(
   "keeps safe error context for %s",
   async (filename) => {
     // Given
-    const event: ErrorEvent = {
+    const event: Sentry.ErrorEvent = {
       type: undefined,
       event_id: "0123456789abcdef0123456789abcdef",
       platform: "javascript",
@@ -157,8 +147,7 @@ it.each(["app:///index.android.bundle", "app:///main.jsbundle"])(
         ],
       },
     };
-    initializeSentry();
-    const options = jest.mocked(Sentry.init).mock.calls[0][0];
+    const options = sentryOptions();
 
     // When
     const result = await options?.beforeSend?.(event, {});
@@ -202,9 +191,8 @@ it.each([
   "rejects a bundle reference not normalized by the SDK: %s",
   async (filename) => {
     // Given
-    initializeSentry();
-    const options = jest.mocked(Sentry.init).mock.calls[0][0];
-    const event: ErrorEvent = {
+    const options = sentryOptions();
+    const event: Sentry.ErrorEvent = {
       type: undefined,
       exception: {
         values: [{ type: "Error", stacktrace: { frames: [{ filename }] } }],
@@ -236,8 +224,7 @@ it("bounds native capture while preserving SDK-owned crash initialization", () =
   // Default sampling options would install additional telemetry integrations.
 
   // When
-  initializeSentry();
-  const options = jest.mocked(Sentry.init).mock.calls[0][0];
+  const options = sentryOptions();
 
   // Then
   expect(options).toMatchObject({
@@ -264,8 +251,7 @@ it("bounds native capture while preserving SDK-owned crash initialization", () =
 
 it("drops a free-form message without an exception", async () => {
   // Given
-  initializeSentry();
-  const options = jest.mocked(Sentry.init).mock.calls[0][0];
+  const options = sentryOptions();
 
   // When
   const result = await options?.beforeSend?.(
@@ -279,9 +265,8 @@ it("drops a free-form message without an exception", async () => {
 
 it("replaces free-form exception names and mechanisms without losing failure coordinates", async () => {
   // Given
-  initializeSentry();
-  const options = jest.mocked(Sentry.init).mock.calls[0][0];
-  const event: ErrorEvent = {
+  const options = sentryOptions();
+  const event: Sentry.ErrorEvent = {
     type: undefined,
     exception: {
       values: [
