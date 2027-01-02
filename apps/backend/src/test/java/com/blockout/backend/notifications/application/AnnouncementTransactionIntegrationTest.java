@@ -17,7 +17,6 @@ import com.blockout.backend.notifications.application.AllocateAnnouncements.Entr
 import com.blockout.backend.notifications.application.ProcessResultAnnouncement.Transition;
 import com.blockout.backend.notifications.application.PushSubscriptionStore.Registration;
 import com.blockout.backend.notifications.domain.NotificationFamily;
-import com.blockout.backend.notifications.infrastructure.NotificationEntity;
 import com.blockout.backend.sporting.application.model.MatchObservation.Result;
 import com.blockout.backend.sporting.application.model.SportingViews.MatchView;
 import com.blockout.backend.testsupport.PostgresTestConfiguration;
@@ -372,12 +371,7 @@ class AnnouncementTransactionIntegrationTest {
           processor.process(transition(MATCH));
         });
     UUID original = sql.queryForObject("SELECT id FROM notification", UUID.class);
-    transaction.executeWithoutResult(
-        status -> {
-          NotificationEntity entry = entities.find(NotificationEntity.class, original);
-          entry.markRead();
-          entry.markRead();
-        });
+    sql.update("UPDATE notification SET is_read = TRUE WHERE id = ?", original);
 
     Transition correction =
         new Transition(
@@ -427,11 +421,7 @@ class AnnouncementTransactionIntegrationTest {
           processor.process(transition(MATCH));
         });
     Entry original = events.stream(Ready.class).findFirst().orElseThrow().entries().getFirst();
-    transaction.executeWithoutResult(
-        status -> {
-          accounts.lock(ACCOUNT);
-          entities.find(NotificationEntity.class, original.id()).markRead();
-        });
+    sql.update("UPDATE notification SET is_read = TRUE WHERE id = ?", original.id());
 
     // When / Then
     assertThatThrownBy(

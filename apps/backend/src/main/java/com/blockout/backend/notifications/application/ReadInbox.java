@@ -13,7 +13,6 @@ import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
@@ -73,21 +72,11 @@ public class ReadInbox {
    */
   @Transactional(propagation = Propagation.MANDATORY, readOnly = true)
   public Entry member(NotificationContext owner, UUID id, Instant now) {
-    return currentMember(owner, id, now).orElseThrow(NotificationNotFoundException::new);
-  }
-
-  /**
-   * Composes the shared current-member selection without assigning error semantics to absence. The
-   * inbox foreign key cascades account deletion, so a selected member also establishes the original
-   * account's presence in the same snapshot.
-   *
-   * @param owner original lifecycle
-   * @param id original allocation
-   * @param now common retention and presentation instant
-   * @return authorized current representation, or empty
-   */
-  private Optional<Entry> currentMember(NotificationContext owner, UUID id, Instant now) {
-    return store.member(owner, id, now).map(row -> hydrate(List.of(row), now).getFirst());
+    // Account erasure cascades to the inbox, so this selection also establishes owner presence.
+    return store
+        .member(owner, id, now)
+        .map(row -> hydrate(List.of(row), now).getFirst())
+        .orElseThrow(NotificationNotFoundException::new);
   }
 
   /**

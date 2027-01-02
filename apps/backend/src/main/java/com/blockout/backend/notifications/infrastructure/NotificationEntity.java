@@ -22,7 +22,7 @@ import lombok.NoArgsConstructor;
 @Table(name = "notification")
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
-public class NotificationEntity {
+class NotificationEntity {
   @Id private UUID id;
 
   @Column(nullable = false, updatable = false)
@@ -58,10 +58,5 @@ public class NotificationEntity {
     family = Objects.requireNonNull(entry.family());
     variant = "FIRST";
     createdAt = Objects.requireNonNull(entry.createdAt());
-  }
-
-  /** Marks the retained entry read; repeated calls preserve true and every immutable field. */
-  public void markRead() {
-    read = true;
   }
 }
