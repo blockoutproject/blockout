@@ -1,5 +1,3 @@
-import { isResourceReadRefused } from "@/shared/api/access-denied";
-import { PageFlatList } from "@/shared/components/page-list";
 import { useQuery } from "@tanstack/react-query";
 import { useNavigation } from "expo-router";
 import {
@@ -18,6 +16,15 @@ import type {
   OwnStreamContributionResponse,
   StreamContributionStateEnum,
 } from "../../../../.generated/schemas/index.zod";
+import {
+  AccountSessionFeedback,
+  useOpenSignInInvitation,
+} from "@/features/accounts/current-account";
+import {
+  MatchContext,
+  useConsultationQueries,
+} from "@/features/sporting/match-consultation";
+import { isResourceReadRefused } from "@/shared/api/access-denied";
 import { BottomContentSpacer } from "@/shared/components/bottom-content-inset";
 import { Button } from "@/shared/components/button";
 import { DataRefreshControl } from "@/shared/components/data-refresh-control";
@@ -25,24 +32,19 @@ import { EntryGroupSeparator } from "@/shared/components/entry-group";
 import { ListContinuation } from "@/shared/components/list-continuation";
 import { Page, pageContentStyle } from "@/shared/components/page";
 import { PageHeader } from "@/shared/components/page-header";
+import { PageFlatList } from "@/shared/components/page-list";
 import { hasReadError, ReadFeedback } from "@/shared/components/read-feedback";
-import { ContributionProposalsLoading } from "../components/contribution-loading";
 import { ScreenState } from "@/shared/components/screen-state";
-
+import {
+  fetchNextPageIfReady,
+  uniquePageRows,
+} from "@/shared/query/infinite-pages";
 import { useTheme } from "@/shared/theme/theme-provider";
 import { tokens } from "@/shared/theme/tokens";
-import {
-  AccountSessionFeedback,
-  useOpenSignInInvitation,
-} from "@/features/accounts/current-account";
-
-import {
-  MatchContext,
-  useConsultationQueries,
-} from "@/features/sporting/match-consultation";
 import { useOwnContributions } from "../api/own-contributions";
-import { ContributionForm } from "../forms/contribution-form";
+import { ContributionProposalsLoading } from "../components/contribution-loading";
 import { ContributionStateBadge } from "../components/contribution-state-badge";
+import { ContributionForm } from "../forms/contribution-form";
 
 /** One match's personal proposals; the original-account read supplies permissions and sporting refusal revokes retained details. */
 export interface OwnContributionsScreenProps {
@@ -123,20 +125,16 @@ export function OwnContributionsScreen({
   }
 
   /** Continues the same native page traversal; failed continuations wait for the explicit footer retry. */
-  async function loadMore() {
-    if (
-      !navigation.isFocused() ||
-      AppState.currentState !== "active" ||
-      !authorized ||
-      !query.hasNextPage ||
-      query.isFetching ||
-      change.isPending ||
-      submit.isPending ||
-      (query.isError && !query.isFetchNextPageError)
-    ) {
-      return;
-    }
-    await query.fetchNextPage({ cancelRefetch: false });
+  function loadMore() {
+    fetchNextPageIfReady(
+      query,
+      navigation.isFocused() &&
+        AppState.currentState === "active" &&
+        authorized &&
+        !change.isPending &&
+        !submit.isPending &&
+        (!query.isError || query.isFetchNextPageError),
+    );
   }
 
   const requiredRead = !editing.canRetain
@@ -151,13 +149,10 @@ export function OwnContributionsScreen({
   const blocked = !current || !authorized || !match.data || readFailed;
   const rows = blocked
     ? []
-    : [
-        ...new Map(
-          (query.data?.pages ?? [])
-            .flatMap((page) => page.items)
-            .map((item) => [item.id, item]),
-        ).values(),
-      ];
+    : uniquePageRows(
+        query.data?.pages.flatMap((page) => page.items) ?? [],
+        (item) => item.id,
+      );
   const initialLoading =
     session.status !== "authenticated"
       ? session.status === "restoring" || !!session.operation
@@ -183,7 +178,7 @@ export function OwnContributionsScreen({
         onEndReachedThreshold={0.5}
         onEndReached={() => {
           if (!query.isError) {
-            void loadMore();
+            loadMore();
           }
         }}
         ItemSeparatorComponent={EntryGroupSeparator}
@@ -270,7 +265,7 @@ export function OwnContributionsScreen({
                 disabled={
                   query.isFetching || change.isPending || submit.isPending
                 }
-                onRetry={() => void loadMore()}
+                onRetry={loadMore}
               />
             )}
             <BottomContentSpacer />

@@ -2,23 +2,18 @@ import { usePreventRemove, useRouter } from "expo-router";
 import { CalendarDays, Link2, Tv } from "lucide-react-native";
 import { useEffect, useState } from "react";
 import { useForm, useWatch } from "react-hook-form";
-import { Text } from "react-native";
 import {
   StreamModerationFilterEnum,
   StreamPlatformEnum,
 } from "../../../../.generated/schemas/index.zod";
-import { AccountSessionFeedback } from "@/features/accounts/current-account";
 import {
   FilterChoicesLoading,
   FilterField,
   FilterSheetForm,
   FilterSheetLoading,
 } from "@/shared/components/filter-sheet-form";
-import { ReadFeedback } from "@/shared/components/read-feedback";
 import { SelectionList } from "@/shared/components/selection-list";
 import { Sheet, SheetContent } from "@/shared/components/sheet";
-import { useTheme } from "@/shared/theme/theme-provider";
-import { tokens } from "@/shared/theme/tokens";
 import {
   useModerationQueue,
   type ModerationFilters as Filters,
@@ -28,6 +23,10 @@ import {
   streamPlatformLabels,
 } from "../model/moderation-presentation";
 import { moderationTab } from "../model/moderation-route-filters";
+import {
+  ModerationReadFeedback,
+  moderationReadState,
+} from "./moderation-read-feedback";
 
 const fields = {
   seasonId: { label: "Saison", icon: CalendarDays },
@@ -65,7 +64,6 @@ export function ModerationFilters({
   initial,
 }: Readonly<ModerationFiltersProps>) {
   const router = useRouter();
-  const { colors } = useTheme();
   const reading = useModerationQueue({ state: "all" });
   const seasons = reading.query.data?.pages[0]?.seasons ?? [];
   const { control, setValue, reset, handleSubmit, getValues } =
@@ -132,31 +130,16 @@ export function ModerationFilters({
 
   /** Recovers private-read admission before rendering the current filter draft. */
   function renderFilterContent() {
-    if (reading.session.status !== "authenticated") {
-      return <AccountSessionFeedback loadingContent={loading} />;
-    }
-    if (!reading.canRetain && reading.account.isSuccess) {
-      return (
-        <Text style={[tokens.typography.body, { color: colors.text }]}>
-          La modération des liens vidéo n’est pas autorisée.
-        </Text>
-      );
-    }
     if (
       !reading.canRetain ||
       !reading.query.data ||
       reading.query.isError ||
       reading.account.isError
     ) {
-      const read =
-        reading.account.isError || reading.account.isPending
-          ? reading.account
-          : reading.query;
       return (
-        <ReadFeedback
+        <ModerationReadFeedback
+          state={moderationReadState(reading)}
           loadingContent={loading}
-          query={read}
-          onRetry={() => read.refetch({ cancelRefetch: false })}
         />
       );
     }

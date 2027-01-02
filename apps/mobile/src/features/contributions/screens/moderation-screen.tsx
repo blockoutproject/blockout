@@ -1,9 +1,8 @@
 import { hashKey } from "@tanstack/react-query";
 import { Link, useNavigation, useRouter } from "expo-router";
 import { useState } from "react";
-import { AppState, Pressable, StyleSheet, Text, View } from "react-native";
+import { AppState, Pressable, StyleSheet, View } from "react-native";
 import type { StreamModerationItemResponse } from "../../../../.generated/schemas/index.zod";
-import { AccountSessionFeedback } from "@/features/accounts/current-account";
 import { isAccessDenied } from "@/shared/api/access-denied";
 import { BottomContentSpacer } from "@/shared/components/bottom-content-inset";
 import { DataRefreshControl } from "@/shared/components/data-refresh-control";
@@ -13,17 +12,23 @@ import { ListSeparator } from "@/shared/components/list-separator";
 import { Page, PageContent, pageContentStyle } from "@/shared/components/page";
 import { PageHeader } from "@/shared/components/page-header";
 import { PageList } from "@/shared/components/page-list";
-import { hasReadError, ReadFeedback } from "@/shared/components/read-feedback";
 import { ScreenState } from "@/shared/components/screen-state";
 import { SearchTabs, SearchToolbar } from "@/shared/components/search-toolbar";
 import { StatusBadge } from "@/shared/components/status-badge";
 import { useSubmittedSearch } from "@/shared/forms/use-submitted-search";
-import { uniquePageRows } from "@/shared/query/infinite-pages";
+import {
+  fetchNextPageIfReady,
+  uniquePageRows,
+} from "@/shared/query/infinite-pages";
 import { useTheme } from "@/shared/theme/theme-provider";
 import { tokens } from "@/shared/theme/tokens";
 import { useModerationQueue, type ModerationFilters } from "../api/moderation";
 import { ModerationQueueLoading } from "../components/moderation-loading";
 import { ModerationMatchContext } from "../components/moderation-match-context";
+import {
+  ModerationReadFeedback,
+  moderationReadState,
+} from "../components/moderation-read-feedback";
 import { moderationTab } from "../model/moderation-route-filters";
 
 const queueTabs = [
@@ -133,7 +138,6 @@ function QueueScene({
   const [refreshing, setRefreshing] = useState(false);
   const queue = useModerationQueue(filters, active);
   const { query } = queue;
-  const { colors } = useTheme();
   const navigation = useNavigation();
   const pages =
     queue.canRetain && !isAccessDenied(query.error)
@@ -160,62 +164,29 @@ function QueueScene({
     }
   }
 
-  /** The same native end event and retry footer used by search own bounded continuation. */
-  async function more() {
-    if (
-      !active ||
-      refreshing ||
-      !navigation.isFocused() ||
-      AppState.currentState !== "active" ||
-      !queue.canRetain ||
-      !query.hasNextPage ||
-      query.isFetching ||
-      (query.isError && !query.isFetchNextPageError)
-    ) {
-      return;
-    }
-    await query.fetchNextPage({ cancelRefetch: false });
+  function loadMore() {
+    fetchNextPageIfReady(
+      query,
+      active &&
+        !refreshing &&
+        navigation.isFocused() &&
+        AppState.currentState === "active" &&
+        queue.canRetain &&
+        (!query.isError || query.isFetchNextPageError),
+    );
   }
 
-  const failed =
-    hasReadError(queue.account) ||
-    (hasReadError(query) && !query.isFetchNextPageError);
-  const hasRows = rows.length > 0 && !failed;
-  const authenticated = queue.session.status === "authenticated";
-  const denied = authenticated && !queue.canRetain && queue.account.isSuccess;
-  const loading =
-    !current &&
-    !failed &&
-    (queue.session.status === "restoring" ||
-      !!queue.session.operation ||
-      (authenticated &&
-        (queue.account.isLoading || (queue.canRetain && query.isLoading))));
+  const state = moderationReadState(queue);
+  const hasRows = rows.length > 0 && !state.listFailed;
+  const loading = !current && state.listLoading;
 
   function renderFeedback() {
-    if (!authenticated) {
+    if (!current || state.listFailed) {
       return (
-        <AccountSessionFeedback loadingContent={<ModerationQueueLoading />} />
-      );
-    }
-    if (denied) {
-      return (
-        <Text style={[tokens.typography.body, { color: colors.text }]}>
-          La modération des liens vidéo n’est pas autorisée.
-        </Text>
-      );
-    }
-    if (!current || failed) {
-      const read =
-        queue.account.isError || queue.account.isPending
-          ? queue.account
-          : query;
-      return (
-        <ReadFeedback
+        <ModerationReadFeedback
+          state={state}
+          active={active}
           loadingContent={<ModerationQueueLoading />}
-          query={read}
-          onRetry={
-            active ? () => read.refetch({ cancelRefetch: false }) : undefined
-          }
         />
       );
     }
@@ -242,7 +213,9 @@ function QueueScene({
       loadingFeedback={{ active: loading, content: <ModerationQueueLoading /> }}
       ListEmptyComponent={
         hasRows || loading ? undefined : (
-          <ScreenState style={[styles.feedback, denied && styles.centered]}>
+          <ScreenState
+            style={[styles.feedback, state.denied && styles.centered]}
+          >
             {renderFeedback()}
           </ScreenState>
         )
@@ -259,7 +232,7 @@ function QueueScene({
       }
       onEndReached={() => {
         if (hasRows && !query.isError) {
-          void more();
+          loadMore();
         }
       }}
       renderItem={({ item }) => <ModerationQueueRow item={item} />}
@@ -270,7 +243,7 @@ function QueueScene({
               loading={query.isFetchingNextPage}
               failed={query.isFetchNextPageError}
               disabled={!active || query.isFetching}
-              onRetry={() => void more()}
+              onRetry={loadMore}
             />
           )}
           <BottomContentSpacer />

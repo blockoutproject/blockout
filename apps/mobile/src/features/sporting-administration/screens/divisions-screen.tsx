@@ -1,4 +1,3 @@
-import { zodResolver } from "@hookform/resolvers/zod";
 import { useLocalSearchParams, useRouter } from "expo-router";
 import { Plus } from "lucide-react-native";
 import { useController, useForm } from "react-hook-form";
@@ -20,12 +19,7 @@ import { useTheme } from "@/shared/theme/theme-provider";
 import { tokens } from "@/shared/theme/tokens";
 import { useDivisions } from "../api/classification";
 import { DivisionCard, DivisionsLoading } from "../components/division-card";
-import { divisionSearchValues } from "../forms/division-search-values";
 import { divisionStatusFromParam } from "../model/division-status";
-import {
-  divisionSearchSchema,
-  type DivisionSearchValues,
-} from "../schemas/division-search-schema";
 
 const loading = <DivisionsLoading />;
 
@@ -36,12 +30,8 @@ export function DivisionsScreen() {
   const params = useLocalSearchParams<{ status?: string }>();
   const status = divisionStatusFromParam(params.status);
   const active = status === "active";
-  const { control, reset } = useForm<DivisionSearchValues>({
-    resolver: zodResolver(divisionSearchSchema),
-    defaultValues: divisionSearchValues(),
-    mode: "onChange",
-  });
-  const { field, fieldState } = useController({ control, name: "search" });
+  const { control, reset } = useForm({ defaultValues: { search: "" } });
+  const { field } = useController({ control, name: "search" });
   const search = searchKey(field.value);
   const canCreate = authority.permissions?.manageDivisionLifecycle === true;
   const canEdit =
@@ -78,7 +68,7 @@ export function DivisionsScreen() {
   }
 
   function clearSearch() {
-    reset(divisionSearchValues());
+    reset();
   }
 
   function clearCriteria() {
@@ -113,7 +103,6 @@ export function DivisionsScreen() {
             onChangeText: field.onChange,
             onBlur: field.onBlur,
             onClear: clearSearch,
-            error: fieldState.error?.message,
           }}
           filter={{
             active: !active,

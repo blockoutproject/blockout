@@ -13,7 +13,10 @@ import { PageList } from "@/shared/components/page-list";
 import { PageReadState } from "@/shared/components/page-read-state";
 import { hasReadError, ReadFeedback } from "@/shared/components/read-feedback";
 import { ErrorState } from "@/shared/components/state-card";
-import { uniquePageRows } from "@/shared/query/infinite-pages";
+import {
+  fetchNextPageIfReady,
+  uniquePageRows,
+} from "@/shared/query/infinite-pages";
 import { useTheme } from "@/shared/theme/theme-provider";
 import { tokens } from "@/shared/theme/tokens";
 import { useModerationReports } from "../api/moderation";
@@ -31,7 +34,7 @@ export function ModerationReportsScreen({
   matchId,
   versionId,
 }: Readonly<ModerationReportsScreenProps>) {
-  const reading = useModerationReports(matchId, versionId, true);
+  const reading = useModerationReports(matchId, versionId);
   const { query } = reading;
   const navigation = useNavigation();
   const { colors } = useTheme();
@@ -58,18 +61,14 @@ export function ModerationReportsScreen({
   }
 
   /** Automatic edges and explicit append Retry share Query's current next page; failed edges never retry themselves. */
-  async function loadMore() {
-    if (
-      !reading.canRetain ||
-      !navigation.isFocused() ||
-      denied ||
-      !query.hasNextPage ||
-      query.isFetching ||
-      (query.isError && !query.isFetchNextPageError)
-    ) {
-      return;
-    }
-    await query.fetchNextPage({ cancelRefetch: false });
+  function loadMore() {
+    fetchNextPageIfReady(
+      query,
+      reading.canRetain &&
+        navigation.isFocused() &&
+        !denied &&
+        (!query.isError || query.isFetchNextPageError),
+    );
   }
 
   /** Recovers exact-version report admission before interpreting empty results. */
@@ -127,7 +126,7 @@ export function ModerationReportsScreen({
           }
           onEndReached={() => {
             if (!query.isError) {
-              void loadMore();
+              loadMore();
             }
           }}
           onEndReachedThreshold={0.5}
@@ -163,7 +162,7 @@ export function ModerationReportsScreen({
                 loading={query.isFetchingNextPage}
                 failed={query.isFetchNextPageError}
                 disabled={!reading.canRetain || query.isFetching}
-                onRetry={() => void loadMore()}
+                onRetry={loadMore}
               />
               <BottomContentSpacer />
             </>
