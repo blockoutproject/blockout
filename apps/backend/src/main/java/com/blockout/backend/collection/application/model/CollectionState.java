@@ -17,8 +17,10 @@ import com.blockout.backend.sporting.application.model.SportingViews.SourceCatal
 import java.net.URI;
 import java.time.Instant;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Stream;
 import lombok.AccessLevel;
 import lombok.Builder;
 import lombok.NoArgsConstructor;
@@ -257,6 +259,15 @@ public final class CollectionState {
     /** Seasonless families have no competition provider. */
     public CollectionProviderEnum competitionProvider() {
       return CollectionState.competitionProvider(family);
+    }
+
+    /** Selects primary and follow-up cycles together for one bounded configuration read. */
+    public static List<UUID> currentCycleIds(List<Control> controls) {
+      return controls.stream()
+          .flatMap(control -> Stream.of(control.currentCycleId(), control.currentFastCycleId()))
+          .filter(Objects::nonNull)
+          .distinct()
+          .toList();
     }
 
     /**

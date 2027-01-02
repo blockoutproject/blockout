@@ -228,24 +228,6 @@ public class InitialReconstructionService {
   }
 
   /**
-   * Reads current initial coverage without changing intent or contacting a source.
-   *
-   * @param operator current local account
-   * @param seasonId canonical season
-   * @param page zero-based page
-   * @param size bounded page size
-   * @return current requested, obtained, rejected and unavailable evidence
-   * @throws AccessDeniedException when the operator lacks the current collection read grant
-   * @throws SportingResourceNotFoundException when the canonical season is unknown
-   * @throws IllegalArgumentException when the page is negative or size is outside 1-200
-   */
-  @Transactional(readOnly = true)
-  public InitialCoverage.Page coverage(UUID operator, UUID seasonId, int page, int size) {
-    configurationReads.season(operator, seasonId);
-    return readCoverage(seasonId, page, size, configurationReads.sources(operator, seasonId));
-  }
-
-  /**
    * Exposes current preparation, intent and coverage for an explicit F14 review.
    *
    * @param operator current collection-authorized account

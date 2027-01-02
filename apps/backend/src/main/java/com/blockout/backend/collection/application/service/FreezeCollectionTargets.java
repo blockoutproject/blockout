@@ -44,6 +44,7 @@ import org.springframework.transaction.annotation.Transactional;
 @RequiredArgsConstructor
 public class FreezeCollectionTargets {
   private final CollectionStore store;
+  private final ChangeCollectionSourceState sourceChanges;
   private final CollectionWorkMapper mapper;
   private final ReadSportingAcquisition acquisitionReads;
   private final ReadClubAcquisition clubs;
@@ -142,16 +143,15 @@ public class FreezeCollectionTargets {
     }
     Map<String, Source> bindings = new LinkedHashMap<>();
     for (Source candidate : sources) {
-      Source source;
       if (!candidate.hasQualifiedReference()) {
         throw CollectionConflictException.invalidContext();
       }
-      if (!candidate.locked()) {
-        CollectionRevision.requireAdvance(candidate.revision());
-        source = store.lockAcceptedSource(candidate);
-      } else {
-        source = candidate;
-      }
+      // First use fixes the accepted reference without admitting a historical source to discovery.
+      Source source =
+          candidate.locked()
+              ? candidate
+              : sourceChanges.save(
+                  candidate.toBuilder().locked(true).acceptedUrl(candidate.candidateUrl()).build());
       if (followUp == null || !followUp.discoveringBindings().contains(source.id())) {
         bindings.put(source.organizerReference(), source);
       }

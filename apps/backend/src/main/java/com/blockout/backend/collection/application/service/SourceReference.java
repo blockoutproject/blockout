@@ -6,7 +6,7 @@ import java.net.URI;
 
 /** Qualifies source references without rewriting the approved URL. */
 @lombok.NoArgsConstructor(access = lombok.AccessLevel.PRIVATE)
-public class SourceReference {
+final class SourceReference {
 
   /**
    * Validates a credential-free HTTP candidate; qualification still belongs to the collector.

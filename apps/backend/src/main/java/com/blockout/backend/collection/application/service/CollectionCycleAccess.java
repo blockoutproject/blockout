@@ -180,7 +180,7 @@ public class CollectionCycleAccess {
    * @throws CollectionNotFoundException when the retained cycle is unknown
    */
   @Transactional(propagation = Propagation.MANDATORY)
-  public AdmittedScope<ControlScope> lockControlPassage(UUID id) {
+  AdmittedScope<ControlScope> lockControlPassage(UUID id) {
     UUID controlId = requireCurrentControlCycle(id).controlId();
     ControlScope control = lockControlForCycle(controlId);
     return new AdmittedScope<>(store.lockCycleForUpdate(id), control);
@@ -200,7 +200,7 @@ public class CollectionCycleAccess {
    * @return the locked control or validation context, including a recorded terminal outcome
    */
   @Transactional(propagation = Propagation.MANDATORY)
-  public Cycle lockForInterruption(UUID id, UUID incarnationId) {
+  Cycle lockForInterruption(UUID id, UUID incarnationId) {
     runtimeAccess.requireCurrent(incarnationId);
     CycleScope scope = store.cycleScope(id);
     if (!incarnationId.equals(scope.incarnationId())) {
@@ -250,8 +250,7 @@ public class CollectionCycleAccess {
    * @throws CollectionConflictException for completed, superseded or candidate-only context
    * @throws CollectionNotFoundException when the retained cycle is unknown
    */
-  @Transactional(propagation = Propagation.MANDATORY)
-  public Cycle requireRunningControl(UUID id) {
+  private Cycle requireRunningControl(UUID id) {
     UUID controlId = requireCurrentControlCycle(id).controlId();
     if (lockControlSeason(controlId).seasonId() != null) {
       store.lockControlRow(controlId);

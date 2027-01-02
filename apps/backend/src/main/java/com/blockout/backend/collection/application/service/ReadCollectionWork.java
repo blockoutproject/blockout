@@ -22,11 +22,9 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
-import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -88,14 +86,7 @@ public class ReadCollectionWork {
     List<Control> configuration = store.controls();
     List<Source> pending =
         store.pendingValidations().stream().filter(source -> !source.locked()).toList();
-    Map<UUID, Cycle> contexts =
-        store.cycles(
-            configuration.stream()
-                .flatMap(
-                    control -> Stream.of(control.currentCycleId(), control.currentFastCycleId()))
-                .filter(Objects::nonNull)
-                .distinct()
-                .toList());
+    Map<UUID, Cycle> contexts = store.cycles(Control.currentCycleIds(configuration));
     Set<UUID> seasonIds = new HashSet<>();
     for (Control control : configuration) {
       if (control.seasonId() != null) {

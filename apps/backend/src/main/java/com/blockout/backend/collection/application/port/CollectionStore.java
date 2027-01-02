@@ -138,16 +138,6 @@ public interface CollectionStore {
   Runtime replaceRuntime(UUID incarnationId);
 
   /**
-   * Resolves the season before loading mutable control state.
-   *
-   * @param id known control
-   * @return canonical season or null for a seasonless family, without loading managed state
-   */
-  default UUID controlSeason(UUID id) {
-    return controlScope(id).seasonId();
-  }
-
-  /**
    * Reads immutable control ownership without loading mutable control state.
    *
    * @param id known control
@@ -265,15 +255,6 @@ public interface CollectionStore {
 
   /** Lists the provider roots eligible for ordinary catalogue collection in stable source order. */
   List<Source> ordinarySources(UUID seasonId, CollectionProviderEnum provider);
-
-  /**
-   * Locks the accepted reference on its first initial use without admitting it to ordinary
-   * discovery.
-   *
-   * @param source qualified selected source in the locked season
-   * @return locked source with its accepted URL and flushed revision
-   */
-  Source lockAcceptedSource(CollectionState.Source source);
 
   /**
    * Creates an unqualified candidate under the owning season lock.
