@@ -9,7 +9,6 @@ import { useDiscardChanges } from "../use-discard-changes";
 const discarded = jest.fn();
 
 beforeEach(() => {
-  discarded.mockClear();
   jest.spyOn(Alert, "alert").mockImplementation(() => {});
 });
 afterEach(async () => {

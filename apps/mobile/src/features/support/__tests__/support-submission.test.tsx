@@ -35,21 +35,6 @@ import { useSupportSubmission } from "../api/use-support-submission";
 import { supportImage, supportMetadata } from "./fixtures";
 
 // The real SDK, F05 private Query lifetime, RHF, generated client and transport remain mounted.
-jest.mock("@sentry/react-native", () => ({ captureException: jest.fn() }));
-jest.mock("react-native-keyboard-controller", () =>
-  jest.requireActual("react-native-keyboard-controller/jest"),
-);
-jest.mock("@react-native-async-storage/async-storage", () =>
-  jest.requireActual(
-    "@react-native-async-storage/async-storage/jest/async-storage-mock",
-  ),
-);
-jest.mock("react-native-auth0", () => {
-  jest.requireActual("react-native").NativeModules.A0Auth0 = jest.requireActual(
-    "@/features/accounts/test-support/native-auth0",
-  ).mockAuth0;
-  return jest.requireActual("react-native-auth0");
-});
 jest.mock("expo-router", () => ({
   ...jest.requireActual("expo-router"),
   usePreventRemove: jest.fn(),
@@ -70,7 +55,7 @@ const mockFetch = jest.fn<
 >();
 const supportHttp = jest.fn<Promise<Response>, [RequestInit?]>();
 const environment = { ...process.env };
-let client = createQueryClient();
+let client: ReturnType<typeof createQueryClient>;
 let access = applicationAccessResponse();
 const acceptedId = "00000000-0000-4000-8000-000000000301";
 

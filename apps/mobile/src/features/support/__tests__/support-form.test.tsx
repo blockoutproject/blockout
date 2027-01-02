@@ -12,7 +12,6 @@ import { SupportForm } from "../forms/support-form";
 import { SupportChoice } from "../components/support-choice";
 
 // Only native navigation is replaced; both real route consumers use the same RHF control.
-jest.mock("@sentry/react-native", () => ({ captureException: jest.fn() }));
 jest.mock("expo-router", () => ({
   ...jest.requireActual("expo-router"),
   usePreventRemove: jest.fn(),

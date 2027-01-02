@@ -50,7 +50,6 @@ jest.mock("../test-support/native-images", () => {
     Object.assign(globalThis, previous);
   }
 });
-jest.mock("@sentry/react-native", () => ({ captureException: jest.fn() }));
 jest.mock("expo-image-picker", () => ({
   ...jest.requireActual("expo-image-picker"),
   ...jest.requireMock("../test-support/native-images").picker,
@@ -63,20 +62,6 @@ jest.mock(
   "expo-file-system",
   () => jest.requireMock("../test-support/native-images").nativeFileSystem,
 );
-jest.mock("react-native-keyboard-controller", () =>
-  jest.requireActual("react-native-keyboard-controller/jest"),
-);
-jest.mock("@react-native-async-storage/async-storage", () =>
-  jest.requireActual(
-    "@react-native-async-storage/async-storage/jest/async-storage-mock",
-  ),
-);
-jest.mock("react-native-auth0", () => {
-  jest.requireActual("react-native").NativeModules.A0Auth0 = jest.requireActual(
-    "@/features/accounts/test-support/native-auth0",
-  ).mockAuth0;
-  return jest.requireActual("react-native-auth0");
-});
 jest.mock("expo-router", () => ({
   ...jest.requireActual("expo-router"),
   usePreventRemove: jest.fn(),
@@ -114,7 +99,7 @@ const retryRequired = [
   "lost-response",
 ].includes(scenario ?? "");
 const receipts: { status: number; body: unknown }[] = [];
-let client = createQueryClient();
+let client: ReturnType<typeof createQueryClient>;
 let releaseFirstReceipt: () => void;
 let firstReceiptReady: Promise<void>;
 

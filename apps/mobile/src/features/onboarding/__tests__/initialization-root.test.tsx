@@ -9,7 +9,6 @@ import {
   userEvent,
 } from "@testing-library/react-native";
 import { Stack } from "expo-router";
-import type { ComponentType } from "react";
 import { Pressable, Text } from "react-native";
 import { useAuth0 } from "react-native-auth0";
 import RootLayout from "@/app/_layout";
@@ -20,11 +19,6 @@ import {
 } from "@/features/accounts/test-support/native-auth0";
 
 jest.mock("expo/fetch", () => ({ fetch: jest.fn() }));
-jest.mock("react-native-purchases", () => ({
-  __esModule: true,
-  default: jest.requireActual("@/features/pro/test-support/native-purchases")
-    .mockPurchases,
-}));
 
 jest.mock("expo-router", () => ({
   ...jest.requireActual("expo-router"),
@@ -32,22 +26,6 @@ jest.mock("expo-router", () => ({
   // This installation-owner suite supplies a navigator boundary; native tap routing is qualified separately.
   useRootNavigationState: () => ({ key: "synthetic-root" }),
 }));
-jest.mock("@sentry/react-native", () => ({
-  init: jest.fn(),
-  wrap: (component: ComponentType) => component,
-}));
-jest.mock("@react-native-async-storage/async-storage", () =>
-  jest.requireActual(
-    "@react-native-async-storage/async-storage/jest/async-storage-mock",
-  ),
-);
-// Keep the initializer and SDK React integration real; control only native I/O.
-jest.mock("react-native-auth0", () => {
-  jest.requireActual("react-native").NativeModules.A0Auth0 = jest.requireActual(
-    "@/features/accounts/test-support/native-auth0",
-  ).mockAuth0;
-  return jest.requireActual("react-native-auth0");
-});
 
 const marker = "blockout:v2-initialized";
 const originalConfiguration = {
@@ -72,7 +50,6 @@ beforeEach(async () => {
   mockAuth0.hasValidAuth0InstanceWithConfiguration
     .mockReset()
     .mockResolvedValue(true);
-  mockAuth0.initializeAuth0WithConfiguration.mockClear();
   mockAuth0.clearCredentials.mockReset().mockResolvedValue();
   mockAuth0.hasValidCredentials.mockReset().mockResolvedValue(false);
   mockAuth0.getCredentials.mockReset();

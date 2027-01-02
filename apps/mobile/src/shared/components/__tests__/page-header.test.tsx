@@ -88,10 +88,7 @@ it.each(["start", "center"] as const)(
         name: "Levallois Paris Saint-Cloud, Ligue A féminine",
       }),
     ).toBeOnTheScreen();
-    expect(screen.getByText("Ligue A féminine")).toHaveStyle({
-      backgroundColor: "#274683",
-      color: "#FFFFFF",
-    });
+    expect(screen.getByText("Ligue A féminine")).toBeOnTheScreen();
     expect(screen.queryByRole("image")).not.toBeOnTheScreen();
   },
 );

@@ -13,12 +13,6 @@ import { DiscoveryProvider, useDiscovery } from "../discovery-provider";
 import { readDiscoveryCompletion } from "../discovery-state";
 import { DiscoveryScreen } from "../screens/discovery-screen";
 
-jest.mock("@react-native-async-storage/async-storage", () =>
-  jest.requireActual(
-    "@react-native-async-storage/async-storage/jest/async-storage-mock",
-  ),
-);
-
 beforeEach(async () => {
   await AsyncStorage.clear();
 });

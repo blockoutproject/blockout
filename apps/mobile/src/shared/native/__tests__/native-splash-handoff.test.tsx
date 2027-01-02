@@ -32,7 +32,6 @@ const fullLayout = {
 
 beforeEach(() => {
   jest.useFakeTimers();
-  jest.mocked(SplashScreen.hide).mockClear();
 });
 
 afterEach(async () => {

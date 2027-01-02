@@ -12,7 +12,7 @@ import { Alert, AppState } from "react-native";
 import { shake } from "@/features/support/test-support/motion";
 import { router } from "expo-router";
 import { getMockContext, renderRouter } from "expo-router/testing-library";
-import { useEffect, type ComponentProps, type ComponentType } from "react";
+import { useEffect, type ComponentProps } from "react";
 import type RevenueCatUI from "react-native-purchases-ui";
 import OrdinaryLayout from "@/app/(ordinary)/_layout";
 import RecoveryLayout from "@/app/(recovery)/_layout";
@@ -39,15 +39,7 @@ jest.mock("expo-sensors", () => ({
   Accelerometer: jest.requireActual("@/features/support/test-support/motion")
     .mockAccelerometer,
 }));
-jest.mock("@sentry/react-native", () => ({
-  init: jest.fn(),
-  captureException: jest.fn(),
-  wrap: (component: ComponentType) => component,
-}));
 jest.mock("expo-application", () => ({ nativeApplicationVersion: "2.9.0" }));
-jest.mock("react-native-keyboard-controller", () =>
-  jest.requireActual("react-native-keyboard-controller/jest"),
-);
 jest.mock("expo-constants", () => {
   const actual = jest.requireActual("expo-constants");
   return {
@@ -69,22 +61,6 @@ jest.mock("expo-constants", () => {
     },
   };
 });
-jest.mock("@react-native-async-storage/async-storage", () =>
-  jest.requireActual(
-    "@react-native-async-storage/async-storage/jest/async-storage-mock",
-  ),
-);
-jest.mock("react-native-auth0", () => {
-  jest.requireActual("react-native").NativeModules.A0Auth0 = jest.requireActual(
-    "@/features/accounts/test-support/native-auth0",
-  ).mockAuth0;
-  return jest.requireActual("react-native-auth0");
-});
-jest.mock("react-native-purchases", () => ({
-  __esModule: true,
-  default: jest.requireActual("@/features/pro/test-support/native-purchases")
-    .mockPurchases,
-}));
 jest.mock("react-native-purchases-ui", () => {
   const { Text } = jest.requireActual("react-native");
   return {
@@ -125,6 +101,25 @@ const originalState = AppState.currentState;
 const environment = { ...process.env };
 const announcementRead = jest.fn<Promise<Response>, []>();
 const initializationMarker = "blockout:v2-initialized";
+
+async function respond(url: RequestInfo | URL, options?: RequestInit) {
+  if (String(url).endsWith("/announcements/current")) {
+    return announcementRead();
+  }
+  if (String(url).endsWith("/events")) {
+    return new Response(null, { status: 204 });
+  }
+  if (String(url).endsWith("/application-access")) {
+    return Response.json(applicationAccessResponse());
+  }
+  if (String(url).endsWith("/accounts") && options?.method === "POST") {
+    return Response.json(accountResponse(), { status: 201 });
+  }
+  if (String(url).includes("/accounts/me")) {
+    return Response.json(accountResponse());
+  }
+  throw new Error(`Unexpected HTTP boundary: ${String(url)}`);
+}
 
 beforeEach(async () => {
   Object.assign(process.env, {
@@ -177,24 +172,7 @@ beforeEach(async () => {
   announcementRead
     .mockReset()
     .mockImplementation(async () => Response.json({}));
-  mockFetch.mockReset().mockImplementation(async (url, options) => {
-    if (String(url).endsWith("/announcements/current")) {
-      return announcementRead();
-    }
-    if (String(url).endsWith("/events")) {
-      return new Response(null, { status: 204 });
-    }
-    if (String(url).endsWith("/application-access")) {
-      return Response.json(applicationAccessResponse());
-    }
-    if (String(url).endsWith("/accounts") && options?.method === "POST") {
-      return Response.json(accountResponse(), { status: 201 });
-    }
-    if (String(url).includes("/accounts/me")) {
-      return Response.json(accountResponse());
-    }
-    throw new Error(`Unexpected HTTP boundary: ${String(url)}`);
-  });
+  mockFetch.mockReset().mockImplementation(respond);
 });
 
 afterEach(async () => {
@@ -656,11 +634,10 @@ it.each(["guest", "member", "account unavailable"])(
     AppState.currentState = "active";
     mockAuth0.hasValidCredentials.mockResolvedValue(audience !== "guest");
     if (audience === "account unavailable") {
-      const http = mockFetch.getMockImplementation()!;
       mockFetch.mockImplementation(async (url, options) =>
         String(url).includes("/accounts/me")
           ? Response.json({}, { status: 503 })
-          : http(url, options),
+          : respond(url, options),
       );
     }
     const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});

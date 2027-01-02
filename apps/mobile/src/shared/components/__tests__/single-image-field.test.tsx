@@ -31,7 +31,6 @@ jest.mock("expo-file-system", () => ({
     normalize: jest.requireActual("expo-file-system").Paths.normalize,
   },
 }));
-jest.mock("@sentry/react-native", () => ({ captureException: jest.fn() }));
 
 const launch = jest.mocked(ImagePicker.launchImageLibraryAsync);
 const photo: ImagePicker.ImagePickerAsset = {

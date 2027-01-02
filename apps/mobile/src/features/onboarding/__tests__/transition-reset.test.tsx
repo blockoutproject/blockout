@@ -26,23 +26,6 @@ import { NotificationState } from "@/features/notifications/state/notification-s
 import { notificationResponse } from "@/features/notifications/test-support/notification-data";
 import { applicationAccessResponse } from "@/shared/api/test-support/application-access";
 
-jest.mock("@sentry/react-native", () => ({ captureException: jest.fn() }));
-jest.mock("@react-native-async-storage/async-storage", () =>
-  jest.requireActual(
-    "@react-native-async-storage/async-storage/jest/async-storage-mock",
-  ),
-);
-jest.mock("react-native-auth0", () => {
-  jest.requireActual("react-native").NativeModules.A0Auth0 = jest.requireActual(
-    "@/features/accounts/test-support/native-auth0",
-  ).mockAuth0;
-  return jest.requireActual("react-native-auth0");
-});
-jest.mock("react-native-purchases", () => ({
-  __esModule: true,
-  default: jest.requireActual("@/features/pro/test-support/native-purchases")
-    .mockPurchases,
-}));
 jest.mock("expo-router", () => ({
   ...jest.requireActual("expo-router"),
   useRoute: () => ({ key: "profile" }),

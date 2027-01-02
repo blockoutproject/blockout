@@ -25,7 +25,6 @@ afterEach(async () => {
   await cleanup();
   AppState.currentState = originalState;
   jest.restoreAllMocks();
-  jest.clearAllMocks();
 });
 
 /** Drive the native listener with synthetic acceleration in g and timestamps in seconds. */

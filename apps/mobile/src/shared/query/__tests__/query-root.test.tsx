@@ -6,16 +6,9 @@ import {
   userEvent,
 } from "@testing-library/react-native";
 import { Stack } from "expo-router";
-import { type ComponentType } from "react";
 import { Pressable, Text } from "react-native";
 import RootLayout from "@/app/_layout";
 import { mockAuth0 } from "@/features/accounts/test-support/native-auth0";
-
-jest.mock("react-native-purchases", () => ({
-  __esModule: true,
-  default: jest.requireActual("@/features/pro/test-support/native-purchases")
-    .mockPurchases,
-}));
 
 jest.mock("expo-router", () => ({
   ...jest.requireActual("expo-router"),
@@ -23,22 +16,6 @@ jest.mock("expo-router", () => ({
   // This cache-owner suite replaces the navigator; native tap routing has its own real-router evidence.
   useRootNavigationState: () => ({ key: "synthetic-root" }),
 }));
-jest.mock("@sentry/react-native", () => ({
-  init: jest.fn(),
-  wrap: (component: ComponentType) => component,
-}));
-jest.mock("react-native-auth0", () => {
-  jest.requireActual("react-native").NativeModules.A0Auth0 = jest.requireActual(
-    "@/features/accounts/test-support/native-auth0",
-  ).mockAuth0;
-  return jest.requireActual("react-native-auth0");
-});
-
-jest.mock("@react-native-async-storage/async-storage", () =>
-  jest.requireActual(
-    "@react-native-async-storage/async-storage/jest/async-storage-mock",
-  ),
-);
 
 jest.mock("expo/fetch", () => ({
   fetch: async () =>
