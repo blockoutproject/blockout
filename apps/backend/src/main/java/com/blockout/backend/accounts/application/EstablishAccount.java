@@ -28,12 +28,13 @@ public class EstablishAccount {
    * Establishes the admitted principal while retaining any personal bypass lifecycle. Erasure or
    * replacement of that lifecycle before capture refuses the request before provider I/O; it never
    * becomes creation. Creation is attempted once. A concurrent winner is read only after the
-   * rejected insert rolls back.
+   * rejected insert rolls back. An existing account retains its email during a provider outage.
    *
    * @param context validated principal and optional original lifecycle admitted by F12
    * @return current original-account projection after its email commit and creation outcome
-   * @throws AccountUnavailableException if an admitted original disappears or is replaced
-   * @throws ProviderEmailUnavailableException when ordinary creation lacks a usable address
+   * @throws AccountUnavailableException if the original account disappears or is replaced, or if
+   *     the provider is unavailable when creation is required
+   * @throws ProviderEmailUnavailableException if the provider returns no usable email for creation
    */
   @Transactional(propagation = Propagation.NOT_SUPPORTED)
   public Outcome establish(AccountContext context) {

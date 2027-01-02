@@ -23,7 +23,9 @@ public class SubmitModeratedContribution {
 
   /**
    * Publishes through the locked command, then resolves current attribution independently. A later
-   * rename or erasure may change the displayed name; a failed read never repeats publication.
+   * rename or erasure may change the displayed name. A failed read never repeats publication. A new
+   * version starts with zero reports. An unchanged submission counts all retained reports for that
+   * exact version, including anonymous reports.
    *
    * @param accountId original admitted moderator, checked again under the command's account lock
    * @param matchId exact sporting match
