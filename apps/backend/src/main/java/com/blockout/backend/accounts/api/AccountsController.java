@@ -43,9 +43,7 @@ public class AccountsController implements AccountsApi {
         outcome.created()
             ? ResponseEntity.created(URI.create("/accounts/" + view.account().id()))
             : ResponseEntity.ok();
-    return response
-        .cacheControl(CacheControl.noStore())
-        .body(mapper.toDto(view.account(), view.hasPhoto(), view.permissions()));
+    return response.cacheControl(CacheControl.noStore()).body(mapper.toDto(view));
   }
 
   /** {@inheritDoc} */
@@ -53,7 +51,8 @@ public class AccountsController implements AccountsApi {
   public ResponseEntity<AccountResponse> getMyAccount() {
     AccountContext context = request.current();
     ReadAccount.View view = reads.current(context.issuer(), context.subject());
-    ResponseEntity<AccountResponse> current = response(false, view);
+    ResponseEntity<AccountResponse> current =
+        ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(mapper.toDto(view));
     activity.record(view.account().id());
     return current;
   }
@@ -64,15 +63,18 @@ public class AccountsController implements AccountsApi {
       UUID id, ChangeAccountProfileRequest metadata, Boolean bypass, MultipartFile image) {
     AccountContext context = request.original(id);
     ProfilePhoto photo = request.profilePhoto(metadata.getPhotoAction(), image);
-    return response(
-        true,
+    ReadAccount.View view =
         changes.change(
             context.issuer(),
             context.subject(),
             id,
             metadata.getUsername(),
             metadata.getPhotoAction(),
-            photo));
+            photo);
+    return ResponseEntity.ok()
+        .cacheControl(CacheControl.noStore())
+        .header("Accept-Patch", MediaType.MULTIPART_FORM_DATA_VALUE)
+        .body(mapper.toDto(view));
   }
 
   /** {@inheritDoc} */
@@ -93,20 +95,5 @@ public class AccountsController implements AccountsApi {
         .contentType(MediaType.parseMediaType(photo.mediaType()))
         .contentLength(photo.bytes().length)
         .body(new ByteArrayResource(photo.bytes()));
-  }
-
-  /**
-   * Maps current local values into the single generated response representation.
-   *
-   * @param original whether this is the original resource supporting multipart PATCH
-   * @param view owner-authorized read result
-   * @return private non-cacheable profile
-   */
-  private ResponseEntity<AccountResponse> response(boolean original, ReadAccount.View view) {
-    ResponseEntity.BodyBuilder response = ResponseEntity.ok().cacheControl(CacheControl.noStore());
-    if (original) {
-      response.header("Accept-Patch", "multipart/form-data");
-    }
-    return response.body(mapper.toDto(view.account(), view.hasPhoto(), view.permissions()));
   }
 }

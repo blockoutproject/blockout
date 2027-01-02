@@ -31,6 +31,7 @@ import com.blockout.backend.notifications.application.ReadInbox;
 import com.blockout.backend.testsupport.PostgresTestConfiguration;
 import java.time.Clock;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -64,6 +65,8 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
 class TransitionResetIntegrationTest {
   private static final String ISSUER = "https://identity.example.invalid/";
   private static final String SUBJECT_A = "auth0|transition-a";
+  private static final AccountContext PRINCIPAL_A =
+      new AccountContext(ISSUER, SUBJECT_A, Optional.empty());
   private static final String SUBJECT_B = "auth0|transition-b";
   private static final String EMAIL = "shared@example.invalid";
   private static final UUID OLD_REFERENCE = UUID.fromString("00000000-0000-4000-8000-000000000299");
@@ -109,7 +112,7 @@ class TransitionResetIntegrationTest {
     when(provider.readEmail(ISSUER, SUBJECT_A)).thenReturn(EMAIL);
 
     // When
-    EstablishAccount.Outcome outcome = establishment.establish(ISSUER, SUBJECT_A);
+    EstablishAccount.Outcome outcome = establishment.establish(PRINCIPAL_A);
 
     // Then
     Account fresh = outcome.view().account();
@@ -142,7 +145,7 @@ class TransitionResetIntegrationTest {
     sql.update(
         "UPDATE sporting_team SET source_name='Same sporting name' WHERE id IN (?, ?)", HOME, AWAY);
     when(provider.readEmail(ISSUER, SUBJECT_A)).thenReturn(EMAIL);
-    Account owner = establishment.establish(ISSUER, SUBJECT_A).view().account();
+    Account owner = establishment.establish(PRINCIPAL_A).view().account();
     FollowContext selected = new FollowContext(owner.id(), new Target(TargetType.TEAM, HOME));
     assertThat(follows.read(selected)).isFalse();
 
@@ -172,7 +175,7 @@ class TransitionResetIntegrationTest {
   void followsOnlyChosenPool() {
     // Given
     when(provider.readEmail(ISSUER, SUBJECT_A)).thenReturn(EMAIL);
-    Account owner = establishment.establish(ISSUER, SUBJECT_A).view().account();
+    Account owner = establishment.establish(PRINCIPAL_A).view().account();
     FollowContext selected = new FollowContext(owner.id(), new Target(TargetType.POOL, POOL));
     assertThat(follows.read(selected)).isFalse();
 
@@ -201,7 +204,7 @@ class TransitionResetIntegrationTest {
   void refusesOldSportingReference(TargetType type) {
     // Given
     when(provider.readEmail(ISSUER, SUBJECT_A)).thenReturn(EMAIL);
-    Account owner = establishment.establish(ISSUER, SUBJECT_A).view().account();
+    Account owner = establishment.establish(PRINCIPAL_A).view().account();
     FollowContext old = new FollowContext(owner.id(), new Target(type, OLD_REFERENCE));
 
     // When / Then
@@ -216,8 +219,12 @@ class TransitionResetIntegrationTest {
     // Given
     when(provider.readEmail(ISSUER, SUBJECT_A)).thenReturn(EMAIL);
     when(provider.readEmail(ISSUER, SUBJECT_B)).thenReturn(EMAIL);
-    Account first = establishment.establish(ISSUER, SUBJECT_A).view().account();
-    Account second = establishment.establish(ISSUER, SUBJECT_B).view().account();
+    Account first = establishment.establish(PRINCIPAL_A).view().account();
+    Account second =
+        establishment
+            .establish(new AccountContext(ISSUER, SUBJECT_B, Optional.empty()))
+            .view()
+            .account();
     assertThat(second.id()).isNotEqualTo(first.id());
     follows.replace(new FollowContext(first.id(), new Target(TargetType.TEAM, HOME)), true);
     follows.replace(new FollowContext(second.id(), new Target(TargetType.TEAM, AWAY)), true);

@@ -19,6 +19,7 @@ import com.blockout.backend.accounts.domain.Account;
 import com.blockout.backend.generated.mobile.model.ProfilePhotoActionEnum;
 import com.blockout.backend.testsupport.PostgresTestConfiguration;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -50,6 +51,8 @@ import org.springframework.test.web.servlet.request.RequestPostProcessor;
 class TransitionIdentityIntegrationTest {
   private static final String ISSUER = "https://identity.example.invalid/";
   private static final String SUBJECT = "google-oauth2|retained";
+  private static final AccountContext PRINCIPAL =
+      new AccountContext(ISSUER, SUBJECT, Optional.empty());
   private static final UUID OLD = UUID.fromString("00000000-0000-4000-8000-000000000338");
   @Autowired private EstablishAccount establishment;
   @Autowired private ChangeAccountProfile profiles;
@@ -110,7 +113,7 @@ class TransitionIdentityIntegrationTest {
     String other = "apple|unlinked";
     when(provider.readEmail(ISSUER, SUBJECT)).thenReturn("shared@example.invalid");
     when(provider.readEmail(ISSUER, other)).thenReturn(secondEmail);
-    Account first = establishment.establish(ISSUER, SUBJECT).view().account();
+    Account first = establishment.establish(PRINCIPAL).view().account();
     // Stored synthetic bytes make private-read refusal distinguishable from a missing photo.
     byte[] photo = new byte[] {1, 2, 3};
     profiles.change(
@@ -122,7 +125,11 @@ class TransitionIdentityIntegrationTest {
         new ProfilePhoto(photo, "image/png"));
 
     // When
-    Account second = establishment.establish(ISSUER, other).view().account();
+    Account second =
+        establishment
+            .establish(new AccountContext(ISSUER, other, Optional.empty()))
+            .view()
+            .account();
 
     // Then
     assertThat(second.id()).isNotEqualTo(first.id());
@@ -170,7 +177,7 @@ class TransitionIdentityIntegrationTest {
   void appliesCurrentGrants() throws Exception {
     // Given
     when(provider.readEmail(ISSUER, SUBJECT)).thenReturn("owner@example.invalid");
-    Account current = establishment.establish(ISSUER, SUBJECT).view().account();
+    Account current = establishment.establish(PRINCIPAL).view().account();
     sql.update("INSERT INTO account_permission VALUES (?,'maintenance.manage')", current.id());
 
     // When
@@ -205,7 +212,7 @@ class TransitionIdentityIntegrationTest {
   void recreatesAfterBusinessErasure(boolean principalSurvives) {
     // Given
     when(provider.readEmail(ISSUER, SUBJECT)).thenReturn("owner@example.invalid");
-    Account original = establishment.establish(ISSUER, SUBJECT).view().account();
+    Account original = establishment.establish(PRINCIPAL).view().account();
     sql.update("UPDATE account SET username='Former_profile' WHERE id=?", original.id());
     sql.update("INSERT INTO account_permission VALUES (?,'maintenance.manage')", original.id());
     String currentSubject = principalSurvives ? SUBJECT : "apple|new-principal";
@@ -222,7 +229,8 @@ class TransitionIdentityIntegrationTest {
 
     // When
     erasure.erase(ISSUER, SUBJECT, original.id());
-    EstablishAccount.Outcome replacement = establishment.establish(ISSUER, currentSubject);
+    EstablishAccount.Outcome replacement =
+        establishment.establish(new AccountContext(ISSUER, currentSubject, Optional.empty()));
 
     // Then
     assertThat(replacement.created()).isTrue();

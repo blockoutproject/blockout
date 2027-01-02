@@ -29,6 +29,7 @@ import com.blockout.backend.testsupport.PostgresTestDatabase;
 import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CyclicBarrier;
@@ -130,7 +131,11 @@ class ChangeAccountProfileIntegrationTest {
     ReadAccount.View saved =
         changes.change(
             ISSUER, "auth0|one", id, "  Chosen_name  ", ProfilePhotoActionEnum.REPLACE, PHOTO);
-    Account loggedIn = establishment.establish(ISSUER, "auth0|one").view().account();
+    Account loggedIn =
+        establishment
+            .establish(new AccountContext(ISSUER, "auth0|one", Optional.empty()))
+            .view()
+            .account();
 
     // Then
     assertThat(saved.account().username()).isEqualTo("Chosen_name");
