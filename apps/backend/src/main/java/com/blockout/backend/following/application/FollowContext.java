@@ -1,7 +1,10 @@
 package com.blockout.backend.following.application;
 
+import com.blockout.backend.sporting.application.model.SportingVisibility.Kind;
 import java.util.Objects;
 import java.util.UUID;
+import lombok.Getter;
+import lombok.RequiredArgsConstructor;
 
 /**
  * Detached member context after F05 ownership and F12 admission; business services must still lock
@@ -23,9 +26,13 @@ public record FollowContext(UUID accountId, Target target) {
   }
 
   /** Supported sporting association kinds; no club or implicit pool/team relationship exists. */
+  @Getter
+  @RequiredArgsConstructor
   public enum TargetType {
-    TEAM,
-    POOL
+    TEAM(Kind.TEAM),
+    POOL(Kind.POOL);
+
+    private final Kind sportingKind;
   }
 
   /**

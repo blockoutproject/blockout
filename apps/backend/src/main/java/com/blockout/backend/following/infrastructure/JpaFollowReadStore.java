@@ -7,7 +7,6 @@ import com.blockout.backend.following.application.ReadFollowLists;
 import com.blockout.backend.sporting.application.ConsultationMatchSelection;
 import com.blockout.backend.sporting.application.SportingSeasonSelection;
 import com.blockout.backend.sporting.application.SportingTargetSelection;
-import com.blockout.backend.sporting.application.model.SportingVisibility.Kind;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.criteria.CriteriaBuilder;
 import jakarta.persistence.criteria.CriteriaQuery;
@@ -51,8 +50,7 @@ public class JpaFollowReadStore implements FollowReadStore {
     HibernateCriteriaBuilder builder =
         entities.getEntityManagerFactory().unwrap(SessionFactory.class).getCriteriaBuilder();
     CriteriaQuery<UUID> query = builder.createQuery(UUID.class);
-    SportingTargetSelection.Target target =
-        targets.select(type == TargetType.TEAM ? Kind.TEAM : Kind.POOL, query, builder);
+    SportingTargetSelection.Target target = targets.select(type.getSportingKind(), query, builder);
     Root<?> follow =
         type == TargetType.TEAM
             ? query.from(TeamFollowEntity.class)
