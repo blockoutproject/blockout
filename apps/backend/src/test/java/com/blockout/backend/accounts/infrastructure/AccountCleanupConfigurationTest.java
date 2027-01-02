@@ -1,12 +1,14 @@
 package com.blockout.backend.accounts.infrastructure;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
 
 import com.auth0.client.mgmt.ManagementApi;
 import com.blockout.backend.accounts.application.AccountCleanup;
 import com.blockout.backend.accounts.application.AccountCleanup.Outcome;
 import com.blockout.backend.accounts.application.PrincipalReader;
+import com.blockout.backend.accounts.application.exception.AccountUnavailableException;
 import com.blockout.backend.config.SecurityProperties;
 import com.blockout.backend.shared.image.ImageObjects;
 import java.net.URI;
@@ -67,7 +69,8 @@ class AccountCleanupConfigurationTest {
   }
 
   @Test
-  @DisplayName("Missing Auth0 server registration requires attention at erasure")
+  @DisplayName(
+      "Missing Auth0 registration prevents principal reads and requires attention at erasure")
   void reportsMissingAuth0Registration() {
     // Given
     ApplicationContextRunner missing = wired();
@@ -82,7 +85,10 @@ class AccountCleanupConfigurationTest {
                       .getBean(AccountCleanup.Auth0.class)
                       .remove("https://identity.example.invalid/", "auth0|synthetic"))
               .isEqualTo(Outcome.MISSING_CONFIGURATION);
-          assertThat(application.getBean(PrincipalReader.class)).isNotNull();
+          PrincipalReader reader = application.getBean(PrincipalReader.class);
+          assertThatThrownBy(
+                  () -> reader.readEmail("https://identity.example.invalid/", "auth0|synthetic"))
+              .isInstanceOf(AccountUnavailableException.class);
         });
   }
 

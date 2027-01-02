@@ -1,7 +1,10 @@
 package com.blockout.backend.contributions.application;
 
 import com.blockout.backend.accounts.application.AccountAccess;
+import com.blockout.backend.contributions.domain.ContributionVersion;
 import java.net.URI;
+import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -20,7 +23,9 @@ public class SubmitModeratedContribution {
 
   /**
    * Publishes through the locked command, then resolves current attribution independently. A later
-   * rename or erasure may change the displayed name; a failed read never repeats publication.
+   * rename or erasure may change the displayed name. A failed read never repeats publication. A new
+   * version starts with zero reports. An unchanged submission counts all retained reports for that
+   * exact version, including anonymous reports.
    *
    * @param accountId original admitted moderator, checked again under the command's account lock
    * @param matchId exact sporting match
@@ -33,28 +38,20 @@ public class SubmitModeratedContribution {
    */
   @Transactional(propagation = Propagation.NEVER)
   public Result submit(UUID accountId, UUID matchId, String revision, URI address) {
-    SubmitContribution.Outcome contribution =
+    SubmitContribution.Outcome outcome =
         submissions.submit(accountId, matchId, revision, address, true);
-    return new Result(
-        contribution,
-        accounts.displayNames(contribution.version().attributionAccounts()),
-        contribution.created()
+    ContributionVersion version = outcome.version();
+    Map<UUID, String> names = accounts.displayNames(version.attributionAccounts());
+    long reportCount =
+        outcome.created()
             ? 0
-            : reads
-                .reportCounts(java.util.Set.of(contribution.version().id()))
-                .getOrDefault(contribution.version().id(), 0L));
+            : reads.reportCounts(Set.of(version.id())).getOrDefault(version.id(), 0L);
+    return new Result(
+        outcome.revision(),
+        new ReadModeration.Version(version, names, reportCount, true),
+        outcome.created());
   }
 
-  /**
-   * Committed publication outcome and independently current attribution for administrative
-   * presentation.
-   *
-   * @param contribution accepted local command outcome, never a historical command receipt
-   * @param names current original-owner/decision names, with erased lifecycles omitted
-   * @param reportCount current exact-version total; newly created versions start at zero
-   */
-  public record Result(
-      SubmitContribution.Outcome contribution,
-      java.util.Map<UUID, String> names,
-      long reportCount) {}
+  /** Preserves the committed revision and creation outcome with current attribution. */
+  public record Result(String revision, ReadModeration.Version contribution, boolean created) {}
 }

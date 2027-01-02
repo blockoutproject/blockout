@@ -28,6 +28,7 @@ import org.springframework.transaction.annotation.Transactional;
 @RequiredArgsConstructor
 public class ObserveCollectionSource {
   private final CollectionStore store;
+  private final ChangeCollectionSourceState sourceChanges;
   private final CollectorRuntimeAccess runtimeAccess;
   private final ChangeCollectionSeasons seasons;
   private final ApplicationEventPublisher events;
@@ -146,8 +147,7 @@ public class ObserveCollectionSource {
       CollectionRevision.requireAdvance(control.revision());
       store.setControlIntent(control.id(), true, control.requestId(), control.requestedMode());
     }
-    CollectionRevision.requireAdvance(source.revision());
-    store.saveSource(source);
+    sourceChanges.save(source);
   }
 
   /** A reserved historical reference stays private to preparation until its season activates. */

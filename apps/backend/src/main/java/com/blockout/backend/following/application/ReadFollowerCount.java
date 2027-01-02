@@ -1,7 +1,6 @@
 package com.blockout.backend.following.application;
 
 import com.blockout.backend.sporting.application.model.SportingVisibility;
-import com.blockout.backend.sporting.application.model.SportingVisibility.Kind;
 import com.blockout.backend.sporting.application.service.ReadSportingData;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -26,9 +25,8 @@ public class ReadFollowerCount {
    */
   @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
   public long read(FollowContext.Target target) {
-    Kind kind = target.type() == FollowContext.TargetType.TEAM ? Kind.TEAM : Kind.POOL;
     sporting
-        .visibility(kind, target.id())
+        .visibility(target.type().getSportingKind(), target.id())
         .filter(SportingVisibility::viewable)
         .orElseThrow(FollowUnavailableTargetException::new);
     long count = follows.count(target);

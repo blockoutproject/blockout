@@ -131,10 +131,11 @@ interface CollectionPersistenceMapper {
   /**
    * Creates a snapshot row owned by the admission adapter.
    *
+   * @param cycleId admitted cycle owning the snapshot
    * @param source authorized immutable reference
-   * @return unpersisted snapshot row; adapter assigns its cycle
+   * @return new snapshot row with its assigned key
    */
-  @Mapping(target = "cycleId", ignore = true)
+  @Mapping(target = "kind", source = "source")
   @Mapping(target = "nativeTeamReference", ignore = true)
   @Mapping(target = "additional", ignore = true)
   @Mapping(target = "reservationId", ignore = true)
@@ -142,7 +143,14 @@ interface CollectionPersistenceMapper {
   @Mapping(target = "optional", ignore = true)
   @Mapping(target = "reference", ignore = true)
   @Mapping(target = "startedAt", ignore = true)
-  CollectionTargetEntity toEntity(CollectionState.Target source);
+  CollectionTargetEntity toEntity(UUID cycleId, CollectionState.Target source);
+
+  /** The row and its lookup key must distinguish conditional standings from scheduled ones. */
+  default CollectionTargetEntity.Kind persistedKind(CollectionState.Target target) {
+    return target.afterFinalScoreOnly()
+        ? CollectionTargetEntity.Kind.STANDINGS_AFTER_FINAL_SCORE
+        : persistedKind(target.kind());
+  }
 
   /**
    * Retains the active role's unchanged database spelling without coupling retained snapshots to

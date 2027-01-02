@@ -1,7 +1,7 @@
 package com.blockout.backend.accounts.api;
 
 import com.blockout.backend.access.domain.Permission;
-import com.blockout.backend.accounts.domain.Account;
+import com.blockout.backend.accounts.application.ReadAccount;
 import com.blockout.backend.config.MappingConfiguration;
 import com.blockout.backend.generated.mobile.model.AccountPermissionsResponse;
 import com.blockout.backend.generated.mobile.model.AccountResponse;
@@ -15,14 +15,13 @@ public interface AccountApiMapper {
   /**
    * Maps already-loaded account data and the current in-process grant projection without I/O.
    *
-   * @param account current usable profile
-   * @param hasPhoto current accepted-photo presence supplied by the account owner
-   * @param permissions current grants from CurrentPermissions
+   * @param view current profile, accepted-photo presence and authorized grants
    * @return the generated response used by every AccountsApi profile operation
    */
+  @Mapping(target = ".", source = "account")
   @Mapping(target = "accountId", source = "account.id")
   @Mapping(target = "additionalProperties", ignore = true)
-  AccountResponse toDto(Account account, boolean hasPhoto, Set<Permission> permissions);
+  AccountResponse toDto(ReadAccount.View view);
 
   /**
    * Projects independent grants into all known canonical capability fields.

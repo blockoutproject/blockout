@@ -7,6 +7,7 @@ import com.auth0.client.mgmt.ManagementApi;
 import com.blockout.backend.accounts.application.exception.AccountUnavailableException;
 import jakarta.validation.Validation;
 import jakarta.validation.ValidatorFactory;
+import java.util.Optional;
 import okhttp3.MediaType;
 import okhttp3.OkHttpClient;
 import okhttp3.Protocol;
@@ -140,13 +141,14 @@ class Auth0PrincipalClientTest {
                       .build();
                 })
             .build();
-    return new Auth0PrincipalClient(
+    ManagementApi client =
         ManagementApi.builder()
             .domain("identity.example.invalid")
             .token("synthetic-server-token")
             .httpClient(http)
             .maxRetries(0)
-            .build(),
-        validators.getValidator());
+            .build();
+    return new Auth0PrincipalClient(
+        Optional.of(client), validators.getValidator(), "https://identity.example.invalid/");
   }
 }

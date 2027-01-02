@@ -2,7 +2,9 @@ package com.blockout.backend.accounts.application;
 
 import com.blockout.backend.accounts.application.exception.AccountNotFoundException;
 import com.blockout.backend.accounts.domain.Account;
+import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -59,27 +61,13 @@ public class AccountAccess {
   }
 
   /**
-   * Supplies current permitted attribution for one contribution response.
-   *
-   * @param id original lifecycle
-   * @return current name, or null after erasure
-   */
-  @Transactional(readOnly = true)
-  public String displayName(UUID id) {
-    return accounts
-        .findById(id)
-        .map(com.blockout.backend.accounts.domain.Account::username)
-        .orElse(null);
-  }
-
-  /**
    * Supplies current names for an authorized private page without per-version lookups.
    *
    * @param ids original owner/decision identities from a bounded version selection
    * @return present lifecycle names; erased attribution is omitted
    */
   @Transactional(readOnly = true)
-  public java.util.Map<UUID, String> displayNames(java.util.Set<UUID> ids) {
+  public Map<UUID, String> displayNames(Set<UUID> ids) {
     return accounts.displayNames(ids);
   }
 

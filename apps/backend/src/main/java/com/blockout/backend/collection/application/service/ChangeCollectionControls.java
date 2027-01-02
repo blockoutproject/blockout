@@ -40,9 +40,7 @@ public class ChangeCollectionControls {
    */
   @Transactional
   public ControlView setActivity(UUID accountId, UUID id, boolean enabled) {
-    store.lockRuntime();
-    UUID seasonId = store.controlSeason(id);
-    CollectionSeasonView season = seasonId == null ? null : seasons.lockCollectionState(seasonId);
+    CollectionSeasonView season = lockRuntimeAndSeason(id);
     Control control = store.lockControl(id);
     authorization.require(accountId, Permission.MANAGE_COLLECTION);
     CollectionLifecycle.requireOpen(season);
@@ -73,9 +71,7 @@ public class ChangeCollectionControls {
    */
   @Transactional
   public RequestOutcome request(UUID accountId, UUID id) {
-    store.lockRuntime();
-    UUID seasonId = store.controlSeason(id);
-    CollectionSeasonView season = seasonId == null ? null : seasons.lockCollectionState(seasonId);
+    CollectionSeasonView season = lockRuntimeAndSeason(id);
     Control control = store.lockControl(id);
     authorization.require(accountId, Permission.MANAGE_COLLECTION);
     CollectionLifecycle.requireOpen(season);
@@ -104,6 +100,13 @@ public class ChangeCollectionControls {
    * @param running whether this request returned already running work instead of pending intent
    */
   public record RequestOutcome(ControlView view, boolean running) {}
+
+  /** Resolve ownership without loading mutable control state before its lock. */
+  private CollectionSeasonView lockRuntimeAndSeason(UUID id) {
+    store.lockRuntime();
+    UUID seasonId = store.controlScope(id).seasonId();
+    return seasonId == null ? null : seasons.lockCollectionState(seasonId);
+  }
 
   /**
    * Keeps the ordinary control unavailable for a provider with only historical references.

@@ -21,31 +21,34 @@ public class JpaAccessSettingsStore implements AccessSettingsStore {
   /** {@inheritDoc} */
   @Override
   public MaintenanceSettings maintenance() {
-    return maintenance(row("maintenance"));
+    AccessSettingsEntity entity = row("maintenance");
+    return maintenance(entity.getActive(), entity.getMessage(), entity.getImageUrl());
   }
 
   /** {@inheritDoc} */
   @Override
   public ApplicationVersionSettings versions() {
-    return versions(row("versions"));
-  }
-
-  /** {@inheritDoc} */
-  @Override
-  @Transactional(propagation = Propagation.MANDATORY)
-  public MaintenanceSettings saveMaintenance(MaintenanceSettings settings) {
-    AccessSettingsEntity entity = row("maintenance");
-    entity.maintenance(settings);
-    return maintenance(entity);
-  }
-
-  /** {@inheritDoc} */
-  @Override
-  @Transactional(propagation = Propagation.MANDATORY)
-  public ApplicationVersionSettings saveVersions(ApplicationVersionSettings settings) {
     AccessSettingsEntity entity = row("versions");
-    entity.versions(settings);
-    return versions(entity);
+    return versions(
+        entity.getIosMinimumVersion(),
+        entity.getIosStoreUrl(),
+        entity.getAndroidMinimumVersion(),
+        entity.getAndroidStoreUrl(),
+        entity.getMessage());
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  @Transactional(propagation = Propagation.MANDATORY)
+  public void saveMaintenance(MaintenanceSettings settings) {
+    row("maintenance").maintenance(settings);
+  }
+
+  /** {@inheritDoc} */
+  @Override
+  @Transactional(propagation = Propagation.MANDATORY)
+  public void saveVersions(ApplicationVersionSettings settings) {
+    row("versions").versions(settings);
   }
 
   /** {@inheritDoc} */
@@ -74,17 +77,6 @@ public class JpaAccessSettingsStore implements AccessSettingsStore {
   }
 
   /**
-   * Validates persisted maintenance rather than manufacturing inactive defaults.
-   *
-   * @param entity current managed maintenance row
-   * @return valid immutable stored maintenance
-   * @throws AccessSettingsUnavailableException for invalid persisted state
-   */
-  private static MaintenanceSettings maintenance(AccessSettingsEntity entity) {
-    return maintenance(entity.getActive(), entity.getMessage(), entity.getImageUrl());
-  }
-
-  /**
    * Validates the same stored maintenance facts from entity and complete snapshot reads.
    *
    * @param active required stored activation state
@@ -102,22 +94,6 @@ public class JpaAccessSettingsStore implements AccessSettingsStore {
     } catch (IllegalArgumentException invalid) {
       throw new AccessSettingsUnavailableException(invalid);
     }
-  }
-
-  /**
-   * Validates both stored platforms and their optional shared message as a whole.
-   *
-   * @param entity current managed versions row
-   * @return complete valid immutable versions group
-   * @throws AccessSettingsUnavailableException for invalid persisted state
-   */
-  private static ApplicationVersionSettings versions(AccessSettingsEntity entity) {
-    return versions(
-        entity.getIosMinimumVersion(),
-        entity.getIosStoreUrl(),
-        entity.getAndroidMinimumVersion(),
-        entity.getAndroidStoreUrl(),
-        entity.getMessage());
   }
 
   /**

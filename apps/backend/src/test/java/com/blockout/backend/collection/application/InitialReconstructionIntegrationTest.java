@@ -234,7 +234,7 @@ class InitialReconstructionIntegrationTest {
             sql.queryForObject(
                 "SELECT COUNT(*) FROM sporting_match WHERE pool_id=?", Long.class, pool))
         .isEqualTo(1);
-    assertThat(reconstruction.coverage(OPERATOR, source.seasonId(), 0, 200).items())
+    assertThat(reconstruction.report(OPERATOR, source.seasonId(), 0, 200).coverage().items())
         .anySatisfy(
             item -> {
               assertThat(item.scopeId()).isEqualTo(pool);
@@ -283,7 +283,7 @@ class InitialReconstructionIntegrationTest {
     // Then
     assertThatThrownBy(() -> request(source, Set.of()))
         .isInstanceOf(CollectionConflictException.class);
-    assertThat(reconstruction.coverage(OPERATOR, source.seasonId(), 0, 200).items())
+    assertThat(reconstruction.report(OPERATOR, source.seasonId(), 0, 200).coverage().items())
         .anySatisfy(
             item -> {
               assertThat(item.sourceBindingId()).isEqualTo(source.id());
@@ -324,7 +324,7 @@ class InitialReconstructionIntegrationTest {
             categorized ? URI.create("urn:blockout:acquisition:technical") : null));
 
     // Then
-    assertThat(reconstruction.coverage(OPERATOR, source.seasonId(), 0, 200).items())
+    assertThat(reconstruction.report(OPERATOR, source.seasonId(), 0, 200).coverage().items())
         .singleElement()
         .satisfies(row -> assertThat(row.status()).isEqualTo(InitialCoverage.Status.UNAVAILABLE));
   }
@@ -492,7 +492,7 @@ class InitialReconstructionIntegrationTest {
         .isInstanceOf(CollectionConflictException.class);
     assertThatThrownBy(() -> request(source, Set.of(pool)))
         .isInstanceOf(CollectionConflictException.class);
-    assertThat(reconstruction.coverage(OPERATOR, source.seasonId(), 0, 200).items())
+    assertThat(reconstruction.report(OPERATOR, source.seasonId(), 0, 200).coverage().items())
         .anySatisfy(
             row -> {
               assertThat(row.scopeId()).isEqualTo(team);
@@ -702,7 +702,7 @@ class InitialReconstructionIntegrationTest {
     // Then
     assertThat(selected.items())
         .allSatisfy(item -> assertThat(item.target().scopeId()).isEqualTo(first));
-    assertThat(reconstruction.coverage(OPERATOR, source.seasonId(), 0, 200).items())
+    assertThat(reconstruction.report(OPERATOR, source.seasonId(), 0, 200).coverage().items())
         .anySatisfy(
             item -> {
               assertThat(item.scopeId()).isEqualTo(second);
@@ -777,7 +777,8 @@ class InitialReconstructionIntegrationTest {
 
     // When
     runtime.register(work.current().revision(), replacement);
-    InitialCoverage.Page report = reconstruction.coverage(OPERATOR, source.seasonId(), 0, 200);
+    InitialCoverage.Page report =
+        reconstruction.report(OPERATOR, source.seasonId(), 0, 200).coverage();
 
     // Then
     assertThat(report.items())
@@ -836,7 +837,7 @@ class InitialReconstructionIntegrationTest {
     assertThatThrownBy(() -> results.complete(cycle.id(), endedAt))
         .isInstanceOf(CollectionConflictException.class);
     List<InitialCoverage> coverage =
-        reconstruction.coverage(OPERATOR, source.seasonId(), 0, 200).items();
+        reconstruction.report(OPERATOR, source.seasonId(), 0, 200).coverage().items();
     assertThat(coverage)
         .filteredOn(row -> row.status() == InitialCoverage.Status.OBTAINED)
         .singleElement()
@@ -899,7 +900,8 @@ class InitialReconstructionIntegrationTest {
             1,
             null));
     results.complete(first.id(), NOW.plusSeconds(60));
-    InitialCoverage.Page before = reconstruction.coverage(OPERATOR, source.seasonId(), 0, 200);
+    InitialCoverage.Page before =
+        reconstruction.report(OPERATOR, source.seasonId(), 0, 200).coverage();
     CollectionSeasonView season = seasonReads.collectionState(source.seasonId());
     URI officialUrl = URI.create(configuration.source(OPERATOR, source.id()).acceptedUrl());
     officialSources.observe(
@@ -946,7 +948,8 @@ class InitialReconstructionIntegrationTest {
     results.complete(periodic.id(), periodicTick.plusSeconds(60));
 
     // Then
-    assertThat(reconstruction.coverage(OPERATOR, source.seasonId(), 0, 200)).isEqualTo(before);
+    assertThat(reconstruction.report(OPERATOR, source.seasonId(), 0, 200).coverage())
+        .isEqualTo(before);
   }
 
   @Test
@@ -975,7 +978,8 @@ class InitialReconstructionIntegrationTest {
             CollectionOutcomeEnum.SUCCESS,
             1,
             1L));
-    InitialCoverage.Page before = reconstruction.coverage(OPERATOR, source.seasonId(), 0, 200);
+    InitialCoverage.Page before =
+        reconstruction.report(OPERATOR, source.seasonId(), 0, 200).coverage();
 
     // When
     CollectionState.Admission repeated = admission.admit(command);
@@ -983,7 +987,8 @@ class InitialReconstructionIntegrationTest {
     // Then
     assertThat(repeated.created()).isFalse();
     assertThat(repeated.cycle()).isEqualTo(work.get(original.id()));
-    assertThat(reconstruction.coverage(OPERATOR, source.seasonId(), 0, 200)).isEqualTo(before);
+    assertThat(reconstruction.report(OPERATOR, source.seasonId(), 0, 200).coverage())
+        .isEqualTo(before);
   }
 
   @Test
@@ -1235,7 +1240,7 @@ class InitialReconstructionIntegrationTest {
     Source source = qualified(2023, "ABCCS");
     UUID pool = pool(source, "P1");
     Cycle cycle = admit(request(source, Set.of()));
-    assertThat(reconstruction.coverage(OPERATOR, source.seasonId(), 0, 200).items())
+    assertThat(reconstruction.report(OPERATOR, source.seasonId(), 0, 200).coverage().items())
         .allSatisfy(row -> assertThat(row.status()).isEqualTo(InitialCoverage.Status.REQUESTED));
 
     // When: contradictory observations reject only their native encounter, not its neighbor.
@@ -1288,7 +1293,7 @@ class InitialReconstructionIntegrationTest {
                 String.class,
                 pool))
         .isEqualTo("PARTIAL");
-    assertThat(reconstruction.coverage(OPERATOR, source.seasonId(), 0, 200).items())
+    assertThat(reconstruction.report(OPERATOR, source.seasonId(), 0, 200).coverage().items())
         .filteredOn(
             row -> row.scopeId().equals(pool) && row.stage() == CollectionStageEnum.CALENDAR)
         .satisfiesExactlyInAnyOrder(

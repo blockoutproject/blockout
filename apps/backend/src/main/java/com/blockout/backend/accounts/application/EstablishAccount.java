@@ -25,52 +25,26 @@ public class EstablishAccount {
   private final PlatformTransactionManager transactions;
 
   /**
-   * Establishes the exact validated principal after explicit login or targeted retry. Creation is
-   * attempted once; a concurrent principal winner is read only after the rejected insert rolls
-   * back.
-   *
-   * @param issuer exact validated issuer
-   * @param subject exact validated subject
-   * @return current original-account projection after commit and creation outcome
-   * @throws ProviderEmailUnavailableException when creation lacks a usable provider address
-   * @throws AccountUnavailableException for an unavailable provider or an erased original UUID
-   */
-  @Transactional(propagation = Propagation.NOT_SUPPORTED)
-  public Outcome establish(String issuer, String subject) {
-    return establish(issuer, subject, null);
-  }
-
-  /**
    * Establishes the admitted principal while retaining any personal bypass lifecycle. Erasure or
    * replacement of that lifecycle before capture refuses the request before provider I/O; it never
-   * becomes creation.
+   * becomes creation. Creation is attempted once. A concurrent winner is read only after the
+   * rejected insert rolls back. An existing account retains its email during a provider outage.
    *
    * @param context validated principal and optional original lifecycle admitted by F12
    * @return current original-account projection after its email commit and creation outcome
-   * @throws AccountUnavailableException if an admitted original disappears or is replaced
-   * @throws ProviderEmailUnavailableException when ordinary creation lacks a usable address
+   * @throws AccountUnavailableException if the original account disappears or is replaced, or if
+   *     the provider is unavailable when creation is required
+   * @throws ProviderEmailUnavailableException if the provider returns no usable email for creation
    */
   @Transactional(propagation = Propagation.NOT_SUPPORTED)
   public Outcome establish(AccountContext context) {
-    return establish(context.issuer(), context.subject(), context.admittedAccount().orElse(null));
-  }
-
-  /**
-   * Captures the account once, retaining any admission constraint through the existing commit path.
-   *
-   * @param issuer exact validated issuer
-   * @param subject exact validated subject
-   * @param admittedAccount required bypass lifecycle, or null for ordinary explicit establishment
-   * @return current original-account projection after commit and creation outcome
-   * @throws AccountUnavailableException when an admitted original is absent or replaced
-   * @throws ProviderEmailUnavailableException when unconstrained creation lacks a usable address
-   */
-  private Outcome establish(String issuer, String subject, UUID admittedAccount) {
+    String issuer = context.issuer();
+    String subject = context.subject();
     TransactionTemplate capture = new TransactionTemplate(transactions);
     capture.setReadOnly(true);
     Optional<UUID> original =
         capture.execute(status -> accounts.findIdByPrincipal(issuer, subject));
-    if (admittedAccount != null && original.filter(admittedAccount::equals).isEmpty()) {
+    if (context.admittedAccount().isPresent() && !context.admittedAccount().equals(original)) {
       throw new AccountUnavailableException();
     }
     String email;
@@ -125,7 +99,7 @@ public class EstablishAccount {
       Account account =
           accounts
               .synchronize(current.orElseThrow(), email)
-              .orElseThrow(() -> new AccountUnavailableException());
+              .orElseThrow(AccountUnavailableException::new);
       return new Committed(account.id(), false);
     }
     if (providerUnavailable) {

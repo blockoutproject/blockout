@@ -6,7 +6,7 @@ import com.blockout.backend.sporting.application.model.SportingViews.CollectionS
 
 /** Admission and preparation eligibility of a canonical season; admitted completion is separate. */
 @lombok.NoArgsConstructor(access = lombok.AccessLevel.PRIVATE)
-public class CollectionLifecycle {
+final class CollectionLifecycle {
 
   static boolean activeOrSeasonless(CollectionSeasonView season) {
     return season == null || season.collectionState() == CollectionSeasonStateEnum.ACTIVE;

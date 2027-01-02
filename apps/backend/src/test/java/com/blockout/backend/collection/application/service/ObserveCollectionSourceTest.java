@@ -40,7 +40,8 @@ class ObserveCollectionSourceTest {
   private final org.springframework.context.ApplicationEventPublisher events =
       mock(org.springframework.context.ApplicationEventPublisher.class);
   private final ObserveCollectionSource service =
-      new ObserveCollectionSource(store, runtimes, seasons, events);
+      new ObserveCollectionSource(
+          store, new ChangeCollectionSourceState(store), runtimes, seasons, events);
 
   @Test
   @DisplayName("Official discovery preserves a different reference reserved for historical import")

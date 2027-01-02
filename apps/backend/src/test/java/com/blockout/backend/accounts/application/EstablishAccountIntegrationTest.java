@@ -48,6 +48,8 @@ import org.springframework.transaction.support.TransactionTemplate;
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 class EstablishAccountIntegrationTest {
   private static final String ISSUER = "https://identity.example.invalid/";
+  private static final AccountContext PRINCIPAL =
+      new AccountContext(ISSUER, "auth0|one", Optional.empty());
   @Autowired private EstablishAccount establishment;
   @Autowired private ChangeAccountProfile profileChanges;
   @MockitoSpyBean private AccountStore accounts;
@@ -79,9 +81,9 @@ class EstablishAccountIntegrationTest {
     // When
     try (ExecutorService workers = Executors.newFixedThreadPool(2)) {
       Future<EstablishAccount.Outcome> first =
-          workers.submit(() -> establishment.establish(ISSUER, "auth0|one"));
+          workers.submit(() -> establishment.establish(PRINCIPAL));
       Future<EstablishAccount.Outcome> second =
-          workers.submit(() -> establishment.establish(ISSUER, "auth0|one"));
+          workers.submit(() -> establishment.establish(PRINCIPAL));
       List<EstablishAccount.Outcome> outcomes =
           List.of(first.get(15, TimeUnit.SECONDS), second.get(15, TimeUnit.SECONDS));
 
@@ -124,7 +126,7 @@ class EstablishAccountIntegrationTest {
         .synchronize(any(UUID.class), eq("updated@example.invalid"));
 
     // When
-    EstablishAccount.Outcome result = establishment.establish(ISSUER, "auth0|one");
+    EstablishAccount.Outcome result = establishment.establish(PRINCIPAL);
 
     // Then
     assertThat(result.created()).isFalse();
@@ -141,8 +143,12 @@ class EstablishAccountIntegrationTest {
     when(provider.readEmail(anyString(), anyString())).thenReturn("shared@example.invalid");
 
     // When
-    Account first = establishment.establish(ISSUER, "auth0|one").view().account();
-    Account second = establishment.establish(ISSUER, "auth0|One").view().account();
+    Account first = establishment.establish(PRINCIPAL).view().account();
+    Account second =
+        establishment
+            .establish(new AccountContext(ISSUER, "auth0|One", Optional.empty()))
+            .view()
+            .account();
 
     // Then
     assertThat(first.id()).isNotEqualTo(second.id());
@@ -179,7 +185,7 @@ class EstablishAccountIntegrationTest {
         .create(eq(ISSUER), eq("auth0|one"), anyString(), anyString());
 
     // When / Then
-    assertThatThrownBy(() -> establishment.establish(ISSUER, "auth0|one"))
+    assertThatThrownBy(() -> establishment.establish(PRINCIPAL))
         .isInstanceOf(AccountUnavailableException.class);
     assertThat(accounts.findByPrincipal(ISSUER, "auth0|one")).isEmpty();
     assertThat(accounts.findById(competitor)).isPresent();
@@ -193,7 +199,7 @@ class EstablishAccountIntegrationTest {
     when(provider.readEmail(ISSUER, "auth0|one")).thenReturn(null);
 
     // When / Then
-    assertThatThrownBy(() -> establishment.establish(ISSUER, "auth0|one"))
+    assertThatThrownBy(() -> establishment.establish(PRINCIPAL))
         .isInstanceOf(ProviderEmailUnavailableException.class);
     assertThat(accounts.findByPrincipal(ISSUER, "auth0|one")).isEmpty();
   }
@@ -213,7 +219,7 @@ class EstablishAccountIntegrationTest {
             });
 
     // When
-    EstablishAccount.Outcome result = establishment.establish(ISSUER, "auth0|one");
+    EstablishAccount.Outcome result = establishment.establish(PRINCIPAL);
 
     // Then
     assertThat(result.created()).isFalse();
@@ -263,7 +269,7 @@ class EstablishAccountIntegrationTest {
     when(provider.readEmail(ISSUER, "auth0|one")).thenReturn("current@example.invalid");
 
     // When
-    ReadAccount.View view = establishment.establish(ISSUER, "auth0|one").view();
+    ReadAccount.View view = establishment.establish(PRINCIPAL).view();
 
     // Then
     assertThat(view.account().id()).isEqualTo(original.id());
@@ -307,7 +313,7 @@ class EstablishAccountIntegrationTest {
         .findById(original.id());
 
     // When / Then
-    assertThatThrownBy(() -> establishment.establish(ISSUER, "auth0|one"))
+    assertThatThrownBy(() -> establishment.establish(PRINCIPAL))
         .isInstanceOf(AccountUnavailableException.class);
     assertThat(
             sql.queryForObject(
@@ -346,7 +352,7 @@ class EstablishAccountIntegrationTest {
             });
 
     // When / Then
-    assertThatThrownBy(() -> establishment.establish(ISSUER, "auth0|one"))
+    assertThatThrownBy(() -> establishment.establish(PRINCIPAL))
         .isInstanceOf(AccountUnavailableException.class);
     assertThat(accounts.findById(original.id())).isEmpty();
     Optional<Account> replacement = accounts.findByPrincipal(ISSUER, "auth0|one");

@@ -12,7 +12,7 @@ import lombok.NoArgsConstructor;
 
 /** Pure settings invariants, independent of persistence and transport coercion. */
 @NoArgsConstructor(access = AccessLevel.PRIVATE)
-public final class AccessSettingsValidation {
+final class AccessSettingsValidation {
   private static final Pattern VERSION =
       Pattern.compile("(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)");
 
@@ -24,7 +24,7 @@ public final class AccessSettingsValidation {
    * @return normalized text, or the allowed absent optional message
    * @throws IllegalArgumentException for missing required or blank text
    */
-  public static String text(String value, boolean required) {
+  static String text(String value, boolean required) {
     if (value == null) {
       if (required) {
         throw new IllegalArgumentException("Missing message");
@@ -44,7 +44,7 @@ public final class AccessSettingsValidation {
    * @param value optional public image URL, or null to remove media
    * @throws IllegalArgumentException for invalid syntax or embedded credentials
    */
-  public static void image(String value) {
+  static void image(String value) {
     if (value == null) {
       return;
     }
@@ -57,7 +57,7 @@ public final class AccessSettingsValidation {
    * @param value optional published minimum; null imposes no threshold
    * @throws IllegalArgumentException for malformed or unsafe components
    */
-  public static void version(String value) {
+  private static void version(String value) {
     if (value == null) {
       return;
     }
@@ -78,7 +78,7 @@ public final class AccessSettingsValidation {
    * @param ios whether this is the Apple platform, otherwise Google Play
    * @throws IllegalArgumentException for a missing required link or invalid destination
    */
-  public static void platform(ApplicationVersionSettings.Platform platform, boolean ios) {
+  static void platform(ApplicationVersionSettings.Platform platform, boolean ios) {
     if (platform == null) {
       throw new IllegalArgumentException("Missing platform");
     }

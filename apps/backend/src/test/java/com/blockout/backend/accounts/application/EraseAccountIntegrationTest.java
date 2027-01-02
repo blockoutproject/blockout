@@ -39,6 +39,7 @@ import java.sql.DriverManager;
 import java.sql.Statement;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
@@ -84,6 +85,8 @@ class EraseAccountIntegrationTest extends ContributionScenario {
   private static final UUID CONNECTION = UUID.fromString("10000000-0000-4000-8000-000000000280");
   private static final UUID INSTALLATION = UUID.fromString("20000000-0000-4000-8000-000000000280");
   private static final String ISSUER = "https://identity.example.invalid/";
+  private static final AccountContext FOLLOWER_CONTEXT =
+      new AccountContext(ISSUER, FOLLOWER.toString(), Optional.empty());
   private static final ProfilePhoto REPLACEMENT = new ProfilePhoto(new byte[] {2}, "image/png");
   @Autowired private EraseAccount erasure;
   @MockitoSpyBean private AccountStore accounts;
@@ -500,8 +503,7 @@ class EraseAccountIntegrationTest extends ContributionScenario {
       try {
         prepared.get(10, TimeUnit.SECONDS);
         erasure.erase(ISSUER, FOLLOWER.toString(), FOLLOWER);
-        UUID replacement =
-            establishment.establish(ISSUER, FOLLOWER.toString()).view().account().id();
+        UUID replacement = establishment.establish(FOLLOWER_CONTEXT).view().account().id();
         // This replacement's actual US2 pixels differ from the original prepared image.
         profiles.change(
             ISSUER,
@@ -566,7 +568,7 @@ class EraseAccountIntegrationTest extends ContributionScenario {
 
     // When
     erasure.erase(ISSUER, FOLLOWER.toString(), FOLLOWER);
-    EstablishAccount.Outcome returned = establishment.establish(ISSUER, FOLLOWER.toString());
+    EstablishAccount.Outcome returned = establishment.establish(FOLLOWER_CONTEXT);
     UUID replacement = returned.view().account().id();
 
     // Then
@@ -691,10 +693,10 @@ class EraseAccountIntegrationTest extends ContributionScenario {
         .thenReturn("replacement@example.invalid");
     try (ExecutorService worker = Executors.newSingleThreadExecutor()) {
       Future<EstablishAccount.Outcome> old =
-          worker.submit(() -> establishment.establish(ISSUER, FOLLOWER.toString()));
+          worker.submit(() -> establishment.establish(FOLLOWER_CONTEXT));
       requested.get(10, TimeUnit.SECONDS);
       erasure.erase(ISSUER, FOLLOWER.toString(), FOLLOWER);
-      ReadAccount.View replacement = establishment.establish(ISSUER, FOLLOWER.toString()).view();
+      ReadAccount.View replacement = establishment.establish(FOLLOWER_CONTEXT).view();
       assertThat(replacement.account().id()).isNotEqualTo(FOLLOWER);
 
       // When

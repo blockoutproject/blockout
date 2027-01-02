@@ -44,8 +44,8 @@ class SubmitModeratedContributionIntegrationTest extends ContributionScenario {
         moderated.submit(AUTHOR, matchId, "0", URI.create("https://youtube.com/moderated"));
 
     // Then
-    assertThat(result.contribution().created()).isTrue();
-    assertThat(result.names().get(AUTHOR)).isEqualTo(erased ? null : "ChangedAfterCommit");
+    assertThat(result.created()).isTrue();
+    assertThat(result.contribution().authorName()).isEqualTo(erased ? null : "ChangedAfterCommit");
     assertThat(count("contribution_version")).isEqualTo(1);
   }
 

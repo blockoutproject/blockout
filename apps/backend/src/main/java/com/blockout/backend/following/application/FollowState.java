@@ -3,7 +3,6 @@ package com.blockout.backend.following.application;
 import com.blockout.backend.accounts.application.AccountAccess;
 import com.blockout.backend.accounts.application.exception.AccountNotFoundException;
 import com.blockout.backend.sporting.application.model.SportingVisibility;
-import com.blockout.backend.sporting.application.model.SportingVisibility.Kind;
 import com.blockout.backend.sporting.application.service.ReadSportingData;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -70,13 +69,8 @@ public class FollowState {
    * @throws FollowUnavailableTargetException when the exact target is unknown or hidden
    */
   private void requireVisibleTarget(FollowContext context) {
-    Kind kind =
-        switch (context.target().type()) {
-          case TEAM -> Kind.TEAM;
-          case POOL -> Kind.POOL;
-        };
     sporting
-        .visibility(kind, context.target().id())
+        .visibility(context.target().type().getSportingKind(), context.target().id())
         .filter(SportingVisibility::viewable)
         .orElseThrow(FollowUnavailableTargetException::new);
   }

@@ -9,6 +9,7 @@ import com.blockout.backend.config.SecurityProperties;
 import jakarta.annotation.PreDestroy;
 import jakarta.validation.Validator;
 import java.net.http.HttpClient;
+import java.util.Optional;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Supplier;
 import okhttp3.OkHttpClient;
@@ -177,21 +178,7 @@ public class Auth0Configuration {
    */
   @Bean
   PrincipalReader auth0PrincipalReader(
-      java.util.Optional<ManagementApi> management,
-      Validator validator,
-      SecurityProperties security) {
-    PrincipalReader reader =
-        management
-            .<PrincipalReader>map(client -> new Auth0PrincipalClient(client, validator))
-            .orElse(
-                (issuer, subject) -> {
-                  throw new AccountUnavailableException();
-                });
-    return (issuer, subject) -> {
-      if (!security.issuer().toString().equals(issuer)) {
-        throw new AccountUnavailableException();
-      }
-      return reader.readEmail(issuer, subject);
-    };
+      Optional<ManagementApi> management, Validator validator, SecurityProperties security) {
+    return new Auth0PrincipalClient(management, validator, security.issuer().toString());
   }
 }

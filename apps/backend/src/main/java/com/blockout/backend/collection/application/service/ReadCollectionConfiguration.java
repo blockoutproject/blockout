@@ -28,11 +28,9 @@ import java.time.Instant;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.UUID;
 import java.util.function.Function;
 import java.util.stream.Collectors;
-import java.util.stream.Stream;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -86,14 +84,7 @@ public class ReadCollectionConfiguration {
       seasonReads.collectionState(seasonId);
     }
     List<Control> controls = store.controls(seasonId);
-    Map<UUID, Cycle> cycles =
-        store.cycles(
-            controls.stream()
-                .flatMap(
-                    control -> Stream.of(control.currentCycleId(), control.currentFastCycleId()))
-                .filter(Objects::nonNull)
-                .distinct()
-                .toList());
+    Map<UUID, Cycle> cycles = store.cycles(Control.currentCycleIds(controls));
     return controls.stream()
         .sorted(
             Comparator.comparing((Control control) -> control.family().getValue())

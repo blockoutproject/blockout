@@ -9,6 +9,7 @@ import com.blockout.backend.accounts.application.exception.AccountUnavailableExc
 import jakarta.validation.Validator;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
+import java.util.Optional;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.security.oauth2.core.OAuth2AuthorizationException;
@@ -16,13 +17,18 @@ import org.springframework.security.oauth2.core.OAuth2AuthorizationException;
 /** Official Management SDK adapter; requests only exact-principal evidence, never name or photo. */
 @Slf4j
 @RequiredArgsConstructor
-public class Auth0PrincipalClient implements PrincipalReader {
-  private final ManagementApi client;
+class Auth0PrincipalClient implements PrincipalReader {
+  private final Optional<ManagementApi> management;
   private final Validator validator;
+  private final String expectedIssuer;
 
   /** {@inheritDoc} */
   @Override
   public String readEmail(String issuer, String subject) {
+    if (!expectedIssuer.equals(issuer)) {
+      throw new AccountUnavailableException();
+    }
+    ManagementApi client = management.orElseThrow(AccountUnavailableException::new);
     try {
       GetUserResponseContent principal =
           client

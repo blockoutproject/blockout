@@ -4,7 +4,7 @@ import com.blockout.backend.collection.application.exception.CollectionConflictE
 
 /** Safe wire revision bounds and stale collector protocol decisions. */
 @lombok.NoArgsConstructor(access = lombok.AccessLevel.PRIVATE)
-public class CollectionRevision {
+final class CollectionRevision {
   static final long MAX_SAFE_INTEGER = 9_007_199_254_740_991L;
 
   /**

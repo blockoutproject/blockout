@@ -26,7 +26,6 @@ public class JpaInboxReadStore implements InboxReadStore {
   private static final Sort ORDER = Sort.by(Sort.Order.desc("createdAt"), Sort.Order.desc("id"));
   private final NotificationRepository notifications;
   private final ConsultationMatchSelection sporting;
-  private final NotificationPersistenceMapper mapper;
 
   /** {@inheritDoc} */
   @Override
@@ -35,14 +34,14 @@ public class JpaInboxReadStore implements InboxReadStore {
         after == null
             ? ScrollPosition.keyset()
             : ScrollPosition.forward(Map.of("createdAt", after.createdAt(), "id", after.id()));
-    Window<NotificationRow> window =
+    Window<Snapshot> window =
         notifications.findBy(
             current(owner, now),
-            q -> q.as(NotificationRow.class).sortBy(ORDER).limit(20).scroll(position));
-    List<NotificationRow> rows = window.getContent();
+            q -> q.as(Snapshot.class).sortBy(ORDER).limit(20).scroll(position));
+    List<Snapshot> rows = window.getContent();
     Continuation next =
         window.hasNext() ? new Continuation(rows.getLast().createdAt(), rows.getLast().id()) : null;
-    return new Selection(rows.stream().map(mapper::toSnapshot).toList(), next);
+    return new Selection(rows, next);
   }
 
   /** {@inheritDoc} */
@@ -50,9 +49,7 @@ public class JpaInboxReadStore implements InboxReadStore {
   public Optional<Snapshot> member(NotificationContext owner, UUID id, Instant now) {
     Specification<NotificationEntity> selected =
         current(owner, now).and((root, query, builder) -> builder.equal(root.get("id"), id));
-    return notifications
-        .findBy(selected, q -> q.as(NotificationRow.class).one())
-        .map(mapper::toSnapshot);
+    return notifications.findBy(selected, q -> q.as(Snapshot.class).one());
   }
 
   /** {@inheritDoc} */

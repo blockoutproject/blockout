@@ -14,6 +14,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 import com.blockout.backend.access.domain.Permission;
 import com.blockout.backend.accounts.application.AccountAccess;
+import com.blockout.backend.accounts.application.AccountContext;
 import com.blockout.backend.accounts.application.EraseAccount;
 import com.blockout.backend.accounts.application.EstablishAccount;
 import com.blockout.backend.accounts.application.PrincipalReader;
@@ -38,6 +39,7 @@ import com.blockout.backend.testsupport.PostgresTestDatabase;
 import java.net.URI;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
@@ -271,7 +273,8 @@ class DirectAuthorizationIntegrationTest extends ContributionScenario {
           .isInstanceOfAny(AccessDeniedException.class, AccountNotFoundException.class);
     }
     // When
-    EstablishAccount.Outcome replacement = establishment.establish(ISSUER, OTHER.toString());
+    EstablishAccount.Outcome replacement =
+        establishment.establish(new AccountContext(ISSUER, OTHER.toString(), Optional.empty()));
     UUID replacementId = replacement.view().account().id();
 
     // Then
@@ -308,7 +311,12 @@ class DirectAuthorizationIntegrationTest extends ContributionScenario {
   void acceptsNewOrdinaryAccount() {
     // Given
     when(principal.readEmail(ISSUER, "auth0|new-287")).thenReturn("new@example.invalid");
-    UUID account = establishment.establish(ISSUER, "auth0|new-287").view().account().id();
+    UUID account =
+        establishment
+            .establish(new AccountContext(ISSUER, "auth0|new-287", Optional.empty()))
+            .view()
+            .account()
+            .id();
 
     // When
     SubmitContribution.Outcome published =
