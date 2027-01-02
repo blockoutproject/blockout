@@ -5,7 +5,6 @@ jest.mock("expo-file-system", () => ({
   File: jest.fn(),
   Paths: { cache: "file:///cache" },
 }));
-jest.mock("@sentry/react-native", () => ({ captureException: jest.fn() }));
 
 const original = {
   size: 2048,
@@ -17,7 +16,6 @@ const owned = { exists: true, delete: jest.fn() };
 const asset = { uri: "file:///selected.png", width: 1200, height: 800 };
 
 beforeEach(() => {
-  jest.clearAllMocks();
   original.size = 2048;
   original.type = "image/png";
   original.copy.mockResolvedValue(undefined);

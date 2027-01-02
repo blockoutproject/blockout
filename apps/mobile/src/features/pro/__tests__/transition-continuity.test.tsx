@@ -9,7 +9,7 @@ import {
 } from "@testing-library/react-native";
 import { router } from "expo-router";
 import { getMockContext, renderRouter } from "expo-router/testing-library";
-import { useEffect, type ComponentProps, type ComponentType } from "react";
+import { useEffect, type ComponentProps } from "react";
 import type RevenueCatUI from "react-native-purchases-ui";
 import OrdinaryLayout from "@/app/(ordinary)/_layout";
 import SignInRoute from "@/app/(recovery)/sign-in";
@@ -17,32 +17,26 @@ import { applicationAccessResponse } from "@/shared/api/test-support/application
 import { useAccountSession } from "@/features/accounts/current-account";
 import { useCurrentAccount } from "@/features/accounts/api/use-current-account";
 import type { AccountResponse } from "../../../../.generated/schemas/index.zod";
-import type { CustomerInfo } from "react-native-purchases";
 import { accountResponse } from "@/features/accounts/test-support/account-response";
 import {
   credentialsFor,
   mockAuth0,
 } from "@/features/accounts/test-support/native-auth0";
 import { nativeAdvertising } from "@/features/advertising/test-support/native-privacy";
-import { usePro } from "../../pro";
-import * as proSessionModule from "../../pro/pro-session";
+import { usePro } from "..";
+import * as proSessionModule from "../pro-session";
 import {
-  customerInfo,
-  entitlement,
-} from "../../pro/test-support/customer-info";
-import { mockPurchases } from "../../pro/test-support/native-purchases";
-import { defaultOffering } from "../../pro/test-support/offering";
+  activeCustomerInfo,
+  inactiveCustomerInfo,
+} from "../test-support/customer-info";
+import {
+  mockPurchases,
+  preparePurchases,
+} from "../test-support/native-purchases";
+import { defaultOffering } from "../test-support/offering";
 import { completeDiscovery } from "@/features/onboarding/discovery-state";
 
-jest.mock("@sentry/react-native", () => ({
-  init: jest.fn(),
-  captureException: jest.fn(),
-  wrap: (component: ComponentType) => component,
-}));
 jest.mock("expo-application", () => ({ nativeApplicationVersion: "2.9.0" }));
-jest.mock("react-native-keyboard-controller", () =>
-  jest.requireActual("react-native-keyboard-controller/jest"),
-);
 jest.mock("expo-constants", () => {
   const actual = jest.requireActual("expo-constants");
   return {
@@ -64,22 +58,6 @@ jest.mock("expo-constants", () => {
     },
   };
 });
-jest.mock("@react-native-async-storage/async-storage", () =>
-  jest.requireActual(
-    "@react-native-async-storage/async-storage/jest/async-storage-mock",
-  ),
-);
-jest.mock("react-native-auth0", () => {
-  jest.requireActual("react-native").NativeModules.A0Auth0 = jest.requireActual(
-    "@/features/accounts/test-support/native-auth0",
-  ).mockAuth0;
-  return jest.requireActual("react-native-auth0");
-});
-jest.mock("react-native-purchases", () => ({
-  __esModule: true,
-  default: jest.requireActual("../../pro/test-support/native-purchases")
-    .mockPurchases,
-}));
 jest.mock("react-native-purchases-ui", () => {
   const { Text } = jest.requireActual("react-native");
   return {
@@ -159,29 +137,12 @@ beforeEach(async () => {
       mockAuth0.getCredentials.mockResolvedValue(credentials);
     });
   mockAuth0.webAuthLogout.mockReset().mockResolvedValue();
-  const inactive = customerInfo({
-    active: {},
-    all: {},
-    verification: mockPurchases.VERIFICATION_RESULT.NOT_REQUESTED,
-  });
-  let configured = false;
-  mockPurchases.configure.mockReset().mockImplementation(() => {
-    configured = true;
-  });
-  mockPurchases.isConfigured
-    .mockReset()
-    .mockImplementation(async () => configured);
-  mockPurchases.isAnonymous.mockReset().mockResolvedValue(false);
-  mockPurchases.logIn
-    .mockReset()
-    .mockResolvedValue({ customerInfo: inactive, created: false });
-  mockPurchases.logOut.mockReset().mockResolvedValue(inactive);
-  mockPurchases.getCustomerInfo.mockReset().mockResolvedValue(inactive);
+  const inactive = inactiveCustomerInfo();
+  preparePurchases(inactive);
   mockPurchases.restorePurchases.mockReset().mockResolvedValue(inactive);
   mockPurchases.getOfferings
     .mockReset()
     .mockResolvedValue({ current: null, all: { default: defaultOffering } });
-  nativeAdvertising.AdsConsent.requestInfoUpdate.mockClear();
   mockFetch.mockReset().mockImplementation(async (url, options) => {
     if (String(url).endsWith("/application-access")) {
       return Response.json(applicationAccessResponse());
@@ -271,18 +232,6 @@ function prepareLogin(subject: string) {
   });
 }
 
-/** Creates explicit native evidence; dates, cache and store ownership remain SDK responsibilities. */
-function rights(
-  store: "APP_STORE" | "PLAY_STORE" | "PROMOTIONAL",
-): CustomerInfo {
-  const active = { "Blockout Pro": entitlement({ store }) };
-  return customerInfo({
-    active,
-    all: active,
-    verification: mockPurchases.VERIFICATION_RESULT.NOT_REQUESTED,
-  });
-}
-
 it.each(["APP_STORE", "PLAY_STORE", "PROMOTIONAL"] as const)(
   "reads current %s rights for the new business UUID after explicit sign-in without restoration",
   async (store) => {
@@ -290,7 +239,7 @@ it.each(["APP_STORE", "PLAY_STORE", "PROMOTIONAL"] as const)(
     prepareLogin("google-oauth2|retained");
     // A historical RevenueCat reference does not select the SDK's current customer.
     const current = {
-      ...rights(store),
+      ...activeCustomerInfo({ store }),
       originalAppUserId: "auth0|historical-customer",
     };
     mockPurchases.getCustomerInfo.mockResolvedValue(current);
@@ -326,7 +275,9 @@ it("shows established Pro rights when Profile opens without another SDK read", a
   mockAuth0.getCredentials.mockResolvedValue(
     credentialsFor("auth0|current-pro-profile"),
   );
-  mockPurchases.getCustomerInfo.mockResolvedValue(rights("PROMOTIONAL"));
+  mockPurchases.getCustomerInfo.mockResolvedValue(
+    activeCustomerInfo({ store: "PROMOTIONAL" }),
+  );
   await openInstallation();
   await waitFor(() => {
     expect(owners.session.subject).toBe("auth0|current-pro-profile");
@@ -346,7 +297,9 @@ it("shows established Pro rights when Profile opens without another SDK read", a
 it("keeps two unlinked principals with equal emails in distinct account and entitlement lifetimes", async () => {
   // Given
   prepareLogin("google-oauth2|a");
-  mockPurchases.getCustomerInfo.mockResolvedValue(rights("PROMOTIONAL"));
+  mockPurchases.getCustomerInfo.mockResolvedValue(
+    activeCustomerInfo({ store: "PROMOTIONAL" }),
+  );
   const user = userEvent.setup();
   await openInstallation("/sign-in?returnTo=%2Fprofile");
   await user.press(await screen.findByRole("button", { name: "Se connecter" }));
@@ -362,11 +315,7 @@ it("keeps two unlinked principals with equal emails in distinct account and enti
     username: "Separate_profile",
     email: "shared@example.invalid",
   });
-  const inactive = customerInfo({
-    active: {},
-    all: {},
-    verification: mockPurchases.VERIFICATION_RESULT.NOT_REQUESTED,
-  });
+  const inactive = inactiveCustomerInfo();
   mockPurchases.logIn.mockResolvedValue({
     customerInfo: inactive,
     created: false,
@@ -482,7 +431,9 @@ it.each(["APP_STORE", "PLAY_STORE"] as const)(
   async (store) => {
     // Given
     prepareLogin("google-oauth2|surviving");
-    mockPurchases.getCustomerInfo.mockResolvedValue(rights("PROMOTIONAL"));
+    mockPurchases.getCustomerInfo.mockResolvedValue(
+      activeCustomerInfo({ store: "PROMOTIONAL" }),
+    );
     mockAccount.permissions.manageMaintenance = true;
     const user = userEvent.setup();
     await openInstallation("/sign-in?returnTo=%2Fprofile");
@@ -507,11 +458,7 @@ it.each(["APP_STORE", "PLAY_STORE"] as const)(
       username: "Recreated_profile",
       email: "shared@example.invalid",
     });
-    const inactive = customerInfo({
-      active: {},
-      all: {},
-      verification: mockPurchases.VERIFICATION_RESULT.NOT_REQUESTED,
-    });
+    const inactive = inactiveCustomerInfo();
     mockPurchases.logIn.mockResolvedValue({
       customerInfo: inactive,
       created: false,
@@ -538,7 +485,7 @@ it.each(["APP_STORE", "PLAY_STORE"] as const)(
     // When
     await user.press(screen.getByRole("button", { name: "Blockout Pro" }));
     await screen.findByText("Native store offer");
-    const paid = rights(store);
+    const paid = activeCustomerInfo({ store });
     await act(() => mockPaywall.onRestoreCompleted?.({ customerInfo: paid }));
 
     // Then
@@ -599,11 +546,7 @@ it("consumes an empty native restore without activating Pro or announcing expiry
   await screen.findByText("Fresh_profile");
   await user.press(screen.getByRole("button", { name: "Blockout Pro" }));
   await screen.findByText("Native store offer");
-  const inactive = customerInfo({
-    active: {},
-    all: {},
-    verification: mockPurchases.VERIFICATION_RESULT.NOT_REQUESTED,
-  });
+  const inactive = inactiveCustomerInfo();
   const reads = mockPurchases.getCustomerInfo.mock.calls.length;
 
   // When

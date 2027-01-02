@@ -21,7 +21,6 @@ import {
 } from "../forms/announcement-images";
 import type { AnnouncementValues } from "../forms/announcement-values";
 
-jest.mock("@sentry/react-native", () => ({ captureException: jest.fn() }));
 jest.mock("expo-image-picker", () => ({
   ...jest.requireActual("expo-image-picker"),
   ...jest.requireActual("@/features/support/test-support/native-images").picker,

@@ -1,9 +1,5 @@
-import { useLayoutEffect, type PropsWithChildren } from "react";
-import {
-  QueryClientProvider,
-  useQueryClient,
-  useQuery,
-} from "@tanstack/react-query";
+import { type PropsWithChildren } from "react";
+import { useQuery } from "@tanstack/react-query";
 import {
   act,
   cleanup,
@@ -26,12 +22,9 @@ import type {
 } from "../../../../.generated/schemas/index.zod";
 import { ApiError } from "@/shared/api/api-fetch";
 import { createQueryClient } from "@/shared/query/query-client";
-import { ThemeProvider } from "@/shared/theme/theme-provider";
-import { ApplicationAccessProvider } from "@/features/access/queries/use-application-access";
 import { applicationAccessResponse } from "@/shared/api/test-support/application-access";
-import { AccountSessionProvider } from "@/features/accounts/session/account-session-provider";
-import { AccountFeedbackProvider } from "@/features/accounts/test-support/account-feedback-provider";
 import { accountResponse } from "@/features/accounts/test-support/account-response";
+import { AccountProviders } from "@/features/accounts/test-support/account-providers";
 import {
   credentialsFor,
   mockAuth0,
@@ -46,19 +39,7 @@ import { OwnContributionsScreen } from "../screens/own-contributions-screen";
 import { ReportContributionScreen } from "../screens/report-contribution-screen";
 import { ownContributions } from "../test-support/contribution-data";
 
-jest.mock("@sentry/react-native", () => ({ captureException: jest.fn() }));
-jest.mock("react-native-keyboard-controller", () =>
-  jest.requireActual("react-native-keyboard-controller/jest"),
-);
-jest.mock("@/features/onboarding/initialize-v2-installation", () => ({
-  initializeV2Installation: jest.fn(),
-}));
-jest.mock("react-native-auth0", () => {
-  jest.requireActual("react-native").NativeModules.A0Auth0 = jest.requireActual(
-    "@/features/accounts/test-support/native-auth0",
-  ).mockAuth0;
-  return jest.requireActual("react-native-auth0");
-});
+jest.mock("@/features/onboarding/initialize-v2-installation");
 jest.mock("expo-router", () => ({
   ...jest.requireActual("expo-router"),
   useNavigation: () => ({ isFocused: () => true }),
@@ -103,16 +84,16 @@ const moderatedVersion = {
   canReactivate: false,
   decisions: [],
 } satisfies ModeratedStreamContributionResponse;
-let currentAccount = account;
-let owner = ownContributions();
+let currentAccount: typeof account;
+let owner: ReturnType<typeof ownContributions>;
 let detail: ModeratedStreamContributionsResponse;
 let failRead = false;
 let reported = false;
 let write: () => Promise<Response>;
 let writes: { url: string; body: unknown; authorization: string | null }[];
 let reads: string[];
-let publicClient = createQueryClient();
-let client = publicClient;
+let publicClient: ReturnType<typeof createQueryClient>;
+let client: ReturnType<typeof createQueryClient>;
 
 beforeEach(() => {
   jest.useFakeTimers();
@@ -155,41 +136,44 @@ beforeEach(() => {
   mockAuth0.clearCredentials.mockReset().mockResolvedValue();
   mockAuth0.webAuth.mockReset();
   mockAuth0.saveCredentials.mockReset().mockResolvedValue();
-  mockFetch.mockReset().mockImplementation(async (url, init) => {
-    const path = new URL(String(url)).pathname;
-    if (path.endsWith("/application-access")) {
-      return Response.json(applicationAccessResponse());
-    }
-    if (path.endsWith("/me")) {
-      return Response.json(currentAccount);
-    }
-    if (init?.method === "POST" || init?.method === "PATCH") {
-      writes.push({
-        url: String(url),
-        body: JSON.parse(String(init.body)),
-        authorization: new Headers(init.headers).get("Authorization"),
-      });
-      return write();
-    }
-    reads.push(path);
-    if (failRead) {
-      throw new TypeError("Controlled read outage");
-    }
-    if (path.endsWith("/report")) {
-      return Response.json({ reported });
-    }
-    if (path.endsWith("/stream-moderation")) {
-      return Response.json({ items: [], total: 0 });
-    }
-    if (path.includes("/administration/")) {
-      return Response.json(detail);
-    }
-    if (path.includes("/stream-contributions")) {
-      return Response.json(owner);
-    }
-    return Response.json(match);
-  });
+  mockFetch.mockReset().mockImplementation(respond);
 });
+
+async function respond(url: RequestInfo | URL, init?: RequestInit) {
+  const path = new URL(String(url)).pathname;
+  if (path.endsWith("/application-access")) {
+    return Response.json(applicationAccessResponse());
+  }
+  if (path.endsWith("/me")) {
+    return Response.json(currentAccount);
+  }
+  if (init?.method === "POST" || init?.method === "PATCH") {
+    writes.push({
+      url: String(url),
+      body: JSON.parse(String(init.body)),
+      authorization: new Headers(init.headers).get("Authorization"),
+    });
+    return write();
+  }
+  reads.push(path);
+  if (failRead) {
+    throw new TypeError("Controlled read outage");
+  }
+  if (path.endsWith("/report")) {
+    return Response.json({ reported });
+  }
+  if (path.endsWith("/stream-moderation")) {
+    return Response.json({ items: [], total: 0 });
+  }
+  if (path.includes("/administration/")) {
+    return Response.json(detail);
+  }
+  if (path.includes("/stream-contributions")) {
+    return Response.json(owner);
+  }
+  return Response.json(match);
+}
+
 afterEach(async () => {
   await act(async () => {
     await client.cancelQueries();
@@ -203,31 +187,17 @@ afterEach(async () => {
   jest.restoreAllMocks();
 });
 
-/** Uses F05's actual principal-owned client; deterministic read retries do not alter write policy. */
-function PrivateQueries({ children }: Readonly<PropsWithChildren>) {
-  const privateClient = useQueryClient();
-  privateClient.setQueryDefaults([], { retry: false, gcTime: Infinity });
-  privateClient.setMutationDefaults([], { gcTime: Infinity });
-  useLayoutEffect(() => {
-    client = privateClient;
-  }, [privateClient]);
-  return children;
-}
-
 /** Only native credentials, HTTP and navigation are doubled; generated calls and application providers stay real. */
 function Wrapper({ children }: Readonly<PropsWithChildren>) {
   return (
-    <QueryClientProvider client={publicClient}>
-      <ThemeProvider>
-        <ApplicationAccessProvider>
-          <AccountSessionProvider>
-            <PrivateQueries>
-              <AccountFeedbackProvider>{children}</AccountFeedbackProvider>
-            </PrivateQueries>
-          </AccountSessionProvider>
-        </ApplicationAccessProvider>
-      </ThemeProvider>
-    </QueryClientProvider>
+    <AccountProviders
+      publicClient={publicClient}
+      onClient={(current) => {
+        client = current;
+      }}
+    >
+      {children}
+    </AccountProviders>
   );
 }
 
@@ -307,14 +277,10 @@ it("replaces proposals with account recovery after a technical account read fail
     expect(client.getQueryData(getGetMyAccountQueryKey())).toEqual(account),
   );
   await waitFor(() => expect(client.isFetching()).toBe(0));
-  const boundary = mockFetch.getMockImplementation();
-  if (!boundary) {
-    throw new Error("Missing test HTTP boundary");
-  }
   mockFetch.mockImplementation((url, init) =>
     String(url).endsWith("/me")
       ? Promise.reject(new TypeError("Controlled account outage"))
-      : boundary(url, init),
+      : respond(url, init),
   );
   let reading: Promise<void> | undefined;
   await act(async () => {
@@ -630,16 +596,12 @@ it("restores the retained reason after required account recovery before an expli
     await screen.findByLabelText("Motif du signalement"),
     "Fictional retained reason",
   );
-  const boundary = mockFetch.getMockImplementation();
-  if (!boundary) {
-    throw new Error("Missing test HTTP boundary");
-  }
   mockFetch.mockImplementation((url, init) =>
     String(url).endsWith("/me")
       ? Promise.resolve(
           Response.json({ title: "Unavailable", status: 503 }, { status: 503 }),
         )
-      : boundary(url, init),
+      : respond(url, init),
   );
 
   // When
@@ -660,7 +622,7 @@ it("restores the retained reason after required account recovery before an expli
   expect(writes).toHaveLength(0);
 
   // When: GET-only account recovery restores the same draft.
-  mockFetch.mockImplementation(boundary);
+  mockFetch.mockImplementation(respond);
   await user.press(screen.getByRole("button", { name: "Réessayer" }));
   expect(
     await screen.findByDisplayValue("Fictional retained reason"),
@@ -813,7 +775,7 @@ it("keeps an ordinary failed contribution editable without a compulsory read bef
   await waitFor(() => expect(client.isFetching()).toBe(0));
 
   // Then
-  expect(screen.getByLabelText("Adresse du lien")).toHaveProp("editable", true);
+  expect(screen.getByLabelText("Adresse du lien")).toBeEnabled();
   expect(
     screen.getByRole("button", { name: "Soumettre le lien" }),
   ).toBeEnabled();
@@ -1244,7 +1206,6 @@ it.each([401, 403, 404])(
   "withdraws the captured report address after the match refuses with %s, including a later outage",
   async (status) => {
     // Given
-    const peer = mockFetch.getMockImplementation();
     let denied = false;
     mockFetch.mockImplementation(async (url, init) => {
       const path = new URL(String(url)).pathname;
@@ -1255,10 +1216,7 @@ it.each([401, 403, 404])(
       ) {
         return Response.json({ status, title: "Unavailable" }, { status });
       }
-      if (!peer) {
-        throw new Error("Missing HTTP boundary");
-      }
-      return peer(url, init);
+      return respond(url, init);
     });
     const user = userEvent.setup();
     await render(
@@ -1328,7 +1286,6 @@ it.each([401, 403, 404])(
 
 it("keeps the exact-version draft retryable when only the report member is unavailable", async () => {
   // Given
-  const peer = mockFetch.getMockImplementation();
   let missing = false;
   mockFetch.mockImplementation(async (url, init) => {
     if (missing && String(url).endsWith("/report") && init?.method !== "POST") {
@@ -1337,10 +1294,7 @@ it("keeps the exact-version draft retryable when only the report member is unava
         { status: 404 },
       );
     }
-    if (!peer) {
-      throw new Error("Missing HTTP boundary");
-    }
-    return peer(url, init);
+    return respond(url, init);
   });
   const user = userEvent.setup();
   await renderReport();

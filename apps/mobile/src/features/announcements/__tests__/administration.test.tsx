@@ -43,21 +43,10 @@ import {
 } from "../api/administration";
 import { useCurrentAnnouncement } from "../api/reader";
 
-jest.mock("@/features/onboarding/initialize-v2-installation", () => ({
-  initializeV2Installation: jest.fn(),
-}));
-jest.mock("react-native-auth0", () => {
-  jest.requireActual("react-native").NativeModules.A0Auth0 = jest.requireActual(
-    "@/features/accounts/test-support/native-auth0",
-  ).mockAuth0;
-  return jest.requireActual("react-native-auth0");
-});
+jest.mock("@/features/onboarding/initialize-v2-installation");
 jest.mock("@/shared/images/delete-owned-image", () => ({
   deleteOwnedImage: jest.fn(),
 }));
-jest.mock("react-native-keyboard-controller", () =>
-  jest.requireActual("react-native-keyboard-controller/jest"),
-);
 jest.mock("expo/fetch", () => ({
   fetch: (url: string, init: RequestInit) => mockFetch(url, init),
 }));

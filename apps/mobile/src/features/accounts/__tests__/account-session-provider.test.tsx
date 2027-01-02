@@ -29,15 +29,7 @@ import { useAccountAvailability } from "../current-account";
 import { accountResponse } from "../test-support/account-response";
 import { credentialsFor, mockAuth0 } from "../test-support/native-auth0";
 
-jest.mock("@/features/onboarding/initialize-v2-installation", () => ({
-  initializeV2Installation: jest.fn(),
-}));
-jest.mock("react-native-auth0", () => {
-  jest.requireActual("react-native").NativeModules.A0Auth0 = jest.requireActual(
-    "../test-support/native-auth0",
-  ).mockAuth0;
-  return jest.requireActual("react-native-auth0");
-});
+jest.mock("@/features/onboarding/initialize-v2-installation");
 jest.mock("expo/fetch", () => ({
   fetch: (url: RequestInfo | URL, options?: RequestInit) =>
     String(url).endsWith("/application-access")
@@ -50,7 +42,7 @@ const mockFetch = jest.fn<
 >();
 const env = { ...process.env };
 const account = accountResponse();
-let publicClient = createQueryClient();
+let publicClient: ReturnType<typeof createQueryClient>;
 
 /** Actual public Query/F12 and private SDK providers; public access HTTP stays separate from account-request assertions. */
 function SessionProviders({

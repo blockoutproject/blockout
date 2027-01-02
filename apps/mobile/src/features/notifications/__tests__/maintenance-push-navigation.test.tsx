@@ -11,7 +11,7 @@ import { renderRouter, testRouter } from "expo-router/testing-library";
 import * as Notifications from "expo-notifications";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { AppState, Text } from "react-native";
-import { useEffect, type ComponentType } from "react";
+import { useEffect } from "react";
 import RootLayout from "@/app/_layout";
 import EntryRoute from "@/app/index";
 import OrdinaryLayout from "@/app/(ordinary)/_layout";
@@ -35,31 +35,8 @@ import * as proSessionModule from "@/features/pro/pro-session";
 import { notificationResponse } from "../test-support/notification-data";
 import { nativeNotificationResponse } from "../test-support/native-notification-data";
 
-jest.mock("@react-native-async-storage/async-storage", () =>
-  jest.requireActual(
-    "@react-native-async-storage/async-storage/jest/async-storage-mock",
-  ),
-);
 jest.mock("expo-application", () => ({ nativeApplicationVersion: "2.9.0" }));
-jest.mock("@sentry/react-native", () => ({
-  init: jest.fn(),
-  captureException: jest.fn(),
-  wrap: (component: ComponentType) => component,
-}));
-jest.mock("react-native-purchases", () => ({
-  __esModule: true,
-  default: jest.requireActual("@/features/pro/test-support/native-purchases")
-    .mockPurchases,
-}));
-jest.mock("@/features/onboarding/initialize-v2-installation", () => ({
-  initializeV2Installation: jest.fn(),
-}));
-jest.mock("react-native-auth0", () => {
-  jest.requireActual("react-native").NativeModules.A0Auth0 = jest.requireActual(
-    "@/features/accounts/test-support/native-auth0",
-  ).mockAuth0;
-  return jest.requireActual("react-native-auth0");
-});
+jest.mock("@/features/onboarding/initialize-v2-installation");
 jest.mock("expo/fetch", () => ({
   fetch: (...args: unknown[]) => mockFetch(...args),
 }));

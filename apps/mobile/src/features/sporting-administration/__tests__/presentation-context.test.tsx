@@ -1,8 +1,4 @@
-import {
-  useLayoutEffect,
-  type ComponentType,
-  type PropsWithChildren,
-} from "react";
+import { useLayoutEffect, type PropsWithChildren } from "react";
 import { Alert, AppState, Text } from "react-native";
 import { Stack } from "expo-router";
 import { renderRouter } from "expo-router/testing-library";
@@ -49,36 +45,12 @@ jest.mock("expo-sensors", () => ({
   Accelerometer: jest.requireActual("@/features/support/test-support/motion")
     .mockAccelerometer,
 }));
-jest.mock("react-native-keyboard-controller", () =>
-  jest.requireActual("react-native-keyboard-controller/jest"),
-);
-jest.mock("@react-native-async-storage/async-storage", () =>
-  jest.requireActual(
-    "@react-native-async-storage/async-storage/jest/async-storage-mock",
-  ),
-);
 jest.mock(
   "expo-file-system",
   () =>
     jest.requireActual("@/features/sporting/test-support/native-document-files")
       .nativeDocumentFiles,
 );
-jest.mock("@sentry/react-native", () => ({
-  init: jest.fn(),
-  captureException: jest.fn(),
-  wrap: (component: ComponentType) => component,
-}));
-jest.mock("react-native-purchases", () => ({
-  __esModule: true,
-  default: jest.requireActual("@/features/pro/test-support/native-purchases")
-    .mockPurchases,
-}));
-jest.mock("react-native-auth0", () => {
-  jest.requireActual("react-native").NativeModules.A0Auth0 = jest.requireActual(
-    "@/features/accounts/test-support/native-auth0",
-  ).mockAuth0;
-  return jest.requireActual("react-native-auth0");
-});
 jest.mock("@/features/onboarding/initialize-v2-installation", () => ({
   initializeV2Installation: jest.fn(async () => {}),
 }));

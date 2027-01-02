@@ -1,5 +1,3 @@
-import { useLayoutEffect, type PropsWithChildren } from "react";
-import { useQueryClient, QueryClientProvider } from "@tanstack/react-query";
 import {
   act,
   cleanup,
@@ -14,15 +12,10 @@ import {
   getGetMyAccountQueryKey,
   getGetOwnStreamReportQueryKey,
 } from "../../../../.generated/mobile";
-import { ThemeProvider } from "@/shared/theme/theme-provider";
-import { ApplicationAccessProvider } from "@/features/access/queries/use-application-access";
 import { applicationAccessResponse } from "@/shared/api/test-support/application-access";
-import {
-  AccountSessionProvider,
-  useAccountSession,
-} from "@/features/accounts/session/account-session-provider";
-import { AccountFeedbackProvider } from "@/features/accounts/test-support/account-feedback-provider";
+import { useAccountSession } from "@/features/accounts/session/account-session-provider";
 import { accountResponse } from "@/features/accounts/test-support/account-response";
+import { AccountProviders } from "@/features/accounts/test-support/account-providers";
 import {
   credentialsFor,
   mockAuth0,
@@ -31,18 +24,7 @@ import { initializeV2Installation } from "@/features/onboarding/initialize-v2-in
 import { matchDetail } from "@/features/sporting/test-support/consultation-data";
 import { ReportContributionScreen } from "../screens/report-contribution-screen";
 
-jest.mock("react-native-keyboard-controller", () =>
-  jest.requireActual("react-native-keyboard-controller/jest"),
-);
-jest.mock("@/features/onboarding/initialize-v2-installation", () => ({
-  initializeV2Installation: jest.fn(),
-}));
-jest.mock("react-native-auth0", () => {
-  jest.requireActual("react-native").NativeModules.A0Auth0 = jest.requireActual(
-    "@/features/accounts/test-support/native-auth0",
-  ).mockAuth0;
-  return jest.requireActual("react-native-auth0");
-});
+jest.mock("@/features/onboarding/initialize-v2-installation");
 jest.mock("expo-router", () => ({
   ...jest.requireActual("expo-router"),
   usePreventRemove: jest.fn(() => () => undefined),
@@ -70,11 +52,9 @@ const original = {
   streamUrl: "https://youtu.be/viewed",
   streamContributionId: versionId,
 };
-let detail = original;
-let publicClient = createQueryClient();
-let client = publicClient;
-// Failure presentation is isolated here; native retry defaults have their own Query suite.
-publicClient.setQueryDefaults([], { retry: false });
+let detail: typeof original;
+let publicClient: ReturnType<typeof createQueryClient>;
+let client: ReturnType<typeof createQueryClient>;
 let posts: { url: string; body: unknown }[] = [];
 let ownState = false;
 let responseStatus = 201;
@@ -104,43 +84,46 @@ beforeEach(() => {
     .mockReset()
     .mockResolvedValue(credentialsFor("auth0|synthetic"));
   mockAuth0.clearCredentials.mockReset().mockResolvedValue();
-  mockFetch.mockReset().mockImplementation(async (url, init) => {
-    const path = new URL(String(url)).pathname;
-    if (path.endsWith("/application-access")) {
-      return Response.json(applicationAccessResponse());
-    }
-    if (path.endsWith("/me")) {
-      return Response.json(accountResponse());
-    }
-    if (path.endsWith("/report")) {
-      if (init?.method === "GET" && reportReadStatus >= 400) {
-        return Response.json(
-          { status: reportReadStatus, title: "Unavailable" },
-          { status: reportReadStatus },
-        );
-      }
-      if (init?.method === "POST") {
-        posts.push({ url: String(url), body: JSON.parse(String(init.body)) });
-        if (responseStatus >= 400) {
-          return Response.json(
-            {
-              type: "urn:blockout:problem:conflict",
-              title: "Refused",
-              status: responseStatus,
-            },
-            { status: responseStatus },
-          );
-        }
-        ownState = true;
-      }
+  mockFetch.mockReset().mockImplementation(respond);
+});
+
+async function respond(url: RequestInfo | URL, init?: RequestInit) {
+  const path = new URL(String(url)).pathname;
+  if (path.endsWith("/application-access")) {
+    return Response.json(applicationAccessResponse());
+  }
+  if (path.endsWith("/me")) {
+    return Response.json(accountResponse());
+  }
+  if (path.endsWith("/report")) {
+    if (init?.method === "GET" && reportReadStatus >= 400) {
       return Response.json(
-        { reported: ownState },
-        { status: init?.method === "POST" ? responseStatus : 200 },
+        { status: reportReadStatus, title: "Unavailable" },
+        { status: reportReadStatus },
       );
     }
-    return Response.json(detail);
-  });
-});
+    if (init?.method === "POST") {
+      posts.push({ url: String(url), body: JSON.parse(String(init.body)) });
+      if (responseStatus >= 400) {
+        return Response.json(
+          {
+            type: "urn:blockout:problem:conflict",
+            title: "Refused",
+            status: responseStatus,
+          },
+          { status: responseStatus },
+        );
+      }
+      ownState = true;
+    }
+    return Response.json(
+      { reported: ownState },
+      { status: init?.method === "POST" ? responseStatus : 200 },
+    );
+  }
+  return Response.json(detail);
+}
+
 afterEach(async () => {
   await waitFor(() => expect(client.isFetching()).toBe(0));
   await act(async () => {
@@ -156,24 +139,19 @@ afterEach(async () => {
 /** Real form, generated transport, Query and F05/F12 providers; HTTP and native SDK/navigation are controlled. */
 async function mount() {
   await render(
-    <QueryClientProvider client={publicClient}>
-      <ThemeProvider>
-        <ApplicationAccessProvider>
-          <AccountSessionProvider>
-            <PrivateQueries>
-              <AccountFeedbackProvider>
-                <ReportContributionScreen
-                  matchId={detail.match.id}
-                  contributionId={versionId}
-                  contributionUrl={original.streamUrl}
-                />
-                <SessionExit />
-              </AccountFeedbackProvider>
-            </PrivateQueries>
-          </AccountSessionProvider>
-        </ApplicationAccessProvider>
-      </ThemeProvider>
-    </QueryClientProvider>,
+    <AccountProviders
+      publicClient={publicClient}
+      onClient={(current) => {
+        client = current;
+      }}
+    >
+      <ReportContributionScreen
+        matchId={detail.match.id}
+        contributionId={versionId}
+        contributionUrl={original.streamUrl}
+      />
+      <SessionExit />
+    </AccountProviders>,
   );
 }
 
@@ -217,15 +195,11 @@ it("retains the exact-version acknowledgement behind a failed read until safe Re
     await screen.findByLabelText("Motif du signalement"),
     "  Motif privé  ",
   );
-  const peer = mockFetch.getMockImplementation();
-  if (!peer) {
-    throw new Error("Missing HTTP boundary");
-  }
   mockFetch.mockImplementation(async (url, init) => {
     if (String(url).includes("/matches/")) {
       throw new TypeError("Controlled read failure");
     }
-    return peer(url, init);
+    return respond(url, init);
   });
 
   // When
@@ -250,7 +224,7 @@ it("retains the exact-version acknowledgement behind a failed read until safe Re
 
   // When: recovering the required read never sends the accepted report again.
   const beforeRetry = mockFetch.mock.calls.length;
-  mockFetch.mockImplementation(peer);
+  mockFetch.mockImplementation(respond);
   await user.press(screen.getByRole("button", { name: "Réessayer" }));
 
   // Then
@@ -357,16 +331,12 @@ it("keeps an obsolete report as an ordinary error without a refresh state or ret
 it("suppresses duplicate presses while the report is pending", async () => {
   // Given
   const deferred = Promise.withResolvers<Response>();
-  const peer = mockFetch.getMockImplementation();
   mockFetch.mockImplementation(async (url, init) => {
     if (init?.method === "POST") {
       posts.push({ url: String(url), body: JSON.parse(String(init.body)) });
       return deferred.promise;
     }
-    if (!peer) {
-      throw new Error("Missing HTTP boundary");
-    }
-    return peer(url, init);
+    return respond(url, init);
   });
   const user = userEvent.setup();
   await mount();
@@ -473,7 +443,6 @@ it.each(["initialization", "restoration"] as const)(
 it("presents the current account read failure while the first report read is still pending", async () => {
   // Given
   const reportRead = Promise.withResolvers<Response>();
-  const peer = mockFetch.getMockImplementation();
   const user = userEvent.setup();
   let profileUnavailable = false;
   mockFetch.mockImplementation(async (url, init) => {
@@ -483,10 +452,7 @@ it("presents the current account read failure while the first report read is sti
     if (String(url).endsWith("/me") && profileUnavailable) {
       throw new TypeError("Unavailable");
     }
-    if (!peer) {
-      throw new Error("Missing HTTP boundary");
-    }
-    return peer(url, init);
+    return respond(url, init);
   });
   await mount();
   await waitFor(() =>
@@ -683,16 +649,12 @@ it.each(["session", "departure"])(
   async (end) => {
     // Given
     const deferred = Promise.withResolvers<Response>();
-    const peer = mockFetch.getMockImplementation();
     mockFetch.mockImplementation(async (url, init) => {
       if (init?.method === "POST") {
         posts.push({ url: String(url), body: JSON.parse(String(init.body)) });
         return deferred.promise;
       }
-      if (!peer) {
-        throw new Error("Missing HTTP boundary");
-      }
-      return peer(url, init);
+      return respond(url, init);
     });
     const user = userEvent.setup();
     await mount();
@@ -729,16 +691,12 @@ it.each(["session", "departure"])(
 
 it("uses ordinary error feedback for an invalid acknowledgement without automatic replay", async () => {
   // Given
-  const peer = mockFetch.getMockImplementation();
   mockFetch.mockImplementation(async (url, init) => {
     if (init?.method === "POST") {
       posts.push({ url: String(url), body: JSON.parse(String(init.body)) });
       return Response.json({ reported: "yes" });
     }
-    if (!peer) {
-      throw new Error("Missing HTTP boundary");
-    }
-    return peer(url, init);
+    return respond(url, init);
   });
   const user = userEvent.setup();
   await mount();
@@ -791,15 +749,3 @@ it("keeps the viewed address when current public context already contains a repl
   expect(posts).toHaveLength(1);
   expect(posts[0].url).toContain(versionId);
 });
-
-/** Captures the identity-owned private cache while retaining the public cache for fixture cleanup. */
-function PrivateQueries({ children }: Readonly<PropsWithChildren>) {
-  const privateClient = useQueryClient();
-  // Configure deterministic failure presentation before child Query observers mount.
-  privateClient.setQueryDefaults([], { retry: false, gcTime: Infinity });
-  privateClient.setMutationDefaults([], { gcTime: Infinity });
-  useLayoutEffect(() => {
-    client = privateClient;
-  }, [privateClient]);
-  return children;
-}

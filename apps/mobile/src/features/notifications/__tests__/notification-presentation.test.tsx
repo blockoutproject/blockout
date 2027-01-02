@@ -18,21 +18,7 @@ import { applicationAccessResponse } from "@/shared/api/test-support/application
 import { NotificationItem } from "../components/notification-item";
 import { notificationResponse } from "../test-support/notification-data";
 
-jest.mock("@sentry/react-native", () => ({ captureException: jest.fn() }));
-jest.mock("@/features/onboarding/initialize-v2-installation", () => ({
-  initializeV2Installation: jest.fn(),
-}));
-jest.mock("@react-native-async-storage/async-storage", () =>
-  jest.requireActual(
-    "@react-native-async-storage/async-storage/jest/async-storage-mock",
-  ),
-);
-jest.mock("react-native-auth0", () => {
-  jest.requireActual("react-native").NativeModules.A0Auth0 = jest.requireActual(
-    "@/features/accounts/test-support/native-auth0",
-  ).mockAuth0;
-  return jest.requireActual("react-native-auth0");
-});
+jest.mock("@/features/onboarding/initialize-v2-installation");
 jest.mock("expo/fetch", () => ({
   fetch: (...args: unknown[]) => mockFetch(...args),
 }));
@@ -40,7 +26,7 @@ const mockFetch = jest.fn();
 const environment = { ...process.env };
 const NativeDateTimeFormat = Intl.DateTimeFormat;
 let deviceZone: string;
-let client = createQueryClient();
+let client: ReturnType<typeof createQueryClient>;
 
 beforeEach(() => {
   client = createQueryClient();

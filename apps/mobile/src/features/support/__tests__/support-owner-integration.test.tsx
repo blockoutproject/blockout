@@ -1,4 +1,3 @@
-import type { ComponentType } from "react";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { Alert, AppState, Text, type AppStateStatus } from "react-native";
 import {
@@ -42,14 +41,6 @@ import type { SubmitSupportRequest } from "../../../../.generated/schemas/index.
 jest.mock("expo-sensors", () => ({
   Accelerometer: jest.requireActual("../test-support/motion").mockAccelerometer,
 }));
-jest.mock("react-native-keyboard-controller", () =>
-  jest.requireActual("react-native-keyboard-controller/jest"),
-);
-jest.mock("@react-native-async-storage/async-storage", () =>
-  jest.requireActual(
-    "@react-native-async-storage/async-storage/jest/async-storage-mock",
-  ),
-);
 jest.mock("expo-application", () => ({ nativeApplicationVersion: "2.9.0" }));
 jest.mock("expo-constants", () => {
   const actual = jest.requireActual("expo-constants");
@@ -68,22 +59,6 @@ jest.mock("expo-constants", () => {
     },
   };
 });
-jest.mock("@sentry/react-native", () => ({
-  init: jest.fn(),
-  captureException: jest.fn(),
-  wrap: (component: ComponentType) => component,
-}));
-jest.mock("react-native-purchases", () => ({
-  __esModule: true,
-  default: jest.requireActual("@/features/pro/test-support/native-purchases")
-    .mockPurchases,
-}));
-jest.mock("react-native-auth0", () => {
-  jest.requireActual("react-native").NativeModules.A0Auth0 = jest.requireActual(
-    "@/features/accounts/test-support/native-auth0",
-  ).mockAuth0;
-  return jest.requireActual("react-native-auth0");
-});
 jest.mock("expo/fetch", () => ({
   fetch: (url: RequestInfo | URL, options?: RequestInit) =>
     mockFetch(url, options),
@@ -101,6 +76,23 @@ const environment = { ...process.env };
 const targetId = "00000000-0000-4000-8000-000000000298";
 let access = applicationAccessResponse();
 let account = accountResponse();
+
+async function respond(url: RequestInfo | URL, options?: RequestInit) {
+  const path = new URL(String(url)).pathname;
+  if (path === "/application-access") {
+    return accessHttp();
+  }
+  if (path === "/accounts/me") {
+    return accountHttp();
+  }
+  if (path === "/support-requests") {
+    return supportHttp(options);
+  }
+  if (path === `/matches/${targetId}` || path.endsWith("/reports")) {
+    return Response.json({}, { status: 404 });
+  }
+  throw new Error(`Unexpected test destination: ${path}`);
+}
 
 beforeEach(async () => {
   jest.useFakeTimers();
@@ -132,22 +124,7 @@ beforeEach(async () => {
   supportHttp
     .mockReset()
     .mockResolvedValue(Response.json({ requestId: targetId }, { status: 201 }));
-  mockFetch.mockReset().mockImplementation(async (url, options) => {
-    const path = new URL(String(url)).pathname;
-    if (path === "/application-access") {
-      return accessHttp();
-    }
-    if (path === "/accounts/me") {
-      return accountHttp();
-    }
-    if (path === "/support-requests") {
-      return supportHttp(options);
-    }
-    if (path === `/matches/${targetId}` || path.endsWith("/reports")) {
-      return Response.json({}, { status: 404 });
-    }
-    throw new Error(`Unexpected test destination: ${path}`);
-  });
+  mockFetch.mockReset().mockImplementation(respond);
 });
 afterEach(async () => {
   await cleanup();
@@ -1028,7 +1005,6 @@ it.each(["accept", "invalidate", "foreground"])(
     AppState.currentState = "active";
     const alert = jest.spyOn(Alert, "alert").mockImplementation(() => {});
     const response = Promise.withResolvers<Response>();
-    const http = mockFetch.getMockImplementation()!;
     const foreground = mockForegroundEvent();
     const reads = jest.fn(() => response.promise);
     if (choice === "foreground") {
@@ -1037,7 +1013,7 @@ it.each(["accept", "invalidate", "foreground"])(
     mockFetch.mockImplementation((url, options) =>
       String(url).endsWith("/announcements/current")
         ? reads()
-        : http(url, options),
+        : respond(url, options),
     );
     await openRoute("/profile");
     await shake();

@@ -31,7 +31,7 @@ import { ThemeProvider } from "@/shared/theme/theme-provider";
 import { initializeV2Installation } from "@/features/onboarding/initialize-v2-installation";
 import { mockPurchases } from "../test-support/native-purchases";
 import * as proSessionModule from "../pro-session";
-import { customerInfo, entitlement } from "../test-support/customer-info";
+import { activeCustomerInfo } from "../test-support/customer-info";
 import { prepareProNativeIO } from "../test-support/pro-harness";
 import { ProEntry, ProStatus } from "../presentation";
 import { ProProvider } from "../pro-provider";
@@ -42,35 +42,11 @@ jest.mock("expo-constants", () => ({
     expoConfig: { extra: { revenueCat: { iosApiKey: "test_public" } } },
   },
 }));
-jest.mock("react-native-keyboard-controller", () =>
-  jest.requireActual("react-native-keyboard-controller/jest"),
-);
-jest.mock("@react-native-async-storage/async-storage", () =>
-  jest.requireActual(
-    "@react-native-async-storage/async-storage/jest/async-storage-mock",
-  ),
-);
-jest.mock("react-native-purchases", () => ({
-  __esModule: true,
-  default: {
-    ...jest.requireActual("../test-support/native-purchases").mockPurchases,
-    getOfferings: jest.fn(),
-  },
-}));
-jest.mock("@/features/onboarding/initialize-v2-installation", () => ({
-  initializeV2Installation: jest.fn(),
-}));
-jest.mock("react-native-auth0", () => {
-  jest.requireActual("react-native").NativeModules.A0Auth0 = jest.requireActual(
-    "@/features/accounts/test-support/native-auth0",
-  ).mockAuth0;
-  return jest.requireActual("react-native-auth0");
-});
+jest.mock("@/features/onboarding/initialize-v2-installation");
 jest.mock("expo-router", () => ({
   ...jest.requireActual("expo-router"),
   useRouter: () => mockRouter,
 }));
-jest.mock("@sentry/react-native", () => ({ captureException: jest.fn() }));
 jest.mock("expo/fetch", () => ({
   fetch: (url: RequestInfo | URL) => {
     if (String(url).endsWith("/accounts/me") && mockAccountId !== undefined) {
@@ -97,7 +73,7 @@ const mockRouter = {
 const previousEnvironment = { ...process.env };
 let mockAccountId: string | undefined;
 let account: AccountSession;
-let client = createQueryClient();
+let client: ReturnType<typeof createQueryClient>;
 const message = "Connectez-vous pour accéder à Blockout Pro";
 beforeEach(() => {
   mockAccountId = undefined;
@@ -116,7 +92,6 @@ beforeEach(() => {
   mockAuth0.clearCredentials.mockReset().mockResolvedValue();
   mockAuth0.saveCredentials.mockReset().mockResolvedValue();
   mockAuth0.webAuth.mockReset();
-  mockRouter.canGoBack.mockReturnValue(true);
 });
 afterEach(async () => {
   await cleanup();
@@ -234,37 +209,19 @@ it("keeps Pro and its direct invitation behind ordinary F12 admission", async ()
     screen.queryByRole("button", { name: "Se connecter" }),
   ).not.toBeOnTheScreen();
 });
-it("requests dismissal of the price-free invitation without consulting native offers", async () => {
-  // Given
-  await mount(
-    <>
-      <Text>Poule conservée</Text>
-      <SignInInvitationScreen admitted message={message} />
-    </>,
-  );
-  await screen.findByText("Session: guest");
-  // When
-  const user = userEvent.setup();
-  await user.press(screen.getByRole("button", { name: "Fermer" }));
-  // Then
-  expect(mockRouter.back).toHaveBeenCalledTimes(1);
-  expect(mockRouter.replace).not.toHaveBeenCalled();
-  expect(screen.getByText("Poule conservée")).toBeOnTheScreen();
-  expect(screen.getByText("Vos équipes, à vos côtés.")).toBeOnTheScreen();
-  expect(screen.getByText(message)).toBeOnTheScreen();
-  expect(screen.queryByText(/€|EUR|acheter|restaurer/i)).not.toBeOnTheScreen();
-  expect(mockPurchases.getCustomerInfo).not.toHaveBeenCalled();
-  expect(mockPurchases.logIn).not.toHaveBeenCalled();
-});
-it("starts hosted sign-in without opening Pro and keeps the invitation on cancellation", async () => {
+
+it("keeps the price-free invitation after hosted sign-in cancellation until explicit dismissal", async () => {
   // Given
   mockAuth0.webAuth.mockRejectedValueOnce({
     code: "a0.session.user_cancelled",
   });
   await mount(<SignInInvitationScreen admitted message={message} />);
   await screen.findByText("Session: guest");
-  // When
+  expect(screen.getByText("Vos équipes, à vos côtés.")).toBeOnTheScreen();
+  expect(screen.queryByText(/€|EUR|acheter|restaurer/i)).not.toBeOnTheScreen();
   const user = userEvent.setup();
+
+  // When
   await user.press(screen.getByRole("button", { name: "Se connecter" }));
   // Then
   await waitFor(() => expect(mockAuth0.webAuth).toHaveBeenCalledTimes(1));
@@ -272,9 +229,18 @@ it("starts hosted sign-in without opening Pro and keeps the invitation on cancel
     await screen.findByRole("button", { name: "Se connecter" }),
   ).toBeEnabled();
   expect(screen.getByText(message)).toBeOnTheScreen();
+  expect(mockRouter.back).not.toHaveBeenCalled();
+
+  // When
+  await user.press(screen.getByRole("button", { name: "Fermer" }));
+
+  // Then
+  expect(mockRouter.back).toHaveBeenCalledTimes(1);
   expect(mockRouter.replace).not.toHaveBeenCalled();
   expect(mockRouter.push).not.toHaveBeenCalled();
+  expect(Purchases.getOfferings).not.toHaveBeenCalled();
   expect(mockPurchases.getCustomerInfo).not.toHaveBeenCalled();
+  expect(mockPurchases.logIn).not.toHaveBeenCalled();
 });
 
 it("keeps verified account status separate from the Profile entry", async () => {
@@ -310,14 +276,7 @@ it("keeps verified account status separate from the Profile entry", async () => 
     expectSeparateStatus("Compte gratuit");
 
     // Given
-    const right = entitlement();
-    mockPurchases.getCustomerInfo.mockResolvedValue(
-      customerInfo({
-        active: { "Blockout Pro": right },
-        all: { "Blockout Pro": right },
-        verification: right.verification,
-      }),
-    );
+    mockPurchases.getCustomerInfo.mockResolvedValue(activeCustomerInfo());
 
     // When
     await act(() => proSessionModule.proSession.refresh(account));

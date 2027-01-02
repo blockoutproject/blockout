@@ -12,7 +12,7 @@ jest.mock("expo/fetch", () => ({
   fetch: (...args: unknown[]) => mockFetch(...args),
 }));
 const originalUrl = process.env.EXPO_PUBLIC_API_URL;
-let client = createQueryClient();
+let client: ReturnType<typeof createQueryClient>;
 const row = notificationResponse();
 
 /** Captured owner with real Query/generated consumers; only HTTP and credentials are controlled. */
@@ -266,6 +266,48 @@ it("withdraws the retained inbox while the refused GET settles its own error", a
     "GET",
   ]);
 });
+
+it.each([
+  ["2026-03-03T08:00:00Z", "2026-04-01T08:00:00Z"],
+  ["2026-10-02T08:00:00Z", "2026-10-31T08:00:00Z"],
+])(
+  "expires receipts created at %s after exactly 29 elapsed days across a clock change",
+  async (createdAt, expiresAt) => {
+    // Given
+    const { queries } = context();
+    const receipt = { ...row, createdAt };
+    const cutoff = Date.parse(expiresAt);
+    mockFetch.mockResolvedValueOnce(
+      Response.json({ notifications: [receipt] }),
+    );
+    jest.setSystemTime(cutoff - 1);
+    const before = await client.fetchInfiniteQuery(queries.inbox);
+    expect(before.pages[0].notifications).toEqual([receipt]);
+
+    // When
+    jest.setSystemTime(cutoff);
+    expireInbox(client, queries);
+
+    // Then
+    expect(
+      client.getQueryData(queries.inbox.queryKey)?.pages[0].notifications,
+    ).toEqual([]);
+
+    // When a later response contains both receipts, only the new one can enter the cache.
+    const current = {
+      ...row,
+      id: "00000000-0000-4000-8000-000000000239",
+      createdAt: expiresAt,
+    };
+    mockFetch.mockResolvedValueOnce(
+      Response.json({ notifications: [current, receipt] }),
+    );
+    const incoming = await client.fetchInfiniteQuery(queries.inbox);
+
+    // Then
+    expect(incoming.pages[0].notifications).toEqual([current]);
+  },
+);
 
 it("does not restore expired content when a pending page is cancelled after ordinary filtering", async () => {
   // Given

@@ -32,7 +32,6 @@ const fullLayout = {
 
 beforeEach(() => {
   jest.useFakeTimers();
-  jest.mocked(SplashScreen.hide).mockClear();
 });
 
 afterEach(async () => {
@@ -73,8 +72,8 @@ it.each([
   async ({ reducedMotion, warmAnimation }) => {
     // Given
     const read = jest
-      .spyOn(AccessibilityInfo, "isReduceMotionEnabled")
-      .mockResolvedValue(reducedMotion);
+      .mocked(AccessibilityInfo.isReduceMotionEnabled)
+      .mockResolvedValueOnce(reducedMotion);
     const view = await render(
       <ThemeProvider>
         <NativeSplashHandoff>

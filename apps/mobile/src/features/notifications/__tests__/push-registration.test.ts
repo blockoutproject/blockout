@@ -7,11 +7,6 @@ import { AndroidImportance } from "expo-notifications";
 import type { InboxRequest } from "../api/inbox-queries";
 import { createPushRegistration } from "../native/push-registration";
 
-jest.mock("@react-native-async-storage/async-storage", () =>
-  jest.requireActual(
-    "@react-native-async-storage/async-storage/jest/async-storage-mock",
-  ),
-);
 jest.mock("expo-notifications", () => ({
   getPermissionsAsync: jest.fn(),
   requestPermissionsAsync: jest.fn(),

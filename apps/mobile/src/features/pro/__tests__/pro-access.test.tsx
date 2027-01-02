@@ -11,7 +11,7 @@ import {
 } from "@testing-library/react-native";
 import { router } from "expo-router";
 import { getMockContext, renderRouter } from "expo-router/testing-library";
-import { useEffect, type ComponentProps, type ComponentType } from "react";
+import { useEffect, type ComponentProps } from "react";
 import { AdEventType, InterstitialAd } from "react-native-google-mobile-ads";
 import type {
   AccountResponse,
@@ -35,19 +35,19 @@ import {
 } from "@/features/sporting/test-support/consultation-data";
 import { usePro } from "../index";
 import * as proSessionModule from "../pro-session";
-import { customerInfo, entitlement } from "../test-support/customer-info";
-import { mockPurchases } from "../test-support/native-purchases";
+import {
+  activeCustomerInfo,
+  customerInfo,
+  entitlement,
+  inactiveCustomerInfo,
+} from "../test-support/customer-info";
+import {
+  mockPurchases,
+  preparePurchases,
+} from "../test-support/native-purchases";
 import { defaultOffering } from "../test-support/offering";
 
-jest.mock("@sentry/react-native", () => ({
-  init: jest.fn(),
-  captureException: jest.fn(),
-  wrap: (component: ComponentType) => component,
-}));
 jest.mock("expo-application", () => ({ nativeApplicationVersion: "2.9.0" }));
-jest.mock("react-native-keyboard-controller", () =>
-  jest.requireActual("react-native-keyboard-controller/jest"),
-);
 jest.mock("expo-constants", () => {
   const actual = jest.requireActual("expo-constants");
   return {
@@ -72,21 +72,6 @@ jest.mock("expo-constants", () => {
     },
   };
 });
-jest.mock("@react-native-async-storage/async-storage", () =>
-  jest.requireActual(
-    "@react-native-async-storage/async-storage/jest/async-storage-mock",
-  ),
-);
-jest.mock("react-native-auth0", () => {
-  jest.requireActual("react-native").NativeModules.A0Auth0 = jest.requireActual(
-    "@/features/accounts/test-support/native-auth0",
-  ).mockAuth0;
-  return jest.requireActual("react-native-auth0");
-});
-jest.mock("react-native-purchases", () => ({
-  __esModule: true,
-  default: jest.requireActual("../test-support/native-purchases").mockPurchases,
-}));
 jest.mock("react-native-purchases-ui", () => {
   const { Text } = jest.requireActual("react-native");
   return {
@@ -133,16 +118,6 @@ const poolPath = `/pools/${sportingId}`;
 const clubPath = `/clubs/${sportingId}`;
 let mockAccount: AccountResponse;
 
-/** SDK evidence only: active maps are authoritative even when fixture dates are historical. */
-function rights(store: "APP_STORE" | "PROMOTIONAL") {
-  const active = { "Blockout Pro": entitlement({ store }) };
-  return customerInfo({
-    active,
-    all: active,
-    verification: mockPurchases.VERIFICATION_RESULT.NOT_REQUESTED,
-  });
-}
-
 // Cold starts load the full router before these tests traverse several screens.
 jest.setTimeout(15_000);
 
@@ -178,32 +153,13 @@ beforeEach(async () => {
     });
   });
   mockAuth0.webAuthLogout.mockReset().mockResolvedValue();
-  const inactive = customerInfo({
-    active: {},
-    all: {},
-    verification: mockPurchases.VERIFICATION_RESULT.NOT_REQUESTED,
-  });
-  let configured = false;
-  mockPurchases.configure.mockReset().mockImplementation(() => {
-    configured = true;
-  });
-  mockPurchases.isConfigured
-    .mockReset()
-    .mockImplementation(async () => configured);
-  mockPurchases.isAnonymous.mockReset().mockResolvedValue(false);
-  mockPurchases.logIn
-    .mockReset()
-    .mockResolvedValue({ customerInfo: inactive, created: false });
-  mockPurchases.logOut.mockReset().mockResolvedValue(inactive);
-  mockPurchases.getCustomerInfo.mockReset().mockResolvedValue(inactive);
+  const inactive = inactiveCustomerInfo();
+  preparePurchases(inactive);
   mockPurchases.restorePurchases.mockReset().mockResolvedValue(inactive);
   mockPurchases.getOfferings
     .mockReset()
     .mockResolvedValue({ current: null, all: { default: defaultOffering } });
   mockCreateAd.mockReset().mockImplementation(controlledInterstitial);
-  jest.mocked(InterstitialAd.createForAdRequest).mockClear();
-  nativeAdvertising.AdsConsent.requestInfoUpdate.mockClear();
-  nativeAdvertising.AdsConsent.loadAndShowConsentFormIfRequired.mockClear();
   mockFetch.mockReset().mockImplementation(async (url) => {
     const parsed = new URL(String(url));
     const path = parsed.pathname;
@@ -423,7 +379,9 @@ it.each([
     if (state === "guest") {
       mockAuth0.hasValidCredentials.mockResolvedValue(false);
     } else if (state === "paid") {
-      mockPurchases.getCustomerInfo.mockResolvedValue(rights("APP_STORE"));
+      mockPurchases.getCustomerInfo.mockResolvedValue(
+        activeCustomerInfo({ store: "APP_STORE" }),
+      );
     } else if (state === "unknown") {
       mockPurchases.getCustomerInfo.mockRejectedValue(
         new Error("Native verification unavailable"),
@@ -536,7 +494,9 @@ it.each(["APP_STORE", "PROMOTIONAL"] as const)(
     const oldAd = mockCreateAd.mock.results[0].value;
     await act(() => oldAd.emit(AdEventType.LOADED));
     expect(mockPurchases.getOfferings).toHaveBeenCalledTimes(1);
-    mockPurchases.getCustomerInfo.mockResolvedValue(rights(store));
+    mockPurchases.getCustomerInfo.mockResolvedValue(
+      activeCustomerInfo({ store }),
+    );
     const signal =
       mockPurchases.addCustomerInfoUpdateListener.mock.calls.at(-1)?.[0];
     if (!signal) {
@@ -544,7 +504,7 @@ it.each(["APP_STORE", "PROMOTIONAL"] as const)(
     }
 
     // When
-    await act(() => signal(rights(store)));
+    await act(() => signal(activeCustomerInfo({ store })));
     await waitFor(() => expect(owners.pro.state.status).toBe("active"));
     await visitMappedTeam(11);
 
@@ -591,7 +551,9 @@ it.each(["APP_STORE", "PROMOTIONAL"] as const)(
   "avoids automatic consent and purchase prompts for known %s Pro while retaining F05/F12 permissions",
   async (store) => {
     // Given
-    mockPurchases.getCustomerInfo.mockResolvedValue(rights(store));
+    mockPurchases.getCustomerInfo.mockResolvedValue(
+      activeCustomerInfo({ store }),
+    );
     await openInstallation();
     await waitFor(() => expect(owners.pro.state.status).toBe("active"));
 
@@ -622,7 +584,9 @@ it.each(["APP_STORE", "PROMOTIONAL"] as const)(
 
 it("does not transfer a gifted exemption to the guest after actual F05 sign-out", async () => {
   // Given
-  mockPurchases.getCustomerInfo.mockResolvedValue(rights("PROMOTIONAL"));
+  mockPurchases.getCustomerInfo.mockResolvedValue(
+    activeCustomerInfo({ store: "PROMOTIONAL" }),
+  );
   await openInstallation();
   await waitFor(() => expect(owners.pro.state.status).toBe("active"));
   await act(() => router.push("/profile"));
@@ -662,7 +626,9 @@ it.each(["inactive", "active"] as const)(
     // Given
     mockAccount.permissions.manageMaintenance = true;
     if (status === "active") {
-      mockPurchases.getCustomerInfo.mockResolvedValue(rights("APP_STORE"));
+      mockPurchases.getCustomerInfo.mockResolvedValue(
+        activeCustomerInfo({ store: "APP_STORE" }),
+      );
     }
     await openInstallation();
     await waitFor(() => expect(owners.pro.state.status).toBe(status));
@@ -723,7 +689,7 @@ it("uses the SDK entitlement listener after the native purchase view is removed"
     status: "inactive",
     operation: "idle",
   });
-  const paid = rights("APP_STORE");
+  const paid = activeCustomerInfo({ store: "APP_STORE" });
   mockPurchases.getCustomerInfo.mockResolvedValue(paid);
   const listener =
     mockPurchases.addCustomerInfoUpdateListener.mock.calls.at(-1)?.[0];
@@ -742,12 +708,12 @@ it("uses the SDK entitlement listener after the native purchase view is removed"
 
 it("keeps inactive sporting access public when consent and the Pro banner price are unavailable", async () => {
   // Given
-  jest
-    .spyOn(nativeAdvertising.AdsConsent, "requestInfoUpdate")
-    .mockRejectedValue(new Error("Native consent unavailable"));
-  jest
-    .spyOn(nativeAdvertising.AdsConsent, "getConsentInfo")
-    .mockRejectedValue(new Error("No cached native consent"));
+  nativeAdvertising.AdsConsent.requestInfoUpdate.mockRejectedValueOnce(
+    new Error("Native consent unavailable"),
+  );
+  nativeAdvertising.AdsConsent.getConsentInfo.mockRejectedValueOnce(
+    new Error("No cached native consent"),
+  );
   mockPurchases.getOfferings.mockRejectedValueOnce(
     new Error("No native offer"),
   );

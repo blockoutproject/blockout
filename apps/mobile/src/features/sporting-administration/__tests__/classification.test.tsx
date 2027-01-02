@@ -30,7 +30,6 @@ import { Stack, router } from "expo-router";
 import { renderRouter } from "expo-router/testing-library";
 import { NavigationLink } from "@/shared/components/navigation-link";
 import { sheetScreenOptions } from "@/shared/components/sheet";
-import type { ComponentType } from "react";
 import RootLayout from "@/app/_layout";
 import OnboardingRoute from "@/app/onboarding";
 import OperationsLayout from "@/app/(operations)/_layout";
@@ -56,43 +55,13 @@ import { ClassificationScreen } from "../screens/classification-screen";
 import { DivisionsScreen } from "../screens/divisions-screen";
 import { MappingScreen } from "../screens/mapping-screen";
 
-jest.mock("@sentry/react-native", () => ({
-  init: jest.fn(),
-  captureException: jest.fn(),
-  wrap: (component: ComponentType) => component,
-}));
-jest.mock("react-native-purchases", () => ({
-  __esModule: true,
-  default: jest.requireActual("@/features/pro/test-support/native-purchases")
-    .mockPurchases,
-}));
-jest.mock("@/features/onboarding/initialize-v2-installation", () => ({
-  initializeV2Installation: jest.fn(),
-}));
-jest.mock(
-  "react-native-safe-area-context",
-  () => jest.requireActual("react-native-safe-area-context/jest/mock").default,
-);
-jest.mock("react-native-keyboard-controller", () =>
-  jest.requireActual("react-native-keyboard-controller/jest"),
-);
-jest.mock("react-native-auth0", () => {
-  jest.requireActual("react-native").NativeModules.A0Auth0 = jest.requireActual(
-    "@/features/accounts/test-support/native-auth0",
-  ).mockAuth0;
-  return jest.requireActual("react-native-auth0");
-});
+jest.mock("@/features/onboarding/initialize-v2-installation");
 jest.mock("expo/fetch", () => ({
   fetch: (url: RequestInfo | URL, options?: RequestInit) =>
     String(url).endsWith("/application-access")
       ? Promise.resolve(Response.json(mockAccess()))
       : mockFetch(url, options),
 }));
-jest.mock("@react-native-async-storage/async-storage", () =>
-  jest.requireActual(
-    "@react-native-async-storage/async-storage/jest/async-storage-mock",
-  ),
-);
 const mockFetch = jest.fn<
   Promise<Response>,
   [RequestInfo | URL, RequestInit?]
@@ -114,15 +83,10 @@ const classification: NonNullable<AcquisitionClassificationResponse> = {
   format: "6x6",
   gender: "female",
 };
-let stored: ClassificationDetailResponse = {
-  id,
-
-  setting: null,
-  effective: classification,
-};
+let stored: ClassificationDetailResponse;
 let permissions: AccountPermissionsResponse;
 let client: QueryClient;
-let publicClient = createQueryClient();
+let publicClient: QueryClient;
 const environment = { ...process.env };
 
 /** Synthetic baseline HTTP peer; each scenario owns its changed network outcome. */
@@ -719,6 +683,7 @@ it("retains dirty choices and displays conflicting scopes without applying a sub
 });
 
 it("retains the choice when cancelling discard and closes only after confirmation", async () => {
+  // Given
   stored.setting = classification;
   jest.spyOn(Alert, "alert");
   const user = userEvent.setup();
@@ -727,23 +692,29 @@ it("retains the choice when cancelling discard and closes only after confirmatio
   await user.press(await screen.findByRole("radio", { name: "4 × 4" }));
   await user.press(await screen.findByRole("button", { name: "Genre" }));
 
+  // When
   await act(() => router.back());
 
+  // Then
   expect(
     await screen.findByRole("button", { name: "Format" }),
   ).toHaveAccessibilityValue({ text: "4\u00a0×\u00a04" });
   expect(Alert.alert).not.toHaveBeenCalled();
 
+  // When
   await user.press(screen.getByRole("button", { name: "Fermer" }));
-  await act(() => nativeAlertAction("Continuer la saisie")());
+  await act(nativeAlertAction("Continuer la saisie"));
 
+  // Then
   expect(
     screen.getByRole("button", { name: "Format" }),
   ).toHaveAccessibilityValue({ text: "4\u00a0×\u00a04" });
 
+  // When
   await user.press(screen.getByRole("button", { name: "Fermer" }));
-  await act(() => nativeAlertAction("Abandonner")());
+  await act(nativeAlertAction("Abandonner"));
 
+  // Then
   await screen.findByText("Mapping des poules");
   expect(
     screen.queryByRole("button", { name: "Enregistrer" }),
@@ -829,36 +800,7 @@ it.each(["lost-response", "unknown-conflict", "forbidden"])(
     expect(writes[1][1]?.body).toBe(writes[0][1]?.body);
   },
 );
-it("uses an independent explicit activity command for its original division", async () => {
-  // Given
-  jest.spyOn(Alert, "alert");
-  let current = division;
-  mockFetch.mockImplementation((url, options) => {
-    if (options?.method === "PUT") {
-      current = { ...division, active: false };
-    }
-    return String(url).includes(`/divisions/${divisionId}`)
-      ? Promise.resolve(json(current))
-      : respond(url, options);
-  });
-  const user = userEvent.setup();
-  await renderEditor("division");
-  // When
-  await user.press(
-    await screen.findByRole("button", { name: "Désactiver la division" }),
-  );
-  await act(async () => nativeAlertAction("Désactiver")());
-  // Then
-  await waitFor(() =>
-    expect(mockFetch).toHaveBeenCalledWith(
-      expect.stringContaining(`/divisions/${divisionId}/activity`),
-      expect.objectContaining({
-        method: "PUT",
-        body: JSON.stringify({ active: false }),
-      }),
-    ),
-  );
-});
+
 it("does not grant classification reads or writes to a lifecycle-only operator", async () => {
   // Given
   permissions = { manageDivisionLifecycle: true };
@@ -1172,9 +1114,10 @@ it.each(["classification", "activity"])(
     // Given
     if (operation === "classification") {
       stored.setting = classification;
+    } else {
+      jest.spyOn(Alert, "alert");
     }
     const clubKey = getListClubTeamsQueryKey(id, { seasonId: inactiveId });
-    jest.spyOn(Alert, "alert");
     let accepted = false;
     mockFetch.mockImplementation((url, options) => {
       if (options?.method === "PUT") {
@@ -1202,6 +1145,7 @@ it.each(["classification", "activity"])(
       await user.press(
         await screen.findByRole("button", { name: "Désactiver la division" }),
       );
+      await act(nativeAlertAction("Désactiver"));
     } else {
       await user.press(await screen.findByRole("button", { name: "Format" }));
       await user.press(await screen.findByRole("radio", { name: "4 × 4" }));
@@ -1209,14 +1153,18 @@ it.each(["classification", "activity"])(
         await screen.findByRole("button", { name: "Enregistrer" }),
       );
     }
-    if (operation === "activity") {
-      await act(async () => nativeAlertAction("Désactiver")());
-    }
 
     // Then
     if (operation === "activity") {
       await screen.findByText(
         "Division désactivée. L’historique est conservé.",
+      );
+      expect(mockFetch).toHaveBeenCalledWith(
+        expect.stringContaining(`/divisions/${divisionId}/activity`),
+        expect.objectContaining({
+          method: "PUT",
+          body: JSON.stringify({ active: false }),
+        }),
       );
     }
     await waitFor(() =>

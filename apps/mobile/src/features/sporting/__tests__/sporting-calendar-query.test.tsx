@@ -1,3 +1,4 @@
+import type { QueryClient } from "@tanstack/react-query";
 import type { MatchCalendarResponse } from "../../../../.generated/schemas/index.zod";
 import { createQueryClient } from "@/shared/query/query-client";
 import { createConsultationQueries } from "../api/consultation-queries";
@@ -14,7 +15,7 @@ const selection = {
   category: "upcoming" as const,
   timeZone: "Europe/Paris",
 };
-let client = createQueryClient();
+let client: QueryClient;
 const queries = createConsultationQueries(
   { subject: null, accountId: null },
   { request: (value) => value },

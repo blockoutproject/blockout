@@ -1,5 +1,4 @@
-import { useLayoutEffect, type PropsWithChildren, type ReactNode } from "react";
-import { useQueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { type ReactNode } from "react";
 import {
   act,
   cleanup,
@@ -10,19 +9,13 @@ import {
   waitFor,
 } from "@testing-library/react-native";
 import { Alert, Pressable, Text } from "react-native";
+import { nativeAlertAction } from "@/shared/native/test-support/native-alert";
 import { createQueryClient } from "@/shared/query/query-client";
-import { ThemeProvider } from "@/shared/theme/theme-provider";
-import {
-  useApplicationAccess,
-  ApplicationAccessProvider,
-} from "@/features/access/queries/use-application-access";
+import { useApplicationAccess } from "@/features/access/queries/use-application-access";
 import { applicationAccessResponse as mockApplicationAccessResponse } from "@/shared/api/test-support/application-access";
-import {
-  AccountSessionProvider,
-  useAccountSession,
-} from "@/features/accounts/session/account-session-provider";
-import { AccountFeedbackProvider } from "@/features/accounts/test-support/account-feedback-provider";
+import { useAccountSession } from "@/features/accounts/session/account-session-provider";
 import { accountResponse } from "@/features/accounts/test-support/account-response";
+import { AccountProviders } from "@/features/accounts/test-support/account-providers";
 import {
   credentialsFor,
   mockAuth0,
@@ -36,18 +29,7 @@ import { matchDetail } from "@/features/sporting/test-support/consultation-data"
 import { getGetMyAccountQueryKey } from "../../../../.generated/mobile";
 import type { OwnStreamContributionDetailResponse } from "../../../../.generated/schemas/index.zod";
 
-jest.mock("react-native-keyboard-controller", () =>
-  jest.requireActual("react-native-keyboard-controller/jest"),
-);
-jest.mock("@/features/onboarding/initialize-v2-installation", () => ({
-  initializeV2Installation: jest.fn(),
-}));
-jest.mock("react-native-auth0", () => {
-  jest.requireActual("react-native").NativeModules.A0Auth0 = jest.requireActual(
-    "@/features/accounts/test-support/native-auth0",
-  ).mockAuth0;
-  return jest.requireActual("react-native-auth0");
-});
+jest.mock("@/features/onboarding/initialize-v2-installation");
 jest.mock("expo-router", () => ({
   ...jest.requireActual("expo-router"),
   usePreventRemove: jest.fn(() => () => undefined),
@@ -95,11 +77,9 @@ const accepted = {
     canWithdraw: true,
   },
 } satisfies OwnStreamContributionDetailResponse;
-let publicClient = createQueryClient();
-let client = publicClient;
-// Failure presentation is isolated here; native retry defaults have their own Query suite.
-publicClient.setQueryDefaults([], { retry: false });
-let context = ownContributions();
+let publicClient: ReturnType<typeof createQueryClient>;
+let client: ReturnType<typeof createQueryClient>;
+let context: ReturnType<typeof ownContributions>;
 let failRefresh = false;
 let posts: RequestInit[] = [];
 beforeEach(() => {
@@ -131,30 +111,33 @@ beforeEach(() => {
     .mockReset()
     .mockResolvedValue(credentialsFor("auth0|synthetic"));
   mockAuth0.saveCredentials.mockReset().mockResolvedValue();
-  mockFetch.mockReset().mockImplementation(async (url, init) => {
-    if (String(url).endsWith("/me")) {
-      return Response.json(account);
-    }
-    if (String(url).includes("/stream-contributions")) {
-      if (init?.method === "POST") {
-        posts.push(init);
-        return Response.json(accepted, { status: 201 });
-      }
-      if (failRefresh) {
-        return Response.json(
-          {
-            type: "urn:blockout:problem:unavailable",
-            title: "Unavailable",
-            status: 503,
-          },
-          { status: 503 },
-        );
-      }
-      return Response.json(context);
-    }
-    return Response.json(match);
-  });
+  mockFetch.mockReset().mockImplementation(respond);
 });
+
+async function respond(url: RequestInfo | URL, init?: RequestInit) {
+  if (String(url).endsWith("/me")) {
+    return Response.json(account);
+  }
+  if (String(url).includes("/stream-contributions")) {
+    if (init?.method === "POST") {
+      posts.push(init);
+      return Response.json(accepted, { status: 201 });
+    }
+    if (failRefresh) {
+      return Response.json(
+        {
+          type: "urn:blockout:problem:unavailable",
+          title: "Unavailable",
+          status: 503,
+        },
+        { status: 503 },
+      );
+    }
+    return Response.json(context);
+  }
+  return Response.json(match);
+}
+
 afterEach(async () => {
   await waitFor(() => expect(client.isFetching()).toBe(0));
   await act(async () => {
@@ -175,20 +158,15 @@ async function mount(
   content: ReactNode = <ContributionScreen matchId={match.match.id} />,
 ) {
   await render(
-    <QueryClientProvider client={publicClient}>
-      <ThemeProvider>
-        <ApplicationAccessProvider>
-          <AccountSessionProvider>
-            <PrivateQueries>
-              <AccountFeedbackProvider>
-                {content}
-                <SessionExit />
-              </AccountFeedbackProvider>
-            </PrivateQueries>
-          </AccountSessionProvider>
-        </ApplicationAccessProvider>
-      </ThemeProvider>
-    </QueryClientProvider>,
+    <AccountProviders
+      publicClient={publicClient}
+      onClient={(current) => {
+        client = current;
+      }}
+    >
+      {content}
+      <SessionExit />
+    </AccountProviders>,
   );
 }
 
@@ -369,16 +347,12 @@ it("retains the typed address through account read failure and a GET-only retry"
     await screen.findByLabelText("Adresse du lien"),
     "https://youtu.be/retained",
   );
-  const boundary = mockFetch.getMockImplementation();
   let unavailable = true;
   mockFetch.mockImplementation(async (url, init) => {
     if (String(url).endsWith("/me") && unavailable) {
       return Response.json({ status: 503 }, { status: 503 });
     }
-    if (!boundary) {
-      throw new Error("Missing test HTTP boundary");
-    }
-    return boundary(url, init);
+    return respond(url, init);
   });
 
   // When
@@ -573,7 +547,6 @@ it("refreshes the actual F03 match key after a publication under explicit mainte
       bypassMaintenance: true,
     },
   });
-  const reads = mockFetch.getMockImplementation();
   let matchReads = 0;
   mockFetch.mockImplementation(async (url, init) => {
     if (String(url).endsWith("/me")) {
@@ -582,10 +555,7 @@ it("refreshes the actual F03 match key after a publication under explicit mainte
     if (new URL(String(url)).pathname === `/matches/${match.match.id}`) {
       matchReads++;
     }
-    if (!reads) {
-      throw new Error("Missing test HTTP boundary");
-    }
-    return reads(url, init);
+    return respond(url, init);
   });
   const user = userEvent.setup();
   await mount();
@@ -807,7 +777,6 @@ it("withdraws only the confirmed published version despite an edited draft and u
     activeContribution: accepted.contribution,
     eligibility: { canSubmit: false, requiresApproval: false },
   });
-  const boundary = mockFetch.getMockImplementation();
   const writes: { url: string; body: unknown }[] = [];
   mockFetch.mockImplementation(async (url, init) => {
     if (init?.method === "PATCH") {
@@ -821,10 +790,7 @@ it("withdraws only the confirmed published version despite an edited draft and u
         },
       });
     }
-    if (!boundary) {
-      throw new Error("Missing test HTTP boundary");
-    }
-    return boundary(url, init);
+    return respond(url, init);
   });
   const user = userEvent.setup();
   await mount(<ReplacementForm />);
@@ -845,12 +811,7 @@ it("withdraws only the confirmed published version despite an edited draft and u
   expect(writes).toHaveLength(0);
 
   // When
-  await act(async () =>
-    jest
-      .mocked(Alert.alert)
-      .mock.calls[0]?.[2]?.find((button) => button.text === "Retirer le lien")
-      ?.onPress?.(),
-  );
+  await act(nativeAlertAction("Retirer le lien"));
 
   // Then
   await waitFor(() =>
@@ -878,10 +839,7 @@ it.each(["session", "unmount"])(
     const user = userEvent.setup();
     await mount(<ReplacementForm />);
     await user.press(await screen.findByRole("button", { name: "Retirer" }));
-    const buttons = jest.mocked(Alert.alert).mock.calls[0]?.[2];
-    const confirm = buttons?.find(
-      (button) => button.text === "Retirer le lien",
-    )?.onPress;
+    const confirm = nativeAlertAction("Retirer le lien");
 
     // When
     if (departure === "session") {
@@ -892,7 +850,7 @@ it.each(["session", "unmount"])(
     if (departure === "unmount") {
       await cleanup();
     }
-    await act(async () => confirm?.());
+    await act(confirm);
 
     // Then
     expect(
@@ -901,15 +859,3 @@ it.each(["session", "unmount"])(
     expect(mockDismissTo).not.toHaveBeenCalled();
   },
 );
-
-/** Captures the identity-owned private cache while retaining the public cache for fixture cleanup. */
-function PrivateQueries({ children }: Readonly<PropsWithChildren>) {
-  const privateClient = useQueryClient();
-  // Configure deterministic failure presentation before child Query observers mount.
-  privateClient.setQueryDefaults([], { retry: false, gcTime: Infinity });
-  privateClient.setMutationDefaults([], { gcTime: Infinity });
-  useLayoutEffect(() => {
-    client = privateClient;
-  }, [privateClient]);
-  return children;
-}

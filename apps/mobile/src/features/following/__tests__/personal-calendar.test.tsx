@@ -1,4 +1,4 @@
-import { InfiniteQueryObserver } from "@tanstack/react-query";
+import { InfiniteQueryObserver, type QueryClient } from "@tanstack/react-query";
 import { waitFor } from "@testing-library/react-native";
 import type { PersonalMatchCalendarResponse } from "../../../../.generated/schemas/index.zod";
 import { createQueryClient } from "@/shared/query/query-client";
@@ -23,7 +23,7 @@ const selection = {
   category: "upcoming",
   timeZone: "Europe/Paris",
 } as const;
-let client = createQueryClient();
+let client: QueryClient;
 let owner: FollowingOwner;
 
 /** Synthetic current I/O boundary; generated HTTP and one-time validation stay real. */

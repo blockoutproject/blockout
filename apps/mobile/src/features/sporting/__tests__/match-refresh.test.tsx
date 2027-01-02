@@ -28,26 +28,7 @@ import { ClubScreen } from "../screens/club-screen";
 import { TeamScreen } from "../screens/team-screen";
 import { MatchScreen } from "../screens/match-screen";
 
-jest.mock("@sentry/react-native", () => ({ captureException: jest.fn() }));
-jest.mock("@react-native-async-storage/async-storage", () =>
-  jest.requireActual(
-    "@react-native-async-storage/async-storage/jest/async-storage-mock",
-  ),
-);
-jest.mock("react-native-purchases", () => ({
-  __esModule: true,
-  default: jest.requireActual("@/features/pro/test-support/native-purchases")
-    .mockPurchases,
-}));
-jest.mock("@/features/onboarding/initialize-v2-installation", () => ({
-  initializeV2Installation: jest.fn(),
-}));
-jest.mock("react-native-auth0", () => {
-  jest.requireActual("react-native").NativeModules.A0Auth0 = jest.requireActual(
-    "@/features/accounts/test-support/native-auth0",
-  ).mockAuth0;
-  return jest.requireActual("react-native-auth0");
-});
+jest.mock("@/features/onboarding/initialize-v2-installation");
 jest.mock("expo-router", () => ({
   ...jest.requireActual("expo-router"),
   // These isolated features control native focus; route integration suites keep Router itself.
@@ -491,15 +472,31 @@ it("retains an already loaded calendar across match focus/foreground reads witho
   ).toBeOnTheScreen();
 });
 
-it("refreshes only the active club tab while preserving common information and sibling calendars", async () => {
+it("refreshes only the active club calendar for the selected season", async () => {
   // Given
+  const seasonId = "00000000-0000-4000-8000-000000000010";
+  detail.match.pool.season.id = seasonId;
   const user = userEvent.setup();
   await renderPage(<ClubScreen clubId={sportingId} />);
   await screen.findByText("Club des Rives");
   await layoutNativeTabs();
   await screen.findByText("Coordonnées");
+
+  // When
   await user.press(screen.getByRole("tab", { name: "À venir" }));
   await screen.findByText("Pas de match pour cette sélection");
+
+  // Then
+  const upcoming = mockFetch.mock.calls
+    .map(([url]) => new URL(url))
+    .find((url) => url.pathname === "/matches");
+  expect(upcoming?.searchParams.get("clubId")).toBe(sportingId);
+  expect(upcoming?.searchParams.get("seasonId")).toBe(seasonId);
+  expect(upcoming?.searchParams.get("category")).toBe("upcoming");
+  expect(screen.getByLabelText("Actualiser les données")).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Actualiser" })).toBeOnTheScreen();
+
+  // When
   await user.press(screen.getByRole("tab", { name: "Terminés" }));
   await screen.findByText("Pas de match pour cette sélection");
   await waitFor(() => expect(client.isFetching()).toBe(0));

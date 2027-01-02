@@ -15,8 +15,8 @@ import {
 import { initializeV2Installation } from "@/features/onboarding/initialize-v2-installation";
 import { ThemeProvider } from "@/shared/theme/theme-provider";
 import { ProProvider, usePro, type ProContext } from "../pro-provider";
-import { customerInfo } from "./customer-info";
-import { mockPurchases } from "./native-purchases";
+import { inactiveCustomerInfo } from "./customer-info";
+import { preparePurchases } from "./native-purchases";
 
 /** Ordinary real-provider descendant; captured APIs expose actions without mocking their behavior. */
 function Probe({ capture }: Readonly<ProHarnessProps>) {
@@ -67,23 +67,7 @@ export function prepareProNativeIO() {
     .mockReset()
     .mockResolvedValue(credentialsFor("auth0|synthetic"));
   mockAuth0.clearCredentials.mockReset().mockResolvedValue();
-  let configured = false;
-  mockPurchases.configure.mockReset().mockImplementation(() => {
-    configured = true;
-  });
-  mockPurchases.isConfigured
-    .mockReset()
-    .mockImplementation(async () => configured);
-  mockPurchases.isAnonymous.mockReset().mockResolvedValue(false);
-  const info = customerInfo({
-    active: {},
-    all: {},
-    verification: mockPurchases.VERIFICATION_RESULT.NOT_REQUESTED,
-  });
-  mockPurchases.getCustomerInfo.mockReset().mockResolvedValue(info);
-  mockPurchases.logIn
-    .mockReset()
-    .mockResolvedValue({ customerInfo: info, created: false });
-  mockPurchases.logOut.mockReset().mockResolvedValue(info);
+  const info = inactiveCustomerInfo();
+  preparePurchases(info);
   return info;
 }

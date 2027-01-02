@@ -1,3 +1,4 @@
+import { json } from "@/shared/api/test-support/json-response";
 import { accountResponse } from "../test-support/account-response";
 import { ERROR_CARD_TITLE } from "@/shared/components/error-copy";
 import { AccountFeedbackProvider } from "../test-support/account-feedback-provider";
@@ -20,20 +21,8 @@ import { SignInScreen } from "../screens/sign-in-screen";
 import { ProfileScreen } from "../screens/profile-screen";
 import { credentialsFor, mockAuth0 } from "../test-support/native-auth0";
 
-// The installed library controls native keyboard I/O; form and session behavior remain real.
-jest.mock("react-native-keyboard-controller", () =>
-  jest.requireActual("react-native-keyboard-controller/jest"),
-);
 jest.mock("expo-application", () => ({ nativeApplicationVersion: "2.9.3" }));
-jest.mock("@/features/onboarding/initialize-v2-installation", () => ({
-  initializeV2Installation: jest.fn(),
-}));
-jest.mock("react-native-auth0", () => {
-  jest.requireActual("react-native").NativeModules.A0Auth0 = jest.requireActual(
-    "../test-support/native-auth0",
-  ).mockAuth0;
-  return jest.requireActual("react-native-auth0");
-});
+jest.mock("@/features/onboarding/initialize-v2-installation");
 
 // Navigation is an external boundary here; the discard guard has real-router coverage in its owning suite.
 jest.mock("expo-router", () => ({
@@ -313,7 +302,14 @@ it.each(["rejected", "lost"] as const)(
           if (outcome === "lost") {
             throw new TypeError("Response lost");
           }
-          return problem(422, "provider-email-unavailable");
+          return json(
+            {
+              type: "https://blockout.app/problems/provider-email-unavailable",
+              status: 422,
+              title: "Request refused",
+            },
+            422,
+          );
         }
         return json(account, 201);
       }
@@ -465,20 +461,3 @@ it("does not start hosted login or establishment behind F12 admission", async ()
   expect(mockAuth0.webAuth).not.toHaveBeenCalled();
   expect(mockFetch).not.toHaveBeenCalled();
 });
-
-/** Synthetic canonical response; no live provider is involved. */
-function json(body: unknown, status = 200) {
-  return Response.json(body, { status });
-}
-
-/** Safe canonical Problem Details without provider diagnostics. */
-function problem(status: number, type: string) {
-  return new Response(
-    JSON.stringify({
-      type: `https://blockout.app/problems/${type}`,
-      status,
-      title: "Request refused",
-    }),
-    { status, headers: { "Content-Type": "application/problem+json" } },
-  );
-}

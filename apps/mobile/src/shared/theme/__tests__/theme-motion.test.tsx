@@ -16,20 +16,15 @@ function MotionPreference() {
 }
 
 /** The Jest preset replaces the native event emitter. Use the actual subscription's handler. */
-function motionListener(
-  subscribe: jest.SpiedFunction<typeof AccessibilityInfo.addEventListener>,
-) {
-  return subscribe.mock.calls.find(
-    ([event]) => event === "reduceMotionChanged",
-  )?.[1];
+function motionListener() {
+  return jest
+    .mocked(AccessibilityInfo.addEventListener)
+    .mock.calls.find(([event]) => event === "reduceMotionChanged")?.[1];
 }
 
 beforeEach(() => jest.mocked(useStartupReducedMotion).mockReturnValue(false));
 
-afterEach(async () => {
-  await cleanup();
-  jest.restoreAllMocks();
-});
+afterEach(cleanup);
 
 it.each([
   { startupReduced: true, first: "Static", current: "Animated" },
@@ -41,9 +36,8 @@ it.each([
     jest.mocked(useStartupReducedMotion).mockReturnValue(startupReduced);
     const initial = Promise.withResolvers<boolean>();
     jest
-      .spyOn(AccessibilityInfo, "isReduceMotionEnabled")
-      .mockReturnValue(initial.promise);
-    const subscribe = jest.spyOn(AccessibilityInfo, "addEventListener");
+      .mocked(AccessibilityInfo.isReduceMotionEnabled)
+      .mockReturnValueOnce(initial.promise);
 
     // When
     await render(
@@ -62,7 +56,7 @@ it.each([
     expect(screen.getByText(current)).toBeOnTheScreen();
 
     // When
-    await act(() => motionListener(subscribe)?.(startupReduced));
+    await act(() => motionListener()?.(startupReduced));
 
     // Then
     expect(screen.getByText(first)).toBeOnTheScreen();
@@ -76,10 +70,6 @@ it("keeps the native form sheet while updating its animation from the system set
     return <Text>{`${presentation} ${animation}`}</Text>;
   }
 
-  jest
-    .spyOn(AccessibilityInfo, "isReduceMotionEnabled")
-    .mockResolvedValue(false);
-  const subscribe = jest.spyOn(AccessibilityInfo, "addEventListener");
   await render(
     <ThemeProvider>
       <SheetDestination />
@@ -88,7 +78,7 @@ it("keeps the native form sheet while updating its animation from the system set
   expect(screen.getByText("formSheet default")).toBeOnTheScreen();
 
   // When
-  await act(() => motionListener(subscribe)?.(true));
+  await act(() => motionListener()?.(true));
 
   // Then
   expect(screen.getByText("formSheet none")).toBeOnTheScreen();
@@ -98,16 +88,15 @@ it("keeps a live native change when the initial preference read finishes late", 
   // Given
   const initial = Promise.withResolvers<boolean>();
   jest
-    .spyOn(AccessibilityInfo, "isReduceMotionEnabled")
-    .mockReturnValue(initial.promise);
-  const subscribe = jest.spyOn(AccessibilityInfo, "addEventListener");
+    .mocked(AccessibilityInfo.isReduceMotionEnabled)
+    .mockReturnValueOnce(initial.promise);
   await render(
     <ThemeProvider>
       <MotionPreference />
       <MotionPreference />
     </ThemeProvider>,
   );
-  const changeMotion = motionListener(subscribe);
+  const changeMotion = motionListener();
 
   // When
   await act(() => changeMotion?.(true));
@@ -127,12 +116,12 @@ it("reads and listens once per mounted theme tree and releases its listener", as
   // Given
   const initial = Promise.withResolvers<boolean>();
   const read = jest
-    .spyOn(AccessibilityInfo, "isReduceMotionEnabled")
-    .mockReturnValue(initial.promise);
+    .mocked(AccessibilityInfo.isReduceMotionEnabled)
+    .mockReturnValueOnce(initial.promise);
   const remove = jest.fn();
   const subscribe = jest
-    .spyOn(AccessibilityInfo, "addEventListener")
-    .mockReturnValue({ remove });
+    .mocked(AccessibilityInfo.addEventListener)
+    .mockReturnValueOnce({ remove });
   const view = await render(
     <ThemeProvider>
       <MotionPreference />
@@ -155,8 +144,8 @@ it("reads and listens once per mounted theme tree and releases its listener", as
 it("keeps the startup preference when the native read fails", async () => {
   // Given
   jest
-    .spyOn(AccessibilityInfo, "isReduceMotionEnabled")
-    .mockRejectedValue(new Error("Native unavailable"));
+    .mocked(AccessibilityInfo.isReduceMotionEnabled)
+    .mockRejectedValueOnce(new Error("Native unavailable"));
 
   // When
   await render(

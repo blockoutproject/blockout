@@ -33,26 +33,12 @@ import { supportContext } from "../model/support-context";
 import { supportMetadata } from "./fixtures";
 
 // F05/F09, Query and the generated support consumer are real; native/provider I/O is controlled.
-jest.mock("@sentry/react-native", () => ({ captureException: jest.fn() }));
-jest.mock("@/features/onboarding/initialize-v2-installation", () => ({
-  initializeV2Installation: jest.fn(),
-}));
-jest.mock("react-native-auth0", () => {
-  jest.requireActual("react-native").NativeModules.A0Auth0 = jest.requireActual(
-    "@/features/accounts/test-support/native-auth0",
-  ).mockAuth0;
-  return jest.requireActual("react-native-auth0");
-});
+jest.mock("@/features/onboarding/initialize-v2-installation");
 jest.mock("expo-constants", () => ({
   __esModule: true,
   default: {
     expoConfig: { extra: { revenueCat: { iosApiKey: "test_public" } } },
   },
-}));
-jest.mock("react-native-purchases", () => ({
-  __esModule: true,
-  default: jest.requireActual("@/features/pro/test-support/native-purchases")
-    .mockPurchases,
 }));
 jest.mock("expo/fetch", () => ({
   fetch: (url: RequestInfo | URL, options?: RequestInit) =>
@@ -68,7 +54,7 @@ const targetId = "00000000-0000-4000-8000-000000000319";
 const claimedAccountId = "00000000-0000-4000-8000-000000000999";
 const acceptedId = "00000000-0000-4000-8000-000000000320";
 const account = accountResponse();
-let publicClient = createQueryClient();
+let publicClient: ReturnType<typeof createQueryClient>;
 
 beforeEach(() => {
   jest.useFakeTimers();

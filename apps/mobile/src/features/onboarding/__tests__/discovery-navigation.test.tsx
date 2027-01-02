@@ -1,11 +1,9 @@
-import { ProfileScreen } from "@/features/accounts/screens/profile-screen";
 import { TECHNICAL_ERROR } from "@/shared/components/error-copy";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { focusManager } from "@tanstack/react-query";
 import { act, cleanup, screen, userEvent } from "@testing-library/react-native";
 import { Stack } from "expo-router";
 import { renderRouter } from "expo-router/testing-library";
-import type { ComponentType } from "react";
 import { Linking, Pressable, Text } from "react-native";
 import RootLayout from "@/app/_layout";
 import EntryRoute from "@/app/index";
@@ -21,33 +19,8 @@ import { initializeV2Installation } from "../initialize-v2-installation";
 import { readDiscoveryCompletion } from "../discovery-state";
 import { AccessGateScreen } from "@/features/access/screens/access-gate-screen";
 
-jest.mock("@sentry/react-native", () => ({
-  init: jest.fn(),
-  wrap: (component: ComponentType) => component,
-}));
 jest.mock("expo-application", () => ({ nativeApplicationVersion: "2.9.0" }));
-jest.mock("@react-native-async-storage/async-storage", () =>
-  jest.requireActual(
-    "@react-native-async-storage/async-storage/jest/async-storage-mock",
-  ),
-);
-jest.mock("../initialize-v2-installation", () => ({
-  initializeV2Installation: jest.fn(),
-}));
-jest.mock("react-native-purchases", () => ({
-  __esModule: true,
-  default: {
-    ...jest.requireActual("@/features/pro/test-support/native-purchases")
-      .mockPurchases,
-    restorePurchases: jest.fn(),
-  },
-}));
-jest.mock("react-native-auth0", () => {
-  jest.requireActual("react-native").NativeModules.A0Auth0 = jest.requireActual(
-    "@/features/accounts/test-support/native-auth0",
-  ).mockAuth0;
-  return jest.requireActual("react-native-auth0");
-});
+jest.mock("../initialize-v2-installation");
 jest.mock("expo/fetch", () => ({
   fetch: (url: RequestInfo | URL, options?: RequestInit) =>
     mockFetch(url, options),
@@ -87,7 +60,7 @@ afterEach(async () => {
 });
 
 /** Real root/public admission/session/discovery; unrelated business destinations remain route probes. */
-async function openInstallation(initialUrl = "/", SignIn = OrdinarySession) {
+function openInstallation(initialUrl = "/") {
   return renderRouter(
     {
       _layout: () => <RootLayout />,
@@ -99,12 +72,10 @@ async function openInstallation(initialUrl = "/", SignIn = OrdinarySession) {
       "(ordinary)/(tabs)/(home)/(personal)/index": () => (
         <Text>Ordinary home</Text>
       ),
-      "(ordinary)/profile": () => <ProfileScreen admitted proEntry={null} />,
-      "(recovery)/sign-in": () => <SignIn />,
-      "(ordinary)/legal": () => <Text>Legal route</Text>,
+      "(recovery)/sign-in": OrdinarySession,
       "(recovery)/support": () => <Text>Support route</Text>,
       "(operations)/_layout": () => <Stack />,
-      "(operations)/administration/index": () => <Text>Operations route</Text>,
+      "(operations)/administration/index": () => null,
     },
     { initialUrl },
   );

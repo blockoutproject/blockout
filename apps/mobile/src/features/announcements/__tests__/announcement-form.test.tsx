@@ -22,7 +22,6 @@ import { ThemeProvider } from "@/shared/theme/theme-provider";
 import { AnnouncementEditorScreen } from "../screens/editor-screen";
 import { AnnouncementOverviewScreen } from "../screens/overview-screen";
 
-jest.mock("@sentry/react-native", () => ({ captureException: jest.fn() }));
 let mockFocused = true;
 const mockChange = jest.fn();
 const mockRemove = jest.fn();
@@ -117,9 +116,6 @@ jest.mock("expo-router", () => ({
   }),
   usePreventRemove: () => jest.fn(),
 }));
-jest.mock("react-native-keyboard-controller", () =>
-  jest.requireActual("react-native-keyboard-controller/jest"),
-);
 
 const client = createQueryClient();
 client.setDefaultOptions({ mutations: { gcTime: Infinity } });

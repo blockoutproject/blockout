@@ -29,18 +29,7 @@ import MaintenanceRoute from "@/app/(operations)/administration/maintenance";
 // Exercise RN’s actual scroll/refresh composition; the preset still owns native host views.
 jest.unmock("react-native/Libraries/Components/ScrollView/ScrollView");
 
-jest.mock("react-native-keyboard-controller", () =>
-  jest.requireActual("react-native-keyboard-controller/jest"),
-);
-jest.mock("@/features/onboarding/initialize-v2-installation", () => ({
-  initializeV2Installation: jest.fn(),
-}));
-jest.mock("react-native-auth0", () => {
-  jest.requireActual("react-native").NativeModules.A0Auth0 = jest.requireActual(
-    "@/features/accounts/test-support/native-auth0",
-  ).mockAuth0;
-  return jest.requireActual("react-native-auth0");
-});
+jest.mock("@/features/onboarding/initialize-v2-installation");
 
 jest.mock("expo-router", () => ({
   ...jest.requireActual("expo-router"),
@@ -60,7 +49,7 @@ const mockFetch = jest.fn<
   [RequestInfo | URL, RequestInit?]
 >();
 let client: QueryClient;
-let publicClient = createQueryClient();
+let publicClient: ReturnType<typeof createQueryClient>;
 const environment = { ...process.env };
 const initial = {
   active: false,

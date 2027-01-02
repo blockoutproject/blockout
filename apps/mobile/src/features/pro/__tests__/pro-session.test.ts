@@ -3,8 +3,12 @@ import * as Sentry from "@sentry/react-native";
 import type { SessionSnapshot } from "@/features/accounts";
 import { waitFor } from "@testing-library/react-native";
 import Purchases from "react-native-purchases";
+import { preparePurchases } from "../test-support/native-purchases";
 import { createProSession } from "../pro-session";
-import { customerInfo, entitlement } from "../test-support/customer-info";
+import {
+  activeCustomerInfo,
+  inactiveCustomerInfo,
+} from "../test-support/customer-info";
 
 jest.mock("expo-constants", () => ({
   __esModule: true,
@@ -12,37 +16,14 @@ jest.mock("expo-constants", () => ({
     expoConfig: { extra: { revenueCat: { iosApiKey: "test_public" } } },
   },
 }));
-jest.mock("react-native-purchases", () => ({
-  __esModule: true,
-  default: jest.requireActual("../test-support/native-purchases").mockPurchases,
-}));
-jest.mock("@sentry/react-native", () => ({ captureException: jest.fn() }));
 const a = "00000000-0000-4000-8000-000000000001";
 const b = "00000000-0000-4000-8000-000000000002";
-const info = customerInfo({
-  active: {},
-  all: {},
-  verification: Purchases.VERIFICATION_RESULT.NOT_REQUESTED,
-});
+const info = inactiveCustomerInfo();
 let session: SessionSnapshot;
 let owner: ReturnType<typeof createProSession>;
 beforeEach(async () => {
   await AsyncStorage.clear();
-  jest.clearAllMocks();
-  let configured = false;
-  jest.mocked(Purchases.configure).mockImplementation(() => {
-    configured = true;
-  });
-  jest
-    .mocked(Purchases.isConfigured)
-    .mockReset()
-    .mockImplementation(async () => configured);
-  jest.mocked(Purchases.isAnonymous).mockResolvedValue(false);
-  jest
-    .mocked(Purchases.logIn)
-    .mockResolvedValue({ customerInfo: info, created: false });
-  jest.mocked(Purchases.logOut).mockResolvedValue(info);
-  jest.mocked(Purchases.getCustomerInfo).mockResolvedValue(info);
+  preparePurchases(info);
   session = { subject: null, accountId: null };
   owner = createProSession();
 });
@@ -131,12 +112,7 @@ it("accepts current login-supplied rights without another information read", asy
   session = { subject: `auth0|${a}`, accountId: a };
   owner.setTarget(session);
   await waitFor(() => expect(owner.getSnapshot()?.customerInfo).toBe(info));
-  const active = { "Blockout Pro": entitlement() };
-  const loginInfo = customerInfo({
-    active,
-    all: active,
-    verification: Purchases.VERIFICATION_RESULT.NOT_REQUESTED,
-  });
+  const loginInfo = activeCustomerInfo();
   jest
     .mocked(Purchases.logIn)
     .mockResolvedValueOnce({ customerInfo: loginInfo, created: false });

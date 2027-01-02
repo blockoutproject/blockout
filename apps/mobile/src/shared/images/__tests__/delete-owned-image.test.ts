@@ -2,10 +2,7 @@ import { File } from "expo-file-system";
 import * as Sentry from "@sentry/react-native";
 import { deleteOwnedImage } from "../delete-owned-image";
 
-jest.mock("@sentry/react-native", () => ({ captureException: jest.fn() }));
 jest.mock("expo-file-system", () => ({ File: jest.fn() }));
-
-afterEach(() => jest.clearAllMocks());
 
 it("leaves an already removed cache file alone", () => {
   // Given

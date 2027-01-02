@@ -31,7 +31,6 @@ it.each(["title", "description", "replyEmail"])("refuses blank %s", (field) => {
   // Given
   const draft = {
     ...validSupportValues(),
-    subject: "",
     [field]: " \n\u00a0 ",
   };
 
@@ -52,7 +51,6 @@ it.each([
     const exact = "🏐".repeat(maximum / 2);
     const draft = {
       ...validSupportValues(),
-      subject: "",
       [field]: exact,
     };
 
@@ -70,7 +68,6 @@ it("trims only the outer title/contact whitespace and preserves explanation", ()
   // Given
   const draft = {
     ...validSupportValues(),
-    subject: "",
     title: " Titre ",
     description: " Ligne 1\nLigne 2 ",
     replyEmail: " contact@example.invalid ",
@@ -92,7 +89,7 @@ it.each([
   ["oversized", "x".repeat(243) + "@example.invalid"],
 ])("refuses a %s reply contact", (_case, replyEmail) => {
   // Given
-  const draft = { ...validSupportValues(), subject: "", replyEmail };
+  const draft = { ...validSupportValues(), replyEmail };
 
   // When
   const result = supportSchema.safeParse(draft);
@@ -112,7 +109,7 @@ it("accepts exactly 254 email code units and refuses 255", () => {
     "." +
     "d".repeat(56) +
     ".test";
-  const draft = { ...validSupportValues(), subject: "", replyEmail };
+  const draft = { ...validSupportValues(), replyEmail };
 
   // When
   const exact = supportSchema.safeParse(draft);

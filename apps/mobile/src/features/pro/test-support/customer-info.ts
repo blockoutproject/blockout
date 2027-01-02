@@ -55,3 +55,24 @@ export function customerInfo(
     subscriptionsByProductIdentifier: {},
   };
 }
+
+/** One current Pro entitlement, also present in the SDK history. */
+export function activeCustomerInfo(
+  overrides: Partial<PurchasesEntitlementInfo> = {},
+) {
+  const active = { "Blockout Pro": entitlement(overrides) };
+  return customerInfo({
+    active,
+    all: active,
+    verification: VERIFICATION_RESULT.NOT_REQUESTED,
+  });
+}
+
+/** A successful SDK read with no current or historical entitlements. */
+export function inactiveCustomerInfo() {
+  return customerInfo({
+    active: {},
+    all: {},
+    verification: VERIFICATION_RESULT.NOT_REQUESTED,
+  });
+}

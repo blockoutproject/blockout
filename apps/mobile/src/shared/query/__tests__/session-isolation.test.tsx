@@ -23,15 +23,7 @@ import { accountResponse } from "@/features/accounts/test-support/account-respon
 import { createQueryClient } from "../query-client";
 import type { PropsWithChildren } from "react";
 
-jest.mock("@/features/onboarding/initialize-v2-installation", () => ({
-  initializeV2Installation: jest.fn(),
-}));
-jest.mock("react-native-auth0", () => {
-  jest.requireActual("react-native").NativeModules.A0Auth0 = jest.requireActual(
-    "@/features/accounts/test-support/native-auth0",
-  ).mockAuth0;
-  return jest.requireActual("react-native-auth0");
-});
+jest.mock("@/features/onboarding/initialize-v2-installation");
 jest.mock("expo/fetch", () => ({
   fetch: async (url: RequestInfo | URL) =>
     Response.json(
@@ -45,7 +37,7 @@ jest.mock("expo/fetch", () => ({
     ),
 }));
 const env = { ...process.env };
-let publicClient = createQueryClient();
+let publicClient: ReturnType<typeof createQueryClient>;
 beforeEach(() => {
   jest.useFakeTimers();
   Object.assign(process.env, {

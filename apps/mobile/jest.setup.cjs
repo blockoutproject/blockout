@@ -2,7 +2,30 @@
 // The application root now mounts RNGH; retain the package's native Jest boundary in every root consumer.
 require("react-native-gesture-handler/jestSetup");
 
-// The shared Pro owner reads installation storage through the standard native boundary.
+// Run the Auth0 SDK against the same native bridge in every session scenario.
+jest.mock("react-native-auth0", () => {
+  jest.requireActual("react-native").NativeModules.A0Auth0 = jest.requireActual(
+    "@/features/accounts/test-support/native-auth0",
+  ).mockAuth0;
+  return jest.requireActual("react-native-auth0");
+});
+
+jest.mock("react-native-purchases", () => ({
+  __esModule: true,
+  default: jest.requireActual("@/features/pro/test-support/native-purchases")
+    .mockPurchases,
+}));
+
+// The native telemetry suite loads the actual SDK explicitly.
+jest.mock("@sentry/react-native", () => ({
+  init: jest.fn(),
+  captureException: jest.fn(),
+  wrap: (component) => component,
+}));
+
+jest.mock("react-native-keyboard-controller", () =>
+  jest.requireActual("react-native-keyboard-controller/jest"),
+);
 jest.mock("@react-native-async-storage/async-storage", () =>
   jest.requireActual(
     "@react-native-async-storage/async-storage/jest/async-storage-mock",

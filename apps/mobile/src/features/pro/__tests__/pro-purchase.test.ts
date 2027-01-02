@@ -4,7 +4,10 @@ import { getProState } from "../pro-state";
 import { canShowProOffer } from "../pro-offering";
 import { purchaseErrorOutcome } from "../pro-operations";
 import { mockPurchases } from "../test-support/native-purchases";
-import { customerInfo, entitlement } from "../test-support/customer-info";
+import {
+  activeCustomerInfo,
+  inactiveCustomerInfo,
+} from "../test-support/customer-info";
 
 const { PURCHASES_ERROR_CODE } = mockPurchases;
 
@@ -14,21 +17,12 @@ jest.mock("expo-constants", () => ({
     expoConfig: { extra: { revenueCat: { iosApiKey: "test_public" } } },
   },
 }));
-jest.mock("react-native-purchases", () => ({
-  __esModule: true,
-  default: jest.requireActual("../test-support/native-purchases").mockPurchases,
-}));
-jest.mock("@sentry/react-native", () => ({ captureException: jest.fn() }));
 
 const session = {
   subject: "purchase-A",
   accountId: "00000000-0000-4000-8000-000000000251",
 };
-const inactive = customerInfo({
-  active: {},
-  all: {},
-  verification: mockPurchases.VERIFICATION_RESULT.NOT_REQUESTED,
-});
+const inactive = inactiveCustomerInfo();
 
 beforeEach(() => {
   mockPurchases.isConfigured.mockReset().mockResolvedValue(true);
@@ -111,14 +105,7 @@ it("accepts the SDK completion's active entitlement immediately and preserves gi
   await waitFor(() =>
     expect(owner.getSnapshot()?.association).toBe("associated"),
   );
-  const active = {
-    "Blockout Pro": entitlement({ store: "PROMOTIONAL", willRenew: false }),
-  };
-  const gifted = customerInfo({
-    active,
-    all: active,
-    verification: mockPurchases.VERIFICATION_RESULT.NOT_REQUESTED,
-  });
+  const gifted = activeCustomerInfo({ store: "PROMOTIONAL", willRenew: false });
   mockPurchases.getCustomerInfo.mockRejectedValue(
     new Error("read unavailable"),
   );
@@ -173,12 +160,7 @@ it.each(["purchased", "already-owned", "pending"] as const)(
     await waitFor(() =>
       expect(owner.getSnapshot()?.association).toBe("associated"),
     );
-    const active = { "Blockout Pro": entitlement({ store: "APP_STORE" }) };
-    const paid = customerInfo({
-      active,
-      all: active,
-      verification: mockPurchases.VERIFICATION_RESULT.NOT_REQUESTED,
-    });
+    const paid = activeCustomerInfo({ store: "APP_STORE" });
 
     // When
     await owner.completeOperation(session, operation, paid);
@@ -206,14 +188,7 @@ it.each(["purchased", "pending", "already-owned"] as const)(
     await waitFor(() =>
       expect(owner.getSnapshot()?.association).toBe("associated"),
     );
-    const active = {
-      "Blockout Pro": entitlement({ store: "PROMOTIONAL", willRenew: false }),
-    };
-    const gift = customerInfo({
-      active,
-      all: active,
-      verification: mockPurchases.VERIFICATION_RESULT.NOT_REQUESTED,
-    });
+    const gift = activeCustomerInfo({ store: "PROMOTIONAL", willRenew: false });
 
     // When
     await owner.completeOperation(session, operation, gift);

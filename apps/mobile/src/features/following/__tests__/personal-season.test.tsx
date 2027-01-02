@@ -1,4 +1,8 @@
-import { QueryClientProvider, useInfiniteQuery } from "@tanstack/react-query";
+import {
+  type QueryClient,
+  QueryClientProvider,
+  useInfiniteQuery,
+} from "@tanstack/react-query";
 import {
   act,
   cleanup,
@@ -22,11 +26,6 @@ import {
 } from "../api/personal-queries";
 import { useState } from "react";
 
-// Native safe-area measurement is controlled; these interactions do not qualify sheet geometry.
-jest.mock(
-  "react-native-safe-area-context",
-  () => jest.requireActual("react-native-safe-area-context/jest/mock").default,
-);
 jest.mock("expo/fetch", () => ({
   fetch: (url: string, request?: RequestInit) => mockFetch(url, request),
 }));
@@ -46,7 +45,7 @@ const owner: FollowingOwner = {
   accountId,
   subject: "auth0|a",
 };
-let client = createQueryClient();
+let client: QueryClient;
 const environment = { ...process.env };
 
 /** Controlled credential/inset I/O only; generated transport, validation, Query and scoped state are real. */

@@ -12,9 +12,6 @@ import { FormScrollView } from "../form-scroll-view";
 import { PagedTabs } from "../paged-tabs";
 
 // Native keyboard geometry remains device evidence.
-jest.mock("react-native-keyboard-controller", () =>
-  jest.requireActual("react-native-keyboard-controller/jest"),
-);
 
 afterEach(() => jest.restoreAllMocks());
 

@@ -38,26 +38,7 @@ import { nativeNotificationResponse } from "../test-support/native-notification-
 import { AccountFeedbackProvider } from "@/features/accounts/test-support/account-feedback-provider";
 import { ThemeProvider } from "@/shared/theme/theme-provider";
 
-jest.mock("@sentry/react-native", () => ({ captureException: jest.fn() }));
-jest.mock("@react-native-async-storage/async-storage", () =>
-  jest.requireActual(
-    "@react-native-async-storage/async-storage/jest/async-storage-mock",
-  ),
-);
-jest.mock("@/features/onboarding/initialize-v2-installation", () => ({
-  initializeV2Installation: jest.fn(),
-}));
-jest.mock("react-native-purchases", () => ({
-  __esModule: true,
-  default: jest.requireActual("@/features/pro/test-support/native-purchases")
-    .mockPurchases,
-}));
-jest.mock("react-native-auth0", () => {
-  jest.requireActual("react-native").NativeModules.A0Auth0 = jest.requireActual(
-    "@/features/accounts/test-support/native-auth0",
-  ).mockAuth0;
-  return jest.requireActual("react-native-auth0");
-});
+jest.mock("@/features/onboarding/initialize-v2-installation");
 jest.mock("expo/fetch", () => ({
   fetch: (...args: unknown[]) => mockFetch(...args),
 }));
@@ -101,7 +82,7 @@ const foregroundHandler = jest.mocked(Notifications.setNotificationHandler).mock
 const env = { ...process.env };
 const row = notificationResponse();
 const ownerId = "00000000-0000-4000-8000-000000000001";
-let client = createQueryClient();
+let client: ReturnType<typeof createQueryClient>;
 let privateClient: ReturnType<typeof createQueryClient>;
 let session: AccountSession;
 let push = createPushRegistration();
@@ -175,8 +156,29 @@ async function startRegistration() {
   return listener;
 }
 
+async function respond(url: string, init: RequestInit) {
+  if (url.endsWith("application-access")) {
+    return Response.json(applicationAccessResponse());
+  }
+  if (url.endsWith("accounts/me")) {
+    return Response.json(accountResponse({ accountId: ownerId }));
+  }
+  if (url.endsWith("/notifications")) {
+    return Response.json({ notifications: [row] });
+  }
+  if (init.method === "PUT" && url.includes("push-subscriptions")) {
+    return Response.json({
+      id: url.split("/").at(-1),
+      installationId: JSON.parse(String(init.body)).installationId,
+    });
+  }
+  if (url.endsWith(`/notifications/${row.id}`) && init.method === "PATCH") {
+    return Response.json({ ...row, read: true });
+  }
+  throw new Error("Unexpected synthetic boundary");
+}
+
 beforeEach(() => {
-  jest.mocked(Notifications.addPushTokenListener).mockClear();
   jest.useFakeTimers({ now: new Date("2026-10-28T12:00:00Z") });
   process.env.EXPO_PUBLIC_API_URL = "https://api.example.invalid";
   process.env.EXPO_PUBLIC_AUTH0_DOMAIN = "identity.example.invalid";
@@ -194,11 +196,6 @@ beforeEach(() => {
     .mocked(Notifications.getLastNotificationResponse)
     .mockReset()
     .mockReturnValue(null);
-  jest.mocked(Notifications.clearLastNotificationResponse).mockClear();
-  jest
-    .mocked(Notifications.addNotificationResponseReceivedListener)
-    .mockClear();
-  jest.mocked(Notifications.addNotificationReceivedListener).mockClear();
   mockOpen.mockReset();
   jest
     .mocked(Notifications.setBadgeCountAsync)
@@ -218,29 +215,7 @@ beforeEach(() => {
     .mocked(Notifications.getExpoPushTokenAsync)
     .mockReset()
     .mockResolvedValue(expoPushToken);
-  mockFetch
-    .mockReset()
-    .mockImplementation(async (url: string, init: RequestInit) => {
-      if (url.endsWith("application-access")) {
-        return Response.json(applicationAccessResponse());
-      }
-      if (url.endsWith("accounts/me")) {
-        return Response.json(accountResponse({ accountId: ownerId }));
-      }
-      if (url.endsWith("/notifications")) {
-        return Response.json({ notifications: [row] });
-      }
-      if (init.method === "PUT" && url.includes("push-subscriptions")) {
-        return Response.json({
-          id: url.split("/").at(-1),
-          installationId: JSON.parse(String(init.body)).installationId,
-        });
-      }
-      if (url.endsWith(`/notifications/${row.id}`) && init.method === "PATCH") {
-        return Response.json({ ...row, read: true });
-      }
-      throw new Error("Unexpected synthetic boundary");
-    });
+  mockFetch.mockReset().mockImplementation(respond);
 });
 
 it("handles notification taps while an announcement defers permission requests", async () => {
@@ -373,12 +348,8 @@ it("clears a previous badge nonblockingly and keeps an unopened inbox silent on 
 it("opens a cold Match tap before account resolution without a premature or deferred acknowledgment", async () => {
   // Given: identity and public admission resolve while the first account response remains outstanding.
   const accountRead = Promise.withResolvers<Response>();
-  const ordinary = mockFetch.getMockImplementation();
-  if (!ordinary) {
-    throw new Error("Synthetic HTTP boundary is required");
-  }
   mockFetch.mockImplementation((url: string, init: RequestInit) =>
-    url.endsWith("accounts/me") ? accountRead.promise : ordinary(url, init),
+    url.endsWith("accounts/me") ? accountRead.promise : respond(url, init),
   );
   jest.mocked(Notifications.getLastNotificationResponse).mockReturnValue(
     nativeNotificationResponse("before-account", Date.now(), {
@@ -493,16 +464,9 @@ it("reports one native tap failure when navigation and marking the same notifica
   // Given
   const reading = Promise.withResolvers<Response>();
   const announce = jest.spyOn(AccessibilityInfo, "announceForAccessibility");
-  const peer = mockFetch.getMockImplementation();
-  mockFetch.mockImplementation((url: string, init: RequestInit) => {
-    if (init.method === "PATCH") {
-      return reading.promise;
-    }
-    if (!peer) {
-      throw new Error("Missing HTTP boundary");
-    }
-    return peer(url, init);
-  });
+  mockFetch.mockImplementation((url: string, init: RequestInit) =>
+    init.method === "PATCH" ? reading.promise : respond(url, init),
+  );
   mockOpen.mockImplementation(() => {
     throw new Error("Native navigation unavailable");
   });
@@ -598,14 +562,10 @@ it("installs foreground silence before asynchronous installation initialization 
 
 it("reports a failed read action without cancelling its successful match navigation", async () => {
   // Given
-  const ordinary = mockFetch.getMockImplementation();
-  if (!ordinary) {
-    throw new Error("Synthetic HTTP boundary is required");
-  }
   mockFetch.mockImplementation((url: string, init: RequestInit) =>
     url.includes(`/notifications/${row.id}`)
       ? Promise.resolve(new Response(null, { status: 503 }))
-      : ordinary(url, init),
+      : respond(url, init),
   );
   await render(<Root />);
   await waitFor(() => expect(session.accountId).toBe(ownerId));
@@ -631,10 +591,6 @@ it("keeps a failed passive receive refresh discreet", async () => {
   if (!receive) {
     throw new Error("Receive listener must be registered");
   }
-  const ordinary = mockFetch.getMockImplementation();
-  if (!ordinary) {
-    throw new Error("Synthetic HTTP boundary is required");
-  }
   const queries = createInboxQueries(
     { subject: session.subject, accountId: ownerId },
     async () => ({}),
@@ -646,7 +602,7 @@ it("keeps a failed passive receive refresh discreet", async () => {
   mockFetch.mockImplementation((url: string, init: RequestInit) =>
     url.endsWith("/notifications")
       ? Promise.resolve(new Response(null, { status: 503 }))
-      : ordinary(url, init),
+      : respond(url, init),
   );
 
   // When
@@ -780,16 +736,12 @@ it("removes native subscriptions after sign-out", async () => {
 
 it("leaves an old system tap blocked by current maintenance without reading or navigating", async () => {
   // Given: the real admission and lifecycle owners consume a controlled current F12 response.
-  const ordinary = mockFetch.getMockImplementation();
-  if (!ordinary) {
-    throw new Error("Synthetic HTTP implementation is required");
-  }
   const access = applicationAccessResponse();
   access.maintenance.active = true;
   mockFetch.mockImplementation((url: string, init: RequestInit) =>
     url.endsWith("application-access")
       ? Promise.resolve(Response.json(access))
-      : ordinary(url, init),
+      : respond(url, init),
   );
   jest.mocked(Notifications.getLastNotificationResponse).mockReturnValue(
     nativeNotificationResponse("system-response", Date.now(), {

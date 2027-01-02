@@ -21,7 +21,6 @@ import {
   resetNativeImages,
 } from "../test-support/native-images";
 
-jest.mock("@sentry/react-native", () => ({ captureException: jest.fn() }));
 jest.mock("expo-image-picker", () => ({
   ...jest.requireActual("expo-image-picker"),
   ...jest.requireActual("../test-support/native-images").picker,

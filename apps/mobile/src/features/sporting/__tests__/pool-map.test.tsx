@@ -39,26 +39,7 @@ import {
 } from "../test-support/native-maps";
 import { ERROR_CARD_TITLE } from "@/shared/components/error-copy";
 
-jest.mock("@sentry/react-native", () => ({ captureException: jest.fn() }));
-jest.mock("@react-native-async-storage/async-storage", () =>
-  jest.requireActual(
-    "@react-native-async-storage/async-storage/jest/async-storage-mock",
-  ),
-);
-jest.mock("react-native-purchases", () => ({
-  __esModule: true,
-  default: jest.requireActual("@/features/pro/test-support/native-purchases")
-    .mockPurchases,
-}));
-jest.mock("@/features/onboarding/initialize-v2-installation", () => ({
-  initializeV2Installation: jest.fn(),
-}));
-jest.mock("react-native-auth0", () => {
-  jest.requireActual("react-native").NativeModules.A0Auth0 = jest.requireActual(
-    "@/features/accounts/test-support/native-auth0",
-  ).mockAuth0;
-  return jest.requireActual("react-native-auth0");
-});
+jest.mock("@/features/onboarding/initialize-v2-installation");
 jest.mock("expo-router", () => ({
   ...jest.requireActual("expo-router"),
   useRouter: () => ({ push: mockPush, back: jest.fn(), canGoBack: () => true }),
@@ -95,9 +76,6 @@ beforeEach(() => {
   jest.mocked(initializeV2Installation).mockResolvedValue(undefined);
   mockAuth0.hasValidCredentials.mockResolvedValue(false);
   mockPush.mockReset();
-  for (const command of Object.values(nativeMapCommands)) {
-    command.mockClear();
-  }
   participantsFailure = undefined;
   standingsFailure = undefined;
   participants = { poolId: pool.pool.id, items: [] };
@@ -382,7 +360,6 @@ it.each(["success", "known error", "in flight", "never loaded"] as const)(
 it("refreshes the Android marker bitmap when native crest rendering settles", async () => {
   // Given: the real map renders an asynchronous logo in a native marker.
   jest.replaceProperty(Platform, "OS", "android");
-  nativeMarkerCommands.redraw.mockClear();
   const entry = participant(sportingId, "Rives", {
     latitude: 46.16,
     longitude: -1.15,

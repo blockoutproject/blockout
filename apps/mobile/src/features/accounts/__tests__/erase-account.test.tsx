@@ -40,24 +40,7 @@ import {
 } from "../../../../.generated/mobile";
 
 // Router, Auth0, Query, push lifecycle and generated transport are real; only I/O is controlled.
-jest.mock("react-native-keyboard-controller", () =>
-  jest.requireActual("react-native-keyboard-controller/jest"),
-);
-jest.mock("@/features/onboarding/initialize-v2-installation", () => ({
-  initializeV2Installation: jest.fn(),
-}));
-jest.mock("react-native-auth0", () => {
-  jest.requireActual("react-native").NativeModules.A0Auth0 = jest.requireActual(
-    "../test-support/native-auth0",
-  ).mockAuth0;
-  return jest.requireActual("react-native-auth0");
-});
-jest.mock("@sentry/react-native", () => ({ captureException: jest.fn() }));
-jest.mock("@react-native-async-storage/async-storage", () =>
-  jest.requireActual(
-    "@react-native-async-storage/async-storage/jest/async-storage-mock",
-  ),
-);
+jest.mock("@/features/onboarding/initialize-v2-installation");
 jest.mock("expo-constants", () => ({
   __esModule: true,
   default: {
@@ -92,8 +75,8 @@ const mockFetch = jest.fn<
   Promise<Response>,
   [RequestInfo | URL, RequestInit?]
 >();
-let publicClient = createQueryClient();
-let privateClient = publicClient;
+let publicClient: ReturnType<typeof createQueryClient>;
+let privateClient: ReturnType<typeof createQueryClient>;
 const account = accountResponse({
   accountId: "00000000-0000-4000-8000-000000000284",
   username: "Demo284",
@@ -104,6 +87,7 @@ const previousEnvironment = { ...process.env };
 
 beforeEach(() => {
   publicClient = createQueryClient();
+  privateClient = publicClient;
   Object.assign(process.env, {
     EXPO_PUBLIC_API_URL: "https://api.example.invalid",
     EXPO_PUBLIC_AUTH0_DOMAIN: "identity.example.invalid",

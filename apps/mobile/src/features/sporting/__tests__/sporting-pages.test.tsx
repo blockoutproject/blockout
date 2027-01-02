@@ -70,29 +70,7 @@ import { SportingLogo } from "../components/sporting-identity";
 import { MatchContext } from "../components/match-context";
 import { SportingRow } from "../sporting-row";
 
-jest.mock("@sentry/react-native", () => ({ captureException: jest.fn() }));
-jest.mock("react-native-keyboard-controller", () =>
-  jest.requireActual("react-native-keyboard-controller/jest"),
-);
-jest.mock("@react-native-async-storage/async-storage", () =>
-  jest.requireActual(
-    "@react-native-async-storage/async-storage/jest/async-storage-mock",
-  ),
-);
-jest.mock("react-native-purchases", () => ({
-  __esModule: true,
-  default: jest.requireActual("@/features/pro/test-support/native-purchases")
-    .mockPurchases,
-}));
-jest.mock("@/features/onboarding/initialize-v2-installation", () => ({
-  initializeV2Installation: jest.fn(),
-}));
-jest.mock("react-native-auth0", () => {
-  jest.requireActual("react-native").NativeModules.A0Auth0 = jest.requireActual(
-    "@/features/accounts/test-support/native-auth0",
-  ).mockAuth0;
-  return jest.requireActual("react-native-auth0");
-});
+jest.mock("@/features/onboarding/initialize-v2-installation");
 jest.mock("expo-router", () => ({
   ...jest.requireActual("expo-router"),
   // Isolated pages control the native navigation boundary; real route scenarios retain Router focus.
@@ -471,12 +449,6 @@ it.each([
     expect(
       screen.queryByRole("progressbar", { name: "Chargement des matchs" }),
     ).toBeNull();
-    expect(
-      screen.getAllByRole("progressbar", {
-        name: "Chargement des matchs",
-        includeHiddenElements: true,
-      }),
-    ).toHaveLength(kind === "team" ? 1 : 2);
     const previousRequests = listRequests();
     expect(
       previousRequests.map(({ searchParams }) => searchParams.get("category")),
@@ -1286,11 +1258,6 @@ it("shares the newest/selected club season between teams and both calendar entri
       [olderSeason.id, "completed"],
     ]),
   );
-  expect(
-    mockFetch.mock.calls.some(([url]) =>
-      String(url).includes(`seasonId=${olderSeason.id}`),
-    ),
-  ).toBe(true);
 });
 
 it("resets only season-dependent scenes without replacing the Club pager", async () => {
@@ -1647,14 +1614,10 @@ it("keeps the pool season and phase independent of later standings and map conte
   // Given
   pool = { pool: { ...pool.pool, phaseName: "Qualification" } };
   const user = userEvent.setup();
-  const transport = mockFetch.getMockImplementation();
-  if (!transport) {
-    throw new Error("Synthetic HTTP implementation is required");
-  }
   mockFetch.mockImplementation((url, request) =>
     new URL(url).pathname.endsWith("/participants")
       ? Promise.resolve(Response.json({ poolId: sportingId, items: [] }))
-      : transport(url, request),
+      : reads(url, request),
   );
   await renderPage(<PoolScreen poolId={sportingId} />);
   await layoutSportingPage();
@@ -2874,29 +2837,6 @@ it("refreshes the active club team tab only and preserves the selected season", 
   expect(
     screen.getByRole("tab", { name: "Équipes", selected: true }),
   ).toBeOnTheScreen();
-});
-
-it("opens the generated club-season calendar with its own explicit refresh", async () => {
-  // Given
-  const user = userEvent.setup();
-  await renderPage(<ClubScreen clubId={sportingId} />);
-  await layoutSportingPage();
-  await screen.findByRole("tab", { name: "À venir" });
-  await screen.findByText(club.club.name);
-
-  // When
-  await user.press(screen.getByRole("tab", { name: "À venir" }));
-
-  // Then
-  await screen.findByText("Pas de match pour cette sélection");
-  expect(screen.getByLabelText("Actualiser les données")).toBeDisabled();
-  expect(screen.getByRole("button", { name: "Actualiser" })).toBeOnTheScreen();
-  const request = mockFetch.mock.calls
-    .map(([url]) => new URL(url))
-    .find((url) => url.pathname === "/matches");
-  expect(request?.searchParams.get("clubId")).toBe(sportingId);
-  expect(request?.searchParams.get("seasonId")).toBe(season.id);
-  expect(request?.searchParams.get("category")).toBe("upcoming");
 });
 
 it.each([

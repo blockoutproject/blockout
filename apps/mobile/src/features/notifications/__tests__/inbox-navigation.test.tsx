@@ -60,29 +60,7 @@ import { AdEventType } from "react-native-google-mobile-ads";
 import { NotificationLifecycle } from "../native/notification-lifecycle";
 import { createPushRegistration } from "../native/push-registration";
 
-jest.mock("@react-native-async-storage/async-storage", () =>
-  jest.requireActual(
-    "@react-native-async-storage/async-storage/jest/async-storage-mock",
-  ),
-);
-jest.mock("react-native-purchases", () => ({
-  __esModule: true,
-  default: jest.requireActual("@/features/pro/test-support/native-purchases")
-    .mockPurchases,
-}));
-jest.mock("@sentry/react-native", () => ({
-  captureException: jest.fn(),
-}));
-
-jest.mock("@/features/onboarding/initialize-v2-installation", () => ({
-  initializeV2Installation: jest.fn(),
-}));
-jest.mock("react-native-auth0", () => {
-  jest.requireActual("react-native").NativeModules.A0Auth0 = jest.requireActual(
-    "@/features/accounts/test-support/native-auth0",
-  ).mockAuth0;
-  return jest.requireActual("react-native-auth0");
-});
+jest.mock("@/features/onboarding/initialize-v2-installation");
 jest.mock("expo/fetch", () => ({
   fetch: (...args: unknown[]) => mockFetch(...args),
 }));
@@ -140,11 +118,12 @@ const mockFetch = jest.fn();
 const mockCreateAd = jest.fn(controlledInterstitial);
 const env = { ...process.env };
 const row = notificationResponse();
-let client = createQueryClient();
+let client: ReturnType<typeof createQueryClient>;
 let privateClient: ReturnType<typeof createQueryClient>;
 const streamUrl =
   "https://www.youtube.com/watch?v=synthetic&edition=exact%2Fone";
 let match: MatchDetailResponse;
+let notificationRead: boolean;
 
 /** Real inbox/match Router and session/privacy owners; native SDKs and HTTP remain controlled. */
 function SessionRoutes({
@@ -206,17 +185,61 @@ function Root() {
   );
 }
 
+async function respond(url: string, init: RequestInit) {
+  const path = new URL(url).pathname;
+  if (path.endsWith("application-access")) {
+    return Response.json(applicationAccessResponse());
+  }
+  if (path.endsWith("accounts/me")) {
+    return Response.json(accountResponse({ accountId: row.id }));
+  }
+  if (path.endsWith("/follow-options")) {
+    return Response.json({ seasons: [] });
+  }
+  if (path.endsWith("/matches")) {
+    const params = new URL(url).searchParams;
+    return Response.json({
+      hasAvailableFollows: false,
+      calendar: {
+        category: params.get("category"),
+        timeZone: params.get("timeZone"),
+        evaluatedAt: row.createdAt,
+        days: [],
+      },
+    });
+  }
+  if (path.endsWith("sporting-search-options")) {
+    return Response.json({
+      resourceType: new URL(url).searchParams.get("resourceType"),
+      seasons: [],
+      divisions: [],
+      formats: ["6x6"],
+      genders: ["female", "male", "mixed"],
+    });
+  }
+  if (path.endsWith("/notifications")) {
+    return Response.json({
+      notifications: [{ ...row, read: notificationRead }],
+    });
+  }
+  if (path.endsWith(`/matches/${row.match.id}`)) {
+    return Response.json(match);
+  }
+  if (path.endsWith("/stream-contributions")) {
+    return Response.json(ownContributions());
+  }
+  if (path.endsWith(`/notifications/${row.id}`) && init.method === "PATCH") {
+    notificationRead = true;
+    return Response.json({ ...row, read: true });
+  }
+  throw new Error(`Unexpected synthetic boundary ${path}`);
+}
+
 beforeEach(async () => {
   jest.useFakeTimers({ now: new Date("2026-10-27T12:00:00Z") });
   client = createQueryClient();
-  mockCreateAd.mockClear();
 
-  let read = false;
-  jest
-    .mocked(Notifications.addNotificationResponseReceivedListener)
-    .mockClear();
-  jest.mocked(Notifications.clearLastNotificationResponse).mockClear();
-  jest.mocked(Notifications.getPermissionsAsync).mockClear();
+  notificationRead = false;
   match = { match: { ...row.match }, documents: [], streamUrl };
   jest.replaceProperty(
     proSessionModule,
@@ -233,58 +256,7 @@ beforeEach(async () => {
   mockAuth0.getCredentials
     .mockReset()
     .mockResolvedValue(credentialsFor("synthetic-owner"));
-  mockFetch
-    .mockReset()
-    .mockImplementation(async (url: string, init: RequestInit) => {
-      const path = new URL(url).pathname;
-      if (path.endsWith("application-access")) {
-        return Response.json(applicationAccessResponse());
-      }
-      if (path.endsWith("accounts/me")) {
-        return Response.json(accountResponse({ accountId: row.id }));
-      }
-      if (path.endsWith("/follow-options")) {
-        return Response.json({ seasons: [] });
-      }
-      if (path.endsWith("/matches")) {
-        const params = new URL(url).searchParams;
-        return Response.json({
-          hasAvailableFollows: false,
-          calendar: {
-            category: params.get("category"),
-            timeZone: params.get("timeZone"),
-            evaluatedAt: row.createdAt,
-            days: [],
-          },
-        });
-      }
-      if (path.endsWith("sporting-search-options")) {
-        return Response.json({
-          resourceType: new URL(url).searchParams.get("resourceType"),
-          seasons: [],
-          divisions: [],
-          formats: ["6x6"],
-          genders: ["female", "male", "mixed"],
-        });
-      }
-      if (path.endsWith("/notifications")) {
-        return Response.json({ notifications: [{ ...row, read }] });
-      }
-      if (path.endsWith(`/matches/${row.match.id}`)) {
-        return Response.json(match);
-      }
-      if (path.endsWith("/stream-contributions")) {
-        return Response.json(ownContributions());
-      }
-      if (
-        path.endsWith(`/notifications/${row.id}`) &&
-        init.method === "PATCH"
-      ) {
-        read = true;
-        return Response.json({ ...row, read: true });
-      }
-      throw new Error(`Unexpected synthetic boundary ${path}`);
-    });
+  mockFetch.mockReset().mockImplementation(respond);
 });
 afterEach(async () => {
   expect(
@@ -340,15 +312,11 @@ it.each([false, true])(
     await openJourney();
     await screen.findByRole("link", { name: /non lue$/ });
     privateClient.setQueryDefaults([], { retry: false });
-    const ordinary = mockFetch.getMockImplementation();
-    if (!ordinary) {
-      throw new Error("Synthetic HTTP implementation is required");
-    }
     mockFetch.mockImplementation(async (url: string, init: RequestInit) => {
       if (new URL(url).pathname.endsWith(`/matches/${row.match.id}`)) {
         return new Response(null, { status: 503 });
       }
-      const response = await ordinary(url, init);
+      const response = await respond(url, init);
       if (lost && init.method === "PATCH") {
         throw new TypeError("lost read acknowledgement");
       }
@@ -395,16 +363,12 @@ it.each(["owner", "foreign", "guest"] as const)(
     if (actor === "guest") {
       mockAuth0.hasValidCredentials.mockResolvedValue(false);
     }
-    const ordinary = mockFetch.getMockImplementation();
-    if (!ordinary) {
-      throw new Error("Synthetic HTTP implementation is required");
-    }
     mockFetch.mockImplementation(async (url: string, init: RequestInit) => {
       const path = new URL(url).pathname;
       if (path.endsWith(`/notifications/${row.id}`)) {
         return new Response(null, { status: 404 });
       }
-      return ordinary(url, init);
+      return respond(url, init);
     });
     await openJourney("/");
     if (actor === "guest") {
@@ -546,26 +510,7 @@ it("presents a prepared ad on the first inbox match open while leaving a native 
   );
 });
 
-it("offers no fictional stream opening when the current match has no link", async () => {
-  // Given
-  delete match.streamUrl;
-  const open = jest.spyOn(Linking, "openURL").mockResolvedValue(undefined);
-  await openJourney();
-  const user = userEvent.setup();
-
-  // When
-  await user.press(await screen.findByRole("link", { name: /non lue$/ }));
-  await screen.findByRole("header", { name: "Informations" });
-
-  // Then: the distinct contribution action does not become a fictional viewing destination.
-  expect(screen.queryByRole("link", { name: /^Regarder / })).toBeNull();
-  expect(
-    await screen.findByRole("button", { name: "Proposer un lien" }),
-  ).toBeOnTheScreen();
-  expect(open).not.toHaveBeenCalled();
-});
-
-it("keeps showing replay availability until an ordinary inbox refresh", async () => {
+it("offers a contribution instead of a withdrawn replay and refreshes the inbox label independently", async () => {
   // Given: a real enriched result remains in the inbox while its current F03 link has gone.
   const linked = {
     ...row,
@@ -581,11 +526,8 @@ it("keeps showing replay availability until an ordinary inbox refresh", async ()
       },
     },
   };
+  const open = jest.spyOn(Linking, "openURL").mockResolvedValue(undefined);
   delete match.streamUrl;
-  const ordinary = mockFetch.getMockImplementation();
-  if (!ordinary) {
-    throw new Error("Synthetic HTTP implementation is required");
-  }
   const releaseRefresh = Promise.withResolvers<void>();
   let linkWithdrawn = false;
   mockFetch.mockImplementation((url: string, init: RequestInit) => {
@@ -596,7 +538,7 @@ it("keeps showing replay availability until an ordinary inbox refresh", async ()
           )
         : Promise.resolve(Response.json({ notifications: [linked] }));
     }
-    return ordinary(url, init);
+    return respond(url, init);
   });
   await openJourney();
   const user = userEvent.setup();
@@ -607,7 +549,15 @@ it("keeps showing replay availability until an ordinary inbox refresh", async ()
 
   // When
   await user.press(screen.getByRole("link", { name: /Replay/ }));
-  await screen.findByRole("header", { name: "Informations" });
+
+  // Then
+  expect(
+    await screen.findByRole("button", { name: "Proposer un lien" }),
+  ).toBeOnTheScreen();
+  expect(screen.queryByRole("link", { name: /^Regarder / })).toBeNull();
+  expect(open).not.toHaveBeenCalled();
+
+  // When
   await user.press(screen.getByRole("button", { name: "Retour" }));
 
   // Then: the destination used current link authority; the retained public wording refreshes independently.
@@ -642,10 +592,6 @@ it("retains a public inbox row after destination refusal until ordinary refresh 
     { subject: "synthetic-owner", accountId: row.id },
     async () => ({}),
   );
-  const ordinary = mockFetch.getMockImplementation();
-  if (!ordinary) {
-    throw new Error("Synthetic HTTP implementation is required");
-  }
   let removed = false;
   mockFetch.mockImplementation((url: string, init: RequestInit) => {
     if (url.endsWith("/notifications")) {
@@ -656,7 +602,7 @@ it("retains a public inbox row after destination refusal until ordinary refresh 
     if (url.endsWith(`/matches/${row.match.id}`)) {
       return Promise.resolve(new Response(null, { status: 404 }));
     }
-    return ordinary(url, init);
+    return respond(url, init);
   });
 
   // When
@@ -816,14 +762,10 @@ it("retains native in-flight pagination on tab return and allows explicit refres
     title: "",
   };
   let firstPage = true;
-  const ordinary = mockFetch.getMockImplementation();
-  if (!ordinary) {
-    throw new Error("Synthetic HTTP implementation is required");
-  }
   mockFetch.mockImplementation((url: string, init: RequestInit) => {
     const target = new URL(url);
     if (!target.pathname.endsWith("/notifications")) {
-      return ordinary(url, init);
+      return respond(url, init);
     }
     if (target.searchParams.has("cursor")) {
       return delayed.promise;
@@ -876,14 +818,10 @@ it("distinguishes append retry from failed refresh in the real inbox route", asy
   };
   let failAppend = true;
   let failRefresh = false;
-  const ordinary = mockFetch.getMockImplementation();
-  if (!ordinary) {
-    throw new Error("Synthetic HTTP implementation is required");
-  }
   mockFetch.mockImplementation(async (url: string, init: RequestInit) => {
     const target = new URL(url);
     if (!target.pathname.endsWith("/notifications")) {
-      return ordinary(url, init);
+      return respond(url, init);
     }
     if (target.searchParams.has("cursor")) {
       if (failAppend) {

@@ -4,12 +4,6 @@ import { getProState } from "../pro-state";
 import { customerInfo, entitlement } from "../test-support/customer-info";
 import { mockPurchases } from "../test-support/native-purchases";
 
-jest.mock("react-native-purchases", () => ({
-  __esModule: true,
-  default: jest.requireActual("../test-support/native-purchases").mockPurchases,
-}));
-jest.mock("@sentry/react-native", () => ({ captureException: jest.fn() }));
-
 const session = {
   subject: "auth0|gift-owner",
   accountId: "00000000-0000-4000-8000-000000000320",

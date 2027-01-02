@@ -20,12 +20,7 @@ jest.mock("expo/fetch", () => ({
     mockFetch(url, options),
 }));
 
-const account = accountResponse({
-  accountId,
-  username: "Synthetic",
-  email: "fixture@example.invalid",
-  permissions: {},
-});
+const account = accountResponse({ accountId, permissions: {} });
 
 beforeEach(() => {
   process.env.EXPO_PUBLIC_API_URL = "https://api.example.invalid";
@@ -43,21 +38,16 @@ it("accepts complete nullable groups and additive response fields", async () => 
   // Given
   const body = applicationAccessResponse();
   mockFetch.mockResolvedValue(
-    new Response(
-      JSON.stringify({
+    Response.json(
+      {
         ...body,
         future: true,
         versions: {
           ...body.versions,
           ios: { ...body.versions.ios, future: true },
         },
-      }),
-      {
-        headers: {
-          "Content-Type": "application/json",
-          "Cache-Control": "no-store",
-        },
       },
+      { headers: { "Cache-Control": "no-store" } },
     ),
   );
 
@@ -90,11 +80,7 @@ it.each<[string, unknown]>([
   ],
 ])("rejects %s before Query admission", async (_scenario, body) => {
   // Given
-  mockFetch.mockResolvedValue(
-    new Response(JSON.stringify(body), {
-      headers: { "Content-Type": "application/json" },
-    }),
-  );
+  mockFetch.mockResolvedValue(Response.json(body));
   const client = createQueryClient();
   const options = getGetApplicationAccessQueryOptions();
 
@@ -121,14 +107,11 @@ it.each<[string, typeof account.permissions]>([
   async (_scenario, permissions) => {
     // Given
     mockFetch.mockResolvedValue(
-      new Response(
-        JSON.stringify({
-          ...account,
-          permissions: { ...permissions, future: true },
-          future: true,
-        }),
-        { headers: { "Content-Type": "application/json" } },
-      ),
+      Response.json({
+        ...account,
+        permissions: { ...permissions, future: true },
+        future: true,
+      }),
     );
 
     // When
@@ -155,11 +138,7 @@ it.each([
   ["string announcement capability", { manageAnnouncements: "true" }],
 ])("rejects %s instead of granting access", async (_scenario, permissions) => {
   // Given
-  mockFetch.mockResolvedValue(
-    new Response(JSON.stringify({ ...account, permissions }), {
-      headers: { "Content-Type": "application/json" },
-    }),
-  );
+  mockFetch.mockResolvedValue(Response.json({ ...account, permissions }));
 
   // When
   const request = getMyAccount();
@@ -180,9 +159,7 @@ it.each([
 ])("preserves %s in generated partial requests", async (_scenario, change) => {
   // Given
   mockFetch.mockResolvedValue(
-    new Response(JSON.stringify(applicationAccessResponse().versions), {
-      headers: { "Content-Type": "application/json" },
-    }),
+    Response.json(applicationAccessResponse().versions),
   );
 
   // When
@@ -214,7 +191,7 @@ it.each([
     ...(maintenance ? { maintenance } : {}),
   };
   mockFetch.mockResolvedValue(
-    new Response(JSON.stringify(problem), {
+    Response.json(problem, {
       status: 503,
       headers: {
         "Content-Type": "application/problem+json",

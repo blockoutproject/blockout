@@ -1,21 +1,14 @@
 import { json } from "@/shared/api/test-support/json-response";
-import { useLayoutEffect, type PropsWithChildren } from "react";
-import {
-  useQueryClient,
-  QueryClientProvider,
-  onlineManager,
-} from "@tanstack/react-query";
+import { onlineManager } from "@tanstack/react-query";
 import { accountResponse } from "../test-support/account-response";
 import * as nativePreview from "@/shared/api/binary-image-preview";
 import { TECHNICAL_ERROR } from "@/shared/components/error-copy";
-import { AccountFeedbackProvider } from "../test-support/account-feedback-provider";
 import { nativeImageChoiceAction } from "@/shared/native/test-support/native-image-choices";
 import { applicationAccessResponse as mockApplicationAccessResponse } from "@/shared/api/test-support/application-access";
 import {
   getGetAccountPhotoQueryKey,
   getGetMyAccountQueryKey,
 } from "../../../../.generated/mobile";
-import { ApplicationAccessProvider } from "@/features/access/queries/use-application-access";
 import {
   act,
   cleanup,
@@ -28,30 +21,15 @@ import {
 import * as ImagePicker from "expo-image-picker";
 import { File } from "expo-file-system";
 import { createQueryClient } from "@/shared/query/query-client";
-import { ThemeProvider } from "@/shared/theme/theme-provider";
 import { initializeV2Installation } from "@/features/onboarding/initialize-v2-installation";
 import { ActionSheetIOS, Pressable, Text } from "react-native";
-import {
-  AccountSessionProvider,
-  useAccountSession,
-} from "../session/account-session-provider";
+import { useAccountSession } from "../session/account-session-provider";
 import { ProfileEditScreen } from "../screens/profile-edit-screen";
 import { useCurrentAccount } from "../api/use-current-account";
+import { AccountProviders } from "../test-support/account-providers";
 import { credentialsFor, mockAuth0 } from "../test-support/native-auth0";
 
-// The installed library controls native keyboard I/O; form and session behavior remain real.
-jest.mock("react-native-keyboard-controller", () =>
-  jest.requireActual("react-native-keyboard-controller/jest"),
-);
-jest.mock("@/features/onboarding/initialize-v2-installation", () => ({
-  initializeV2Installation: jest.fn(),
-}));
-jest.mock("react-native-auth0", () => {
-  jest.requireActual("react-native").NativeModules.A0Auth0 = jest.requireActual(
-    "../test-support/native-auth0",
-  ).mockAuth0;
-  return jest.requireActual("react-native-auth0");
-});
+jest.mock("@/features/onboarding/initialize-v2-installation");
 
 // Navigation is an external boundary here; the discard guard has real-router coverage in its owning suite.
 jest.mock("expo-router", () => ({
@@ -86,7 +64,6 @@ jest.mock("expo-file-system", () => ({
     normalize: jest.requireActual("expo-file-system").Paths.normalize,
   },
 }));
-jest.mock("@sentry/react-native", () => ({ captureException: jest.fn() }));
 
 const mockPickedFile = {
   exists: true,
@@ -113,10 +90,8 @@ const mockFetch = jest.fn<
   Promise<Response>,
   [RequestInfo | URL, RequestInit?]
 >();
-let publicClient = createQueryClient();
-let client = publicClient;
-// Failure presentation is isolated here; native retry defaults have their own Query suite.
-client.setQueryDefaults([], { retry: false });
+let publicClient: ReturnType<typeof createQueryClient>;
+let client: ReturnType<typeof createQueryClient>;
 const account = accountResponse({
   accountId: "00000000-0000-4000-8000-000000000173",
   username: "Original",
@@ -179,20 +154,15 @@ afterEach(async () => {
 /** Real account/form owners with controlled I/O; navigation intent is observed without unmounting the editor. */
 async function mountProfile() {
   await render(
-    <QueryClientProvider client={publicClient}>
-      <ThemeProvider>
-        <ApplicationAccessProvider>
-          <AccountSessionProvider>
-            <PrivateQueries>
-              <AccountFeedbackProvider>
-                <ProfileEditScreen admitted />
-                <SessionActions />
-              </AccountFeedbackProvider>
-            </PrivateQueries>
-          </AccountSessionProvider>
-        </ApplicationAccessProvider>
-      </ThemeProvider>
-    </QueryClientProvider>,
+    <AccountProviders
+      publicClient={publicClient}
+      onClient={(current) => {
+        client = current;
+      }}
+    >
+      <ProfileEditScreen admitted />
+      <SessionActions />
+    </AccountProviders>,
   );
 }
 
@@ -1688,15 +1658,3 @@ it("keeps a sent profile file until its upload settles after sign-out", async ()
   expect(screen.queryByText("Profil enregistré.")).not.toBeOnTheScreen();
   expect(mockNavigate).not.toHaveBeenCalled();
 });
-
-/** Captures the real private client while the fixture retains its separate public-cache owner for cleanup. */
-function PrivateQueries({ children }: Readonly<PropsWithChildren>) {
-  const privateClient = useQueryClient();
-  // Configure deterministic failure presentation before child Query observers mount.
-  privateClient.setQueryDefaults([], { retry: false, gcTime: Infinity });
-  privateClient.setMutationDefaults([], { gcTime: Infinity });
-  useLayoutEffect(() => {
-    client = privateClient;
-  }, [privateClient]);
-  return children;
-}

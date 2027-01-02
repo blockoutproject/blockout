@@ -5,6 +5,7 @@ import {
 import {
   onlineManager,
   QueryClientProvider,
+  type QueryClient,
   useQueryClient,
 } from "@tanstack/react-query";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
@@ -33,7 +34,6 @@ import {
   useState,
   type ReactNode,
   type PropsWithChildren,
-  type ComponentType,
 } from "react";
 import { ThemeProvider } from "@/shared/theme/theme-provider";
 import { createQueryClient } from "@/shared/query/query-client";
@@ -72,31 +72,7 @@ import { AdvertisingProviders } from "@/features/advertising/test-support/advert
 import * as proSessionModule from "@/features/pro/pro-session";
 import { prepareProNativeIO } from "@/features/pro/test-support/pro-harness";
 
-jest.mock("@sentry/react-native", () => ({
-  init: jest.fn(),
-  captureException: jest.fn(),
-  wrap: (component: ComponentType) => component,
-}));
-jest.mock("@react-native-async-storage/async-storage", () =>
-  jest.requireActual(
-    "@react-native-async-storage/async-storage/jest/async-storage-mock",
-  ),
-);
-jest.mock("react-native-purchases", () => ({
-  __esModule: true,
-  default: jest.requireActual("@/features/pro/test-support/native-purchases")
-    .mockPurchases,
-}));
-
-jest.mock("@/features/onboarding/initialize-v2-installation", () => ({
-  initializeV2Installation: jest.fn(),
-}));
-jest.mock("react-native-auth0", () => {
-  jest.requireActual("react-native").NativeModules.A0Auth0 = jest.requireActual(
-    "@/features/accounts/test-support/native-auth0",
-  ).mockAuth0;
-  return jest.requireActual("react-native-auth0");
-});
+jest.mock("@/features/onboarding/initialize-v2-installation");
 jest.mock("expo-router", () => ({
   ...jest.requireActual("expo-router"),
   useRouter: () => ({
@@ -130,11 +106,6 @@ jest.mock("expo-router", () => ({
     );
   },
 }));
-// The official native-inset double supplies the Modal window's measurement event in Jest.
-jest.mock(
-  "react-native-safe-area-context",
-  () => jest.requireActual("react-native-safe-area-context/jest/mock").default,
-);
 jest.mock("expo/fetch", () => ({
   fetch: (url: string, request?: RequestInit) => mockFetch(url, request),
 }));
@@ -167,9 +138,9 @@ const environment = {
   EXPO_PUBLIC_AUTH0_DOMAIN: process.env.EXPO_PUBLIC_AUTH0_DOMAIN,
   EXPO_PUBLIC_AUTH0_CLIENT_ID: process.env.EXPO_PUBLIC_AUTH0_CLIENT_ID,
 };
-let publicClient = createQueryClient();
-let client = publicClient;
-let clients = new Set([publicClient]);
+let publicClient: QueryClient;
+let client: QueryClient;
+let clients: Set<QueryClient>;
 let session: AccountSession;
 let proposed = older;
 let following = false;
@@ -349,6 +320,23 @@ beforeEach(() => {
   mockFocus.focused = true;
 });
 
+afterEach(async () => {
+  await cleanup();
+  for (const cache of clients) {
+    cache.clear();
+  }
+  clients.clear();
+  // Expo's transformed imports keep a reference to the environment object.
+  for (const [key, value] of Object.entries(environment)) {
+    if (value === undefined) {
+      delete process.env[key];
+    } else {
+      process.env[key] = value;
+    }
+  }
+  jest.restoreAllMocks();
+});
+
 it("returns Home to Upcoming when its business UUID changes under the same native principal", async () => {
   // Given: the same season exists for both accounts, so only the business identity changes.
   const user = userEvent.setup();
@@ -393,21 +381,31 @@ it("returns Home to Upcoming when its business UUID changes under the same nativ
   ).toHaveAccessibilityValue({ text: older.label });
 });
 
-it("keeps a Notifications action beside the Home tabs and opens the inbox", async () => {
+it("keeps the inbox as the only Home shortcut beside the calendar tabs", async () => {
   // Given
   await mount();
-  const bell = await screen.findByRole("button", { name: "Notifications" });
+  await screen.findByRole("button", {
+    name: "Saison des suivis",
+    disabled: false,
+  });
+  await layoutNativeTabs();
 
   // When
-  await userEvent.press(bell);
+  await userEvent.press(screen.getByRole("button", { name: "Notifications" }));
 
   // Then
   expect(mockPush).toHaveBeenCalledWith("/notifications");
   expect(screen.queryByRole("header", { name: /Blockout/ })).toBeNull();
   expect(screen.queryByLabelText("Instagram")).toBeNull();
+  expect(screen.queryByLabelText("Signaler un problème")).toBeNull();
+  expect(screen.queryByLabelText("Annonce du moment")).toBeNull();
+  expect(
+    mockFetch.mock.calls.every(([, request]) => request?.method === "GET"),
+  ).toBe(true);
 });
 
 it("preserves tabs and season through a round trip to large text", async () => {
+  // Given
   const window = Dimensions.get("window");
   const display = Dimensions.get("screen");
   const resize = (width: number, fontScale: number) =>
@@ -425,7 +423,11 @@ it("preserves tabs and season through a round trip to large text", async () => {
       disabled: false,
     });
     expect(screen.queryByText("2025/26")).toBeNull();
+
+    // When
     await resize(320, 3.2);
+
+    // Then
     expect(
       screen.getByRole("button", { name: "Saison des suivis" }),
     ).toHaveAccessibilityValue({ text: older.label });
@@ -436,8 +438,12 @@ it("preserves tabs and season through a round trip to large text", async () => {
         screen.getByRole("tab", { name, selected: true }),
       ).toBeOnTheScreen();
     }
+
+    // When
     await resize(412, 1);
     await layoutNativeTabs();
+
+    // Then
     expect(
       screen.getByRole("tab", { name: "Terminés", selected: true }),
     ).toBeOnTheScreen();
@@ -455,21 +461,6 @@ it("preserves tabs and season through a round trip to large text", async () => {
   } finally {
     await act(async () => Dimensions.set({ window, screen: display }));
   }
-});
-
-it("keeps support and the announcement shortcut off Home", async () => {
-  // Given
-  await mount();
-  await screen.findByRole("button", {
-    name: "Saison des suivis",
-    disabled: false,
-  });
-  await layoutNativeTabs();
-  expect(screen.queryByLabelText("Signaler un problème")).toBeNull();
-  expect(screen.queryByLabelText("Annonce du moment")).toBeNull();
-  expect(
-    mockFetch.mock.calls.every(([, request]) => request?.method === "GET"),
-  ).toBe(true);
 });
 
 it("shows separate current teams and pools in Following and opens their exact sporting destinations", async () => {
@@ -543,22 +534,6 @@ it("shows separate current teams and pools in Following and opens their exact sp
       .filter(([url]) => /\/(team|pool)-follows\?/.test(url))
       .map(([url]) => new URL(url).searchParams.get("seasonId")),
   ).toEqual([older.id, older.id]);
-});
-afterEach(async () => {
-  await cleanup();
-  for (const cache of clients) {
-    cache.clear();
-  }
-  clients.clear();
-  // Expo's transformed imports keep a reference to the environment object.
-  for (const [key, value] of Object.entries(environment)) {
-    if (value === undefined) {
-      delete process.env[key];
-    } else {
-      process.env[key] = value;
-    }
-  }
-  jest.restoreAllMocks();
 });
 
 it("keeps the selected season after an actual other-season follow invalidates current options", async () => {

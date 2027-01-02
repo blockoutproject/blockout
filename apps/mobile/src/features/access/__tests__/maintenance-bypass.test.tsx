@@ -29,15 +29,7 @@ import { useOrdinaryRequest } from "../ordinary-request";
 import { useCurrentAccount } from "@/features/accounts/current-account";
 import { useMaintenanceSettings } from "../api/use-maintenance-settings";
 
-jest.mock("@/features/onboarding/initialize-v2-installation", () => ({
-  initializeV2Installation: jest.fn(),
-}));
-jest.mock("react-native-auth0", () => {
-  jest.requireActual("react-native").NativeModules.A0Auth0 = jest.requireActual(
-    "@/features/accounts/test-support/native-auth0",
-  ).mockAuth0;
-  return jest.requireActual("react-native-auth0");
-});
+jest.mock("@/features/onboarding/initialize-v2-installation");
 jest.mock("expo/fetch", () => ({
   fetch: (url: RequestInfo | URL, options?: RequestInit) =>
     mockFetch(url, options),
@@ -54,7 +46,7 @@ const account = accountResponse({
   hasPhoto: true,
   permissions: { bypassMaintenance: true },
 });
-let client = createQueryClient();
+let client: ReturnType<typeof createQueryClient>;
 let full = applicationAccessResponse();
 
 beforeEach(() => {

@@ -1,57 +1,42 @@
-import type { SessionSnapshot, AccountSession } from "@/features/accounts";
 import Purchases, {
   type PurchasesEntitlementInfo,
 } from "react-native-purchases";
-import { customerInfo, entitlement } from "../test-support/customer-info";
+import {
+  customerInfo,
+  entitlement,
+  inactiveCustomerInfo,
+} from "../test-support/customer-info";
 import {
   getProState,
   type ProOperation,
   type ProSessionState,
 } from "../pro-state";
 
-// Preserve public SDK constants while replacing native I/O in this pure-state suite.
-jest.mock("react-native-purchases", () => ({
-  __esModule: true,
-  default: {
-    VERIFICATION_RESULT: jest.requireActual<
-      typeof import("react-native-purchases")
-    >("react-native-purchases").default.VERIFICATION_RESULT,
-  },
-}));
 const { VERIFICATION_RESULT } = Purchases;
-let session: SessionSnapshot;
-let account: Pick<AccountSession, "status" | "subject" | "accountId">;
-let native: ProSessionState;
-beforeEach(() => {
-  session = { subject: null, accountId: null };
-  session = {
-    subject: `auth0|${"00000000-0000-4000-8000-000000000001"}`,
-    accountId: "00000000-0000-4000-8000-000000000001",
-  };
-  account = { ...account, ...session };
-  account = { status: "authenticated", ...session };
-  const active = { "Blockout Pro": entitlement() };
-  native = {
-    session: { ...session },
-    association: "associated",
-    operation: "idle",
-    customerInfo: customerInfo({
-      active,
-      all: active,
-      verification: VERIFICATION_RESULT.NOT_REQUESTED,
-    }),
-  };
-});
+const session = {
+  subject: "auth0|00000000-0000-4000-8000-000000000001",
+  accountId: "00000000-0000-4000-8000-000000000001",
+};
+const account = { status: "authenticated", ...session } as const;
+const active = { "Blockout Pro": entitlement() };
+const native: ProSessionState = {
+  session,
+  association: "associated",
+  operation: "idle",
+  customerInfo: customerInfo({
+    active,
+    all: active,
+    verification: VERIFICATION_RESULT.NOT_REQUESTED,
+  }),
+};
 
 it("gives guests no former entitlement or operation presentation", () => {
   // Given
   const previous = { ...native, operation: "pending" as const };
-  session = { subject: null, accountId: null };
-  account = { ...account, ...session };
-  account.status = "guest";
+  const guest = { status: "guest", subject: null, accountId: null } as const;
 
   // When
-  const state = getProState(account, previous);
+  const state = getProState(guest, previous);
 
   // Then
   expect(state).toEqual({ status: "guest" });
@@ -59,11 +44,10 @@ it("gives guests no former entitlement or operation presentation", () => {
 
 it("requires usable-account establishment before consuming native state", () => {
   // Given
-  session = { subject: null, accountId: null };
-  account = { ...account, ...session };
+  const unestablished = { ...account, subject: null, accountId: null };
 
   // When
-  const state = getProState(account, native);
+  const state = getProState(unestablished, native);
 
   // Then
   expect(state).toEqual({
@@ -79,11 +63,8 @@ it.each([
   "reauthentication-required",
   "initialization-error",
 ] as const)("does not publish rights while authentication is %s", (status) => {
-  // Given
-  account.status = status;
-
   // When
-  const state = getProState(account, native);
+  const state = getProState({ ...account, status }, native);
 
   // Then
   expect(state).toEqual({
@@ -112,11 +93,8 @@ it.each(["pending", "failed"] as const)(
 );
 
 it("waits for association when there is no evidence for this session", () => {
-  // Given
-  const evidence = null;
-
   // When
-  const state = getProState(account, evidence);
+  const state = getProState(account, null);
 
   // Then
   expect(state).toEqual({
@@ -247,7 +225,7 @@ it.each([
     // Then
     expect(state).toEqual({
       status: "active",
-      entitlement: native.customerInfo?.entitlements.active["Blockout Pro"],
+      entitlement: active["Blockout Pro"],
       operation,
     });
   },
@@ -260,11 +238,7 @@ it.each(["cancelled", "pending", "completed"] satisfies ProOperation[])(
     const evidence = {
       ...native,
       operation,
-      customerInfo: customerInfo({
-        active: {},
-        all: {},
-        verification: VERIFICATION_RESULT.NOT_REQUESTED,
-      }),
+      customerInfo: inactiveCustomerInfo(),
     };
 
     // When
@@ -277,15 +251,14 @@ it.each(["cancelled", "pending", "completed"] satisfies ProOperation[])(
 
 it("discards prior rights immediately on a direct account switch", () => {
   // Given
-  const previous = native;
-  session = {
-    subject: `auth0|${"00000000-0000-4000-8000-000000000002"}`,
+  const nextAccount = {
+    ...account,
+    subject: "auth0|00000000-0000-4000-8000-000000000002",
     accountId: "00000000-0000-4000-8000-000000000002",
   };
-  account = { ...account, ...session };
 
   // When
-  const state = getProState(account, previous);
+  const state = getProState(nextAccount, native);
 
   // Then
   expect(state).toEqual({

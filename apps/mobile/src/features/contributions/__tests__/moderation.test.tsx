@@ -59,19 +59,7 @@ import type {
   ModeratedStreamContributionResponse,
 } from "../../../../.generated/schemas/index.zod";
 
-jest.mock("react-native-keyboard-controller", () =>
-  jest.requireActual("react-native-keyboard-controller/jest"),
-);
-jest.mock("@sentry/react-native", () => ({ captureException: jest.fn() }));
-jest.mock("@/features/onboarding/initialize-v2-installation", () => ({
-  initializeV2Installation: jest.fn(),
-}));
-jest.mock("react-native-auth0", () => {
-  jest.requireActual("react-native").NativeModules.A0Auth0 = jest.requireActual(
-    "@/features/accounts/test-support/native-auth0",
-  ).mockAuth0;
-  return jest.requireActual("react-native-auth0");
-});
+jest.mock("@/features/onboarding/initialize-v2-installation");
 jest.mock("expo-router", () => ({
   ...jest.requireActual("expo-router"),
   useLocalSearchParams: jest.fn(),
@@ -99,8 +87,8 @@ const previous = { ...process.env };
 const previousAppState = AppState.currentState;
 const sporting = matchDetail().match;
 const versionId = "00000000-0000-4000-8000-000000000099";
-let publicClient = createQueryClient();
-let client = publicClient;
+let publicClient: ReturnType<typeof createQueryClient>;
+let client: ReturnType<typeof createQueryClient>;
 let permission = true;
 let failRead = false;
 let writes: unknown[] = [];
@@ -311,49 +299,52 @@ beforeEach(() => {
     .mockReset()
     .mockResolvedValue(credentialsFor("auth0|synthetic"));
   mockAuth0.clearCredentials.mockReset().mockResolvedValue();
-  mockFetch.mockReset().mockImplementation(async (url, init) => {
-    const path = new URL(String(url)).pathname;
-    if (path.endsWith("/application-access")) {
-      return Response.json(applicationAccessResponse());
-    }
-    if (path.endsWith("/me")) {
-      return profileFails
-        ? Response.json({ title: "Unavailable", status: 503 }, { status: 503 })
-        : Response.json(
-            accountResponse({
-              permissions: { moderateStreamLinks: permission },
-            }),
-          );
-    }
-    const page = new URL(String(url)).searchParams.get("page");
-    if (page === "1" && continuationFails) {
-      return Response.json(
-        { title: "Unavailable", status: 503 },
-        { status: 503 },
-      );
-    }
-    if (init?.method === "PATCH" || init?.method === "POST") {
-      return moderationWriteResponse(init);
-    }
-    if (failRead) {
-      return Response.json(
-        {
-          type: "urn:blockout:problem:unavailable",
-          title: "Unavailable",
-          status: 503,
-        },
-        { status: 503 },
-      );
-    }
-    if (path.endsWith("/stream-moderation")) {
-      return moderationQueueResponse(page);
-    }
-    if (path.endsWith("/reports")) {
-      return moderationReportsResponse(page);
-    }
-    return moderationVersionsResponse(page);
-  });
+  mockFetch.mockReset().mockImplementation(respond);
 });
+
+async function respond(url: RequestInfo | URL, init?: RequestInit) {
+  const { pathname: path, searchParams } = new URL(String(url));
+  if (path.endsWith("/application-access")) {
+    return Response.json(applicationAccessResponse());
+  }
+  if (path.endsWith("/me")) {
+    return profileFails
+      ? Response.json({ title: "Unavailable", status: 503 }, { status: 503 })
+      : Response.json(
+          accountResponse({
+            permissions: { moderateStreamLinks: permission },
+          }),
+        );
+  }
+  const page = searchParams.get("page");
+  if (page === "1" && continuationFails) {
+    return Response.json(
+      { title: "Unavailable", status: 503 },
+      { status: 503 },
+    );
+  }
+  if (init?.method === "PATCH" || init?.method === "POST") {
+    return moderationWriteResponse(init);
+  }
+  if (failRead) {
+    return Response.json(
+      {
+        type: "urn:blockout:problem:unavailable",
+        title: "Unavailable",
+        status: 503,
+      },
+      { status: 503 },
+    );
+  }
+  if (path.endsWith("/stream-moderation")) {
+    return moderationQueueResponse(page);
+  }
+  if (path.endsWith("/reports")) {
+    return moderationReportsResponse(page);
+  }
+  return moderationVersionsResponse(page);
+}
+
 afterEach(async () => {
   await act(async () => {
     await client.cancelQueries();
@@ -508,43 +499,6 @@ it("shows private dateless context and the active member independently of pendin
   expect(screen.queryByRole("button", { name: "Approuver" })).toBeNull();
 });
 
-it("confirms the exact actor revision and version before rejecting", async () => {
-  // Given
-  const alert = jest.spyOn(Alert, "alert");
-  await mount(<ModerationMatchScreen matchId={sporting.id} />);
-  await screen.findByDisplayValue("https://youtu.be/retained");
-  const user = userEvent.setup();
-  await user.press(screen.getByRole("tab", { name: "Propositions (1)" }));
-
-  // When
-  await user.press(await screen.findByRole("button", { name: "Refuser" }));
-  expect(writes).toHaveLength(0);
-  await act(async () => {
-    alert.mock.calls
-      .at(-1)?.[2]
-      ?.find((button) => button.text === "Refuser")
-      ?.onPress?.();
-  });
-
-  // Then
-  await waitFor(() =>
-    expect(writes).toEqual([
-      {
-        actorAccountId: accountResponse().accountId,
-        revision: "viewed:1",
-        action: "reject",
-      },
-    ]),
-  );
-  expect(
-    mockFetch.mock.calls.some(
-      ([url, init]) =>
-        String(url).endsWith(`/stream-contributions/${versionId}`) &&
-        init?.method === "PATCH",
-    ),
-  ).toBe(true);
-});
-
 async function openWithdrawalConfirmation() {
   detail = { ...detail, canPublish: true };
   jest.spyOn(Alert, "alert");
@@ -642,10 +596,6 @@ it.each([
     jest
       .mocked(useLocalSearchParams)
       .mockReturnValue({ matchId: sporting.id, versionId });
-    const ordinary = mockFetch.getMockImplementation();
-    if (!ordinary) {
-      throw new Error("Missing controlled HTTP boundary");
-    }
     const pending = Promise.withResolvers<Response>();
     let signal: RequestInit["signal"];
     mockFetch.mockImplementation((url, init) => {
@@ -653,7 +603,7 @@ it.each([
         signal = init?.signal;
         return pending.promise;
       }
-      return ordinary(url, init);
+      return respond(url, init);
     });
     await mount(
       <>
@@ -803,13 +753,9 @@ it("recovers the required account before presenting privately retained reports",
     );
   expect(accountReads()).toHaveLength(2);
 
-  const boundary = mockFetch.getMockImplementation();
-  if (!boundary) {
-    throw new Error("Missing controlled HTTP boundary");
-  }
   const reportRead = Promise.withResolvers<void>();
   mockFetch.mockImplementation(async (url, init) => {
-    const response = await boundary(url, init);
+    const response = await respond(url, init);
     if (String(url).includes("/reports?")) {
       await reportRead.promise;
     }
@@ -865,10 +811,6 @@ it.each(["pending", "filters"] as const)(
       }),
     );
     await screen.findByRole("button", { name: "Réessayer" });
-    const boundary = mockFetch.getMockImplementation();
-    if (!boundary) {
-      throw new Error("Missing controlled HTTP boundary");
-    }
     const secondaryRead = Promise.withResolvers<void>();
     const secondaryPath =
       surface === "pending"
@@ -876,7 +818,7 @@ it.each(["pending", "filters"] as const)(
         : getListStreamModerationQueryKey()[0];
     const secondaryState = surface === "pending" ? "pending" : "all";
     mockFetch.mockImplementation(async (url, init) => {
-      const response = await boundary(url, init);
+      const response = await respond(url, init);
       const address = new URL(String(url));
       if (
         address.pathname === secondaryPath &&
@@ -1346,19 +1288,14 @@ it("shows the latest moderation outcome rather than an earlier success after a p
 it("keeps acknowledged success when the dependent history read fails", async () => {
   // Given
   failAfterWrite = true;
-  const alert = jest.spyOn(Alert, "alert");
+  jest.spyOn(Alert, "alert");
   await mount(<ModerationMatchScreen matchId={sporting.id} />);
   await screen.findByDisplayValue("https://youtu.be/retained");
   const user = userEvent.setup();
 
   // When
   await user.press(screen.getByRole("button", { name: "Retirer" }));
-  await act(async () => {
-    alert.mock.calls
-      .at(-1)?.[2]
-      ?.find((button) => button.text === "Retirer")
-      ?.onPress?.();
-  });
+  await act(nativeAlertAction("Retirer"));
 
   // Then
   expect(
@@ -1385,10 +1322,6 @@ it.each([
   "keeps moderation withdrawal scoped after $status with a late response",
   async ({ status, withdrawsSiblings }) => {
     // Given: the queue and detail GETs are in flight, and reports have loaded.
-    const ordinary = mockFetch.getMockImplementation();
-    if (!ordinary) {
-      throw new Error("Missing controlled HTTP boundary");
-    }
     const queueKey = getListStreamModerationQueryKey({});
     const detailKey = getListModeratedStreamContributionsQueryKey(sporting.id, {
       state: "active",
@@ -1408,7 +1341,7 @@ it.each([
         detailSignal = init.signal;
         return heldDetail.promise;
       }
-      return ordinary(url, init);
+      return respond(url, init);
     });
 
     /** Mounts real feature readers under the same private account provider. */
@@ -1645,20 +1578,13 @@ it("does not announce a failed continuation after leaving its retained scene", a
   const user = userEvent.setup();
   await user.press(await screen.findByRole("tab", { name: "Historique" }));
   await screen.findByRole("button", { name: /Twitch, Masqué/ });
-  const ordinary = mockFetch.getMockImplementation();
-  if (!ordinary) {
-    throw new Error("Missing controlled HTTP boundary");
-  }
-  let finish!: (response: Response) => void;
-  const held = new Promise<Response>((resolve) => {
-    finish = resolve;
-  });
+  const held = Promise.withResolvers<Response>();
   mockFetch.mockImplementation((url, init) => {
     const requested = new URL(String(url));
     return requested.pathname.endsWith("/stream-contributions") &&
       requested.searchParams.get("page") === "1"
-      ? held
-      : ordinary(url, init);
+      ? held.promise
+      : respond(url, init);
   });
   const key = getListModeratedStreamContributionsQueryKey(sporting.id, {
     state: "historical",
@@ -1677,7 +1603,7 @@ it("does not announce a failed continuation after leaving its retained scene", a
     await screen.findByRole("tab", { name: "Actif", selected: true });
   } finally {
     await act(async () => {
-      finish(
+      held.resolve(
         Response.json({ title: "Unavailable", status: 503 }, { status: 503 }),
       );
     });
@@ -1862,6 +1788,12 @@ it.each([
     state: "pending",
     tab: "Propositions (1)",
   },
+  {
+    label: "Refuser",
+    action: "reject",
+    state: "pending",
+    tab: "Propositions (1)",
+  },
   { label: "Retirer", action: "withdraw", state: "active", tab: "Actif" },
   {
     label: "Réactiver",
@@ -1876,29 +1808,25 @@ it.each([
     const target = version({
       state,
       canApprove: action === "approve",
-      canReject: action === "approve",
+      canReject: state === "pending",
       canWithdraw: action === "withdraw",
       canReactivate: action === "reactivate",
     });
     detail = {
       ...detail,
-      canPublish: true,
+      canPublish: action !== "reject",
       items: [target],
       ...(state === "active" ? { activeContribution: target } : {}),
     };
     const reply = Promise.withResolvers<void>();
-    const ordinary = mockFetch.getMockImplementation();
-    if (!ordinary) {
-      throw new Error("Missing controlled HTTP boundary");
-    }
     mockFetch.mockImplementation(async (url, init) => {
-      const response = await ordinary(url, init);
+      const response = await respond(url, init);
       if (init?.method === "PATCH" || init?.method === "POST") {
         await reply.promise;
       }
       return response;
     });
-    const alert = jest.spyOn(Alert, "alert");
+    jest.spyOn(Alert, "alert");
     await mount(<ModerationMatchScreen matchId={sporting.id} />);
     const user = userEvent.setup();
     await user.press(await screen.findByRole("tab", { name: tab }));
@@ -1911,12 +1839,7 @@ it.each([
     // When
     await user.press(await screen.findByRole("button", { name: label }));
     expect(writes).toHaveLength(0);
-    await act(async () => {
-      alert.mock.calls
-        .at(-1)?.[2]
-        ?.find((button) => button.text === label)
-        ?.onPress?.();
-    });
+    await act(nativeAlertAction(label));
 
     // Then: only the confirmed action shows progress while the request is held.
     try {
@@ -2054,45 +1977,11 @@ it("reads the active context again on a new detail visit and starts a new histor
   expect(moderationReadPages("historical")).toEqual(["0"]);
 });
 
-it("opens the exact active version's report page without loading reports in the editor", async () => {
-  // Given
-  reportsPaged = true;
-  detail.activeContribution = version({
-    state: "active",
-    reportCount: 21,
-    canApprove: false,
-    canReject: false,
-    canWithdraw: true,
-  });
-  await mount(<ModerationMatchScreen matchId={sporting.id} />);
-  const user = userEvent.setup();
-
-  // When
-  await user.press(
-    await screen.findByRole("link", { name: "Signalements (21)" }),
-  );
-
-  // Then
-  expect(mockPush).toHaveBeenCalledWith({
-    pathname: "/administration/stream-links/reports",
-    params: { matchId: sporting.id, versionId },
-  });
-  expect(
-    mockFetch.mock.calls.filter(([url]) =>
-      new URL(String(url)).pathname.endsWith("/reports"),
-    ),
-  ).toHaveLength(0);
-});
-
 it("retains reports through failed continuation and retries only the exact next page before exhaustion", async () => {
   // Given
   reportsPaged = true;
   reportReason = "First retained reason";
   const user = userEvent.setup();
-  const ordinary = mockFetch.getMockImplementation();
-  if (!ordinary) {
-    throw new Error("Missing controlled HTTP boundary");
-  }
   const append = Promise.withResolvers<Response>();
   let appendAvailable = false;
   const reportPath = `/administration/matches/${sporting.id}/stream-contributions/${versionId}/reports`;
@@ -2102,7 +1991,7 @@ it("retains reports through failed continuation and retries only the exact next 
       address.pathname !== reportPath ||
       address.searchParams.get("page") !== "1"
     ) {
-      return ordinary(url, init);
+      return respond(url, init);
     }
     return appendAvailable
       ? Promise.resolve(
@@ -2201,10 +2090,6 @@ it("retries a failed retained report refresh from page zero without appending th
   reportsPaged = true;
   reportReason = "Retained reason before refresh";
   const user = userEvent.setup();
-  const ordinary = mockFetch.getMockImplementation();
-  if (!ordinary) {
-    throw new Error("Missing controlled HTTP boundary");
-  }
   const reportPath = `/administration/matches/${sporting.id}/stream-contributions/${versionId}/reports`;
   let refreshFails = false;
   mockFetch.mockImplementation((url, init) => {
@@ -2215,7 +2100,7 @@ it("retries a failed retained report refresh from page zero without appending th
       ? Promise.resolve(
           Response.json({ title: "Unavailable", status: 503 }, { status: 503 }),
         )
-      : ordinary(url, init);
+      : respond(url, init);
   });
   await mount(
     <ModerationReportsScreen matchId={sporting.id} versionId={versionId} />,
@@ -2267,10 +2152,6 @@ it("keeps a new exact-version report context separate from a late older continua
   reportsPaged = true;
   reportReason = "Old exact-version reason";
   const replacementId = "00000000-0000-4000-8000-000000000602";
-  const ordinary = mockFetch.getMockImplementation();
-  if (!ordinary) {
-    throw new Error("Missing controlled HTTP boundary");
-  }
   const append = Promise.withResolvers<Response>();
   let appendSignal: AbortSignal | undefined;
   mockFetch.mockImplementation((url, init) => {
@@ -2296,7 +2177,7 @@ it("keeps a new exact-version report context separate from a late older continua
       appendSignal = init?.signal ?? undefined;
       return append.promise;
     }
-    return ordinary(url, init);
+    return respond(url, init);
   });
   const view = await mount(
     <ModerationReportsScreen matchId={sporting.id} versionId={versionId} />,
@@ -2362,10 +2243,6 @@ it("withdraws retained report reasons when the current continuation is forbidden
   // Given
   reportsPaged = true;
   reportReason = "Private retained reason";
-  const ordinary = mockFetch.getMockImplementation();
-  if (!ordinary) {
-    throw new Error("Missing controlled HTTP boundary");
-  }
   mockFetch.mockImplementation((url, init) => {
     const address = new URL(String(url));
     return address.pathname.endsWith(`${versionId}/reports`) &&
@@ -2373,7 +2250,7 @@ it("withdraws retained report reasons when the current continuation is forbidden
       ? Promise.resolve(
           Response.json({ title: "Forbidden", status: 403 }, { status: 403 }),
         )
-      : ordinary(url, init);
+      : respond(url, init);
   });
   await mount(
     <ModerationReportsScreen matchId={sporting.id} versionId={versionId} />,
@@ -2403,10 +2280,6 @@ it("refreshes empty reports only from their card and restores Empty after a fail
   // Given
   const user = userEvent.setup();
   let unavailable = false;
-  const ordinary = mockFetch.getMockImplementation();
-  if (!ordinary) {
-    throw new Error("Missing controlled HTTP boundary");
-  }
   mockFetch.mockImplementation((url, init) => {
     if (new URL(String(url)).pathname.endsWith(`${versionId}/reports`)) {
       return Promise.resolve(
@@ -2418,7 +2291,7 @@ it("refreshes empty reports only from their card and restores Empty after a fail
           : Response.json({ count: 0, items: [] }),
       );
     }
-    return ordinary(url, init);
+    return respond(url, init);
   });
   await mount(
     <ModerationReportsScreen matchId={sporting.id} versionId={versionId} />,
@@ -2461,14 +2334,10 @@ it("refreshes empty reports only from their card and restores Empty after a fail
 it("prioritizes profile recovery over a retained empty report collection", async () => {
   // Given
   const user = userEvent.setup();
-  const ordinary = mockFetch.getMockImplementation();
-  if (!ordinary) {
-    throw new Error("Missing controlled HTTP boundary");
-  }
   mockFetch.mockImplementation((url, init) =>
     new URL(String(url)).pathname.endsWith(`${versionId}/reports`)
       ? Promise.resolve(Response.json({ count: 0, items: [] }))
-      : ordinary(url, init),
+      : respond(url, init),
   );
   await mount(
     <ModerationReportsScreen matchId={sporting.id} versionId={versionId} />,
@@ -2654,10 +2523,6 @@ it("allows a later explicit publication after a lost response without a successf
   detail = { ...detail, canPublish: true };
   const user = userEvent.setup();
   const alert = jest.spyOn(Alert, "alert");
-  const ordinary = mockFetch.getMockImplementation();
-  if (!ordinary) {
-    throw new Error("Missing controlled HTTP boundary");
-  }
   let lost = true;
   const target = `/administration/matches/${sporting.id}/stream-contributions`;
   mockFetch.mockImplementation(async (url, init) => {
@@ -2671,7 +2536,7 @@ it("allows a later explicit publication after a lost response without a successf
       failRead = true;
       throw new TypeError("Response lost");
     }
-    return ordinary(url, init);
+    return respond(url, init);
   });
   await mount(<ModerationMatchScreen matchId={sporting.id} />);
   await user.clear(await screen.findByLabelText("Adresse du lien"));
@@ -2760,17 +2625,13 @@ it("replaces a withdrawn moderation address after a new authorized GET succeeds"
   const key = getListModeratedStreamContributionsQueryKey(sporting.id, {
     state: "active",
   });
-  const ordinary = mockFetch.getMockImplementation();
-  if (!ordinary) {
-    throw new Error("Missing controlled HTTP boundary");
-  }
   let status = 200;
   mockFetch.mockImplementation((url, init) =>
     new URL(String(url)).pathname === key[0] && status !== 200
       ? Promise.resolve(
           Response.json({ title: "Unavailable", status }, { status }),
         )
-      : ordinary(url, init),
+      : respond(url, init),
   );
   await mount(<ModerationMatchScreen matchId={sporting.id} />);
   await screen.findByDisplayValue("https://youtu.be/retained");
@@ -2822,15 +2683,11 @@ it.each(["queue", "historical"] as const)(
     detail.items = [
       version({ state: "rejected", canApprove: false, canReject: false }),
     ];
-    const ordinary = mockFetch.getMockImplementation();
-    if (!ordinary) {
-      throw new Error("Missing controlled HTTP boundary");
-    }
     const report = Promise.withResolvers<Response>();
     mockFetch.mockImplementation((url, init) =>
       String(url).endsWith("/reports?page=0")
         ? report.promise
-        : ordinary(url, init),
+        : respond(url, init),
     );
 
     /** Keeps the refusing HTTP resource observed without inventing a second presentation store. */
@@ -2922,9 +2779,8 @@ it("accepts the same native pager settlement used by a swipe and retains the ina
   ).toBeOnTheScreen();
 });
 
-it("opens a newly accepted active member's own report destination", async () => {
+it("opens each active version's exact report destination without fetching reports in the editor", async () => {
   // Given
-  reportsPaged = true;
   detail.activeContribution = version({
     state: "active",
     reportCount: 21,
@@ -3014,21 +2870,13 @@ it.each(["queue", "active", "pending", "historical"] as const)(
         : getListModeratedStreamContributionsQueryKey(sporting.id, {
             state: kind,
           });
-    const ordinary = mockFetch.getMockImplementation();
-    if (!ordinary) {
-      throw new Error("Missing controlled HTTP boundary");
-    }
-    const response = await ordinary(
-      `https://api.example.invalid${key[0]}`,
-      undefined,
-    );
-    let finish!: (response: Response) => void;
-    const held = new Promise<Response>((resolve) => {
-      finish = resolve;
+    const held = Promise.withResolvers<void>();
+    mockFetch.mockImplementation(async (url, init) => {
+      if (new URL(String(url)).pathname === key[0]) {
+        await held.promise;
+      }
+      return respond(url, init);
     });
-    mockFetch.mockImplementation((url, init) =>
-      new URL(String(url)).pathname === key[0] ? held : ordinary(url, init),
-    );
     let reading: Promise<void> | undefined;
     try {
       // When: this is a read lifecycle event, not the user's native refresh gesture.
@@ -3052,7 +2900,7 @@ it.each(["queue", "active", "pending", "historical"] as const)(
       expect(refreshControl).toHaveProp("refreshing", false);
     } finally {
       await act(async () => {
-        finish(response);
+        held.resolve();
         await reading;
       });
       // The public admission read settles independently of this retained private traversal.
@@ -3068,16 +2916,11 @@ it("animates native pull-to-refresh only for the explicit gesture and releases i
   // Given
   await mount(<ModerationMatchScreen matchId={sporting.id} />);
   await screen.findByLabelText("Actualiser les données");
-  const ordinary = mockFetch.getMockImplementation();
-  if (!ordinary) {
-    throw new Error("Missing controlled HTTP boundary");
-  }
-  let finish!: (response: Response) => void;
-  const held = new Promise<Response>((resolve) => {
-    finish = resolve;
-  });
+  const held = Promise.withResolvers<Response>();
   mockFetch.mockImplementation((url, init) =>
-    String(url).includes("/stream-contributions") ? held : ordinary(url, init),
+    String(url).includes("/stream-contributions")
+      ? held.promise
+      : respond(url, init),
   );
 
   // When
@@ -3088,7 +2931,7 @@ it("animates native pull-to-refresh only for the explicit gesture and releases i
     expect(screen.getByLabelText("Actualiser les données")).toBeBusy(),
   );
   await act(async () => {
-    finish(Response.json(detail));
+    held.resolve(Response.json(detail));
   });
   await waitFor(() =>
     expect(screen.getByLabelText("Actualiser les données")).not.toBeBusy(),
@@ -3118,10 +2961,6 @@ it("resumes a paused history pull and shows progress until its active context fi
   const contextKey = getListModeratedStreamContributionsQueryKey(sporting.id, {
     state: "active",
   });
-  const ordinary = mockFetch.getMockImplementation();
-  if (!ordinary) {
-    throw new Error("Missing controlled HTTP boundary");
-  }
   const context = Promise.withResolvers<void>();
   mockFetch.mockImplementation(async (url, init) => {
     const request = new URL(String(url));
@@ -3131,7 +2970,7 @@ it("resumes a paused history pull and shows progress until its active context fi
     ) {
       await context.promise;
     }
-    return ordinary(url, init);
+    return respond(url, init);
   });
   const refreshControl = () => screen.getByLabelText("Actualiser les données");
 
@@ -3184,12 +3023,8 @@ it("keeps a conflicted draft but adopts the current viewed address/revision afte
   // Given: background reads must not silently rebase a dirty command.
   detail = { ...detail, canPublish: true };
   const draft = "https://youtu.be/intentional-new-decision";
-  const ordinary = mockFetch.getMockImplementation();
-  if (!ordinary) {
-    throw new Error("Missing controlled HTTP boundary");
-  }
   mockFetch.mockImplementation(async (url, init) => {
-    const response = await ordinary(url, init);
+    const response = await respond(url, init);
     return init?.method === "POST" && response.ok
       ? Response.json({
           revision: "accepted:3",
@@ -3305,15 +3140,7 @@ it.each(["queue", "active", "pending", "filters", "reports"] as const)(
   "shows a content skeleton rather than loading text for the initial %s read",
   async (kind) => {
     // Given: only HTTP completion is held; the real providers, Query and screen rendering stay in place.
-    const ordinary = mockFetch.getMockImplementation();
-    if (!ordinary) {
-      throw new Error("Missing controlled HTTP boundary");
-    }
-    let finish!: (response: Response) => void;
-    let response: Response | undefined;
-    const held = new Promise<Response>((resolve) => {
-      finish = resolve;
-    });
+    const held = Promise.withResolvers<void>();
     let requested = false;
     mockFetch.mockImplementation(async (url, init) => {
       const address = new URL(String(url));
@@ -3327,12 +3154,11 @@ it.each(["queue", "active", "pending", "filters", "reports"] as const)(
           address.pathname.endsWith("/stream-contributions") &&
           address.searchParams.get("state") === kind;
       }
-      if (!target) {
-        return ordinary(url, init);
+      if (target) {
+        requested = true;
+        await held.promise;
       }
-      requested = true;
-      response = await ordinary(url, init);
-      return held;
+      return respond(url, init);
     });
     const label = {
       queue: "Chargement de la file de modération",
@@ -3360,7 +3186,7 @@ it.each(["queue", "active", "pending", "filters", "reports"] as const)(
       expect(writes).toHaveLength(0);
     } finally {
       await act(async () => {
-        finish(response!);
+        held.resolve();
       });
     }
     await waitFor(() =>

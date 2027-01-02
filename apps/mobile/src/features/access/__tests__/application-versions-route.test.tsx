@@ -13,7 +13,6 @@ import { CredentialsManagerErrorCodes } from "react-native-auth0";
 import { Link, Stack, router } from "expo-router";
 import { renderRouter } from "expo-router/testing-library";
 import { Alert, AppState, Text, Pressable } from "react-native";
-import type { ComponentType } from "react";
 import { AccessGateScreen } from "../screens/access-gate-screen";
 import NotFoundRoute from "@/app/+not-found";
 import OperationsLayout from "@/app/(operations)/_layout";
@@ -53,33 +52,12 @@ jest.mock("expo-constants", () => {
     },
   };
 });
-jest.mock("react-native-keyboard-controller", () =>
-  jest.requireActual("react-native-keyboard-controller/jest"),
-);
 jest.mock("expo-application", () => ({ nativeApplicationVersion: "2.9.0" }));
 jest.mock("expo-sensors", () => ({
   Accelerometer: jest.requireActual("@/features/support/test-support/motion")
     .mockAccelerometer,
 }));
-jest.mock("@sentry/react-native", () => ({
-  init: jest.fn(),
-  captureException: jest.fn(),
-  wrap: (component: ComponentType) => component,
-}));
-jest.mock("react-native-purchases", () => ({
-  __esModule: true,
-  default: jest.requireActual("@/features/pro/test-support/native-purchases")
-    .mockPurchases,
-}));
-jest.mock("@/features/onboarding/initialize-v2-installation", () => ({
-  initializeV2Installation: jest.fn(),
-}));
-jest.mock("react-native-auth0", () => {
-  jest.requireActual("react-native").NativeModules.A0Auth0 = jest.requireActual(
-    "@/features/accounts/test-support/native-auth0",
-  ).mockAuth0;
-  return jest.requireActual("react-native-auth0");
-});
+jest.mock("@/features/onboarding/initialize-v2-installation");
 jest.mock("expo/fetch", () => ({
   fetch: (url: RequestInfo | URL, options?: RequestInit) =>
     mockFetch(url, options),
@@ -93,11 +71,6 @@ const appState = AppState.currentState;
 const operatorId = "00000000-0000-4000-8000-000000000185";
 
 // These route scenarios start after common discovery has been explicitly completed.
-jest.mock("@react-native-async-storage/async-storage", () =>
-  jest.requireActual(
-    "@react-native-async-storage/async-storage/jest/async-storage-mock",
-  ),
-);
 beforeEach(async () => {
   await completeDiscovery();
   Object.assign(process.env, {

@@ -41,7 +41,6 @@ jest.mock("expo-file-system", () => ({
     normalize: jest.requireActual("expo-file-system").Paths.normalize,
   },
 }));
-jest.mock("@sentry/react-native", () => ({ captureException: jest.fn() }));
 // Separate File handles observe the same native path after deletion.
 const mockDeletedFiles = new Set<string>();
 const mockDeleteFile = jest.fn<void, [string]>();

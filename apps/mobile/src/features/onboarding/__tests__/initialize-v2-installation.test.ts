@@ -2,11 +2,6 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import Auth0 from "react-native-auth0";
 import { initializeV2Installation } from "../initialize-v2-installation";
 
-jest.mock("@react-native-async-storage/async-storage", () =>
-  jest.requireActual(
-    "@react-native-async-storage/async-storage/jest/async-storage-mock",
-  ),
-);
 jest.mock("react-native-auth0", () => ({
   __esModule: true,
   default: jest.fn().mockImplementation(() => ({
@@ -21,7 +16,6 @@ let auth0: Auth0;
 
 beforeEach(async () => {
   await AsyncStorage.clear();
-  jest.clearAllMocks();
   auth0 = new Auth0({
     domain: "identity.example.invalid",
     clientId: "mobile-test",

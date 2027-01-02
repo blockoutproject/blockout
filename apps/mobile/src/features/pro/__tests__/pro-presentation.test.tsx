@@ -33,7 +33,7 @@ import { ProEntry } from "../components/pro-entry";
 import * as proSessionModule from "../pro-session";
 import { prepareProNativeIO } from "../test-support/pro-harness";
 import { mockPurchases } from "../test-support/native-purchases";
-import { customerInfo, entitlement } from "../test-support/customer-info";
+import { activeCustomerInfo } from "../test-support/customer-info";
 import { defaultOffering } from "../test-support/offering";
 
 jest.mock("expo/fetch", () => ({
@@ -57,10 +57,6 @@ jest.mock("expo-constants", () => ({
     },
   },
 }));
-jest.mock("react-native-purchases", () => ({
-  __esModule: true,
-  default: jest.requireActual("../test-support/native-purchases").mockPurchases,
-}));
 jest.mock("react-native-purchases-ui", () => {
   const { Text } = jest.requireActual("react-native");
   return {
@@ -73,22 +69,13 @@ jest.mock("react-native-purchases-ui", () => {
     },
   };
 });
-jest.mock("@sentry/react-native", () => ({ captureException: jest.fn() }));
-jest.mock("@/features/onboarding/initialize-v2-installation", () => ({
-  initializeV2Installation: jest.fn(),
-}));
-jest.mock("react-native-auth0", () => {
-  jest.requireActual("react-native").NativeModules.A0Auth0 = jest.requireActual(
-    "@/features/accounts/test-support/native-auth0",
-  ).mockAuth0;
-  return jest.requireActual("react-native-auth0");
-});
+jest.mock("@/features/onboarding/initialize-v2-installation");
 
 let mockPaywall: ComponentProps<typeof RevenueCatUI.Paywall>;
 let mockAccountId: string | undefined;
 let account: AccountSession;
 let pro: ProContext;
-let client = createQueryClient();
+let client: ReturnType<typeof createQueryClient>;
 let setPresentationEnabled: (enabled: boolean) => void;
 const environment = { ...process.env };
 const accountA = "00000000-0000-4000-8000-000000000251";
@@ -189,16 +176,9 @@ it.each(["free", "paid", "gifted", "unknown"])(
     if (kind === "unknown") {
       mockPurchases.getCustomerInfo.mockRejectedValue(new Error("unavailable"));
     } else if (kind !== "free") {
-      const active = {
-        "Blockout Pro": entitlement({
-          store: kind === "gifted" ? "PROMOTIONAL" : "APP_STORE",
-        }),
-      };
       mockPurchases.getCustomerInfo.mockResolvedValue(
-        customerInfo({
-          active,
-          all: active,
-          verification: mockPurchases.VERIFICATION_RESULT.NOT_REQUESTED,
+        activeCustomerInfo({
+          store: kind === "gifted" ? "PROMOTIONAL" : "APP_STORE",
         }),
       );
     }
@@ -234,13 +214,13 @@ it.each([
   "opens the paywall with the native $animationType transition when reduced motion is $reducedMotion",
   async ({ reducedMotion, animationType }) => {
     // Given
-    jest
-      .spyOn(AccessibilityInfo, "isReduceMotionEnabled")
-      .mockResolvedValue(reducedMotion);
     await mount();
     await waitFor(() => expect(account.status).toBe("authenticated"));
     await signIn();
     const user = userEvent.setup();
+    jest
+      .mocked(AccessibilityInfo.isReduceMotionEnabled)
+      .mockResolvedValueOnce(reducedMotion);
 
     // When
     await user.press(screen.getByRole("button", { name: "Blockout Pro" }));
@@ -342,14 +322,9 @@ it.each(["logout", "replacement"])(
       // F05 uses the same local credential-cleanup boundary after accepted erasure.
       await act(() => account.clearCredentials());
     }
-    const active = { "Blockout Pro": entitlement() };
     await act(() =>
       retired.onRestoreCompleted?.({
-        customerInfo: customerInfo({
-          active,
-          all: active,
-          verification: mockPurchases.VERIFICATION_RESULT.NOT_REQUESTED,
-        }),
+        customerInfo: activeCustomerInfo(),
       }),
     );
 
@@ -409,12 +384,7 @@ it("reopens after dismissal without waiting for disposed-view callbacks and leav
 
   // When
   await act(() => retired.onDismiss?.());
-  const active = { "Blockout Pro": entitlement({ store: "APP_STORE" }) };
-  const paid = customerInfo({
-    active,
-    all: active,
-    verification: mockPurchases.VERIFICATION_RESULT.NOT_REQUESTED,
-  });
+  const paid = activeCustomerInfo({ store: "APP_STORE" });
   mockPurchases.getCustomerInfo.mockResolvedValue(paid);
   const listener =
     mockPurchases.addCustomerInfoUpdateListener.mock.calls.at(-1)?.[0];
@@ -459,15 +429,10 @@ it("uses ordinary native purchase/restore failures and supplied restore rights w
   expect(mockPurchases.restorePurchases).not.toHaveBeenCalled();
 
   // When
-  const active = { "Blockout Pro": entitlement({ store: "APP_STORE" }) };
   const reads = mockPurchases.getCustomerInfo.mock.calls.length;
   await act(() =>
     mockPaywall.onRestoreCompleted?.({
-      customerInfo: customerInfo({
-        active,
-        all: active,
-        verification: mockPurchases.VERIFICATION_RESULT.NOT_REQUESTED,
-      }),
+      customerInfo: activeCustomerInfo({ store: "APP_STORE" }),
     }),
   );
 

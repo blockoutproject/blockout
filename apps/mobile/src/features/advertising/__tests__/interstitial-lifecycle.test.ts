@@ -12,7 +12,6 @@ jest.mock("react-native-google-mobile-ads", () => ({
   },
   InterstitialAd: { createForAdRequest: () => mockCreateAd() },
 }));
-jest.mock("@sentry/react-native", () => ({ captureException: jest.fn() }));
 
 const mockCreateAd = jest.fn(controlledInterstitial);
 
@@ -44,7 +43,6 @@ function openNine(lifecycle: ReturnType<typeof createInterstitialLifecycle>) {
   expect(open).toHaveBeenCalledTimes(9);
 }
 
-beforeEach(() => jest.clearAllMocks());
 afterEach(() => jest.restoreAllMocks());
 
 it("shows ready interstitials on the first opening and every ten openings thereafter", () => {
