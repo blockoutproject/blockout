@@ -158,6 +158,9 @@ record FfvbFacts(
   static Calendar calendar(
       List<Row> rows, @Nullable FfvbExport export, List<Failure> scopeFailures) {
     List<Failure> failures = new ArrayList<>(scopeFailures);
+    if (export != null) {
+      failures.addAll(export.unattributed());
+    }
     List<Match> matches = new ArrayList<>();
     List<ContextSlot> slots = new ArrayList<>();
     for (Row row : rows) {
@@ -167,7 +170,7 @@ record FfvbFacts(
       if (facts == null) {
         failures.add(failure(reference, "invalid-row"));
       } else if (csv == null
-          && (row.needsExport() || export != null && export.references().contains(reference))) {
+          && (row.needsExport() || export != null && export.hasReference(reference))) {
         failures.add(failure(reference, "missing-match"));
       } else if (csv != null && !facts.agrees(csv, row.matchday())) {
         failures.add(failure(reference, "contradictory-match"));

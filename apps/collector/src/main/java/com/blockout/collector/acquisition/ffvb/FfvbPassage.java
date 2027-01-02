@@ -5,7 +5,6 @@ import com.blockout.collector.acquisition.application.CollectionBackend.Publicat
 import com.blockout.collector.acquisition.application.CollectionBackend.Target;
 import com.blockout.collector.acquisition.application.CollectionBackendFailure;
 import com.blockout.collector.acquisition.application.CollectionMetrics;
-import com.blockout.collector.acquisition.application.DiscoverSeasonSources.PageRead;
 import com.blockout.collector.acquisition.application.PassageObservations;
 import com.blockout.collector.acquisition.application.ProviderException.PermitUnavailable;
 import com.blockout.collector.acquisition.application.ProviderObservation;
@@ -87,12 +86,13 @@ final class FfvbPassage {
                         owner.apply(grant.cycleId()),
                         grant.optional()))
             .toList();
-    PageRead read;
+    Instant observedAt;
     FfvbCalendar calendar;
     try {
       FfvbPage.calendarFields(url);
-      read = PageRead.read(http, url, grants.getFirst()::readOrdinal, clock, FfvbPage::parse);
-      calendar = new FfvbCalendar(read.document(), read.url());
+      ProviderResponse response = http.page(url);
+      observedAt = response.observedAt(clock);
+      calendar = new FfvbCalendar(FfvbPage.parse(response), response.url());
     } catch (CancellationException | CollectionBackendFailure stopped) {
       throw stopped;
     } catch (RuntimeException failure) {
@@ -109,7 +109,7 @@ final class FfvbPassage {
       roles.stream().filter(role -> !role.optional()).forEach(role -> role.fail(failure));
       return null;
     }
-    return publish(calendar, read.observedAt(), roles, confirm);
+    return publish(calendar, observedAt, roles, confirm);
   }
 
   /** Confirm the usable roles before handoff. A table must never hold a ready score. */

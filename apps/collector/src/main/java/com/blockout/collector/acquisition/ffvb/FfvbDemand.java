@@ -40,15 +40,17 @@ import org.jspecify.annotations.Nullable;
 final class FfvbDemand {
   private final CollectionBackend backend;
   private final MeterRegistry meters;
+  private final @Nullable FfvbPilot pilot;
   private Map<Scope, Instant> firstSeen = Map.of();
   private final Map<Key, Failure> failures = new HashMap<>();
   private @Nullable ReleasedExport released;
 
   private volatile double lastSuccess = Double.NaN;
 
-  FfvbDemand(CollectionBackend backend, MeterRegistry meters) {
+  FfvbDemand(CollectionBackend backend, MeterRegistry meters, @Nullable FfvbPilot pilot) {
     this.backend = backend;
     this.meters = meters;
+    this.pilot = pilot;
     CollectionMetrics.record(
         () ->
             Gauge.builder(
@@ -136,11 +138,6 @@ final class FfvbDemand {
 
   /** Failed reads leave the previous ages intact and publish no partial demand samples. */
   Map<UUID, Plan> evaluate(UUID incarnationId, List<ControlWork> controls, Instant now) {
-    return evaluate(incarnationId, controls, now, null);
-  }
-
-  Map<UUID, Plan> evaluate(
-      UUID incarnationId, List<ControlWork> controls, Instant now, @Nullable FfvbPilot pilot) {
     List<Fact> selected = List.of();
     // A missed or unconfirmed decision cannot renew the release opportunity.
     ReleasedExport last = released;

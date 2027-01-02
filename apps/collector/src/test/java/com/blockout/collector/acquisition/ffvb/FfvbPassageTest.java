@@ -957,8 +957,8 @@ class FfvbPassageTest {
   }
 
   private void remember(Target target, String html) {
-    FfvbCalendar page =
-        new FfvbCalendar(FfvbPage.parse(html.getBytes(FfvbPage.CHARSET), SHARED), SHARED);
+    ProviderResponse response = new ProviderResponse(html.getBytes(FfvbPage.CHARSET), SHARED);
+    FfvbCalendar page = new FfvbCalendar(FfvbPage.parse(response), SHARED);
     comparisons.put(new FfvbRead.Key(target), page.comparison(INDIVIDUAL, "AX"));
   }
 

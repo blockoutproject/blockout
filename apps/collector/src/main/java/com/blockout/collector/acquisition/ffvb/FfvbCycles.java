@@ -164,7 +164,7 @@ final class FfvbCycles {
           new Need(
               target,
               due,
-              Duration.ofHours(menu ? 6 : 24),
+              menu ? FfvbSchedule.DISCOVERY_PERIOD : Duration.ofHours(24),
               menu ? FfvbRead.Role.DISCOVERY : FfvbRead.Role.SUPPLEMENT,
               false));
     }

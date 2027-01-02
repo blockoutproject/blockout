@@ -2,6 +2,7 @@ package com.blockout.collector.acquisition.ffvb;
 
 import com.blockout.collector.acquisition.application.CollectionBackend.Target;
 import com.blockout.collector.acquisition.application.ProviderQuery;
+import com.blockout.collector.acquisition.application.ProviderResponse;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.nio.charset.Charset;
@@ -42,8 +43,8 @@ final class FfvbPage {
 
   private FfvbPage() {}
 
-  static Document parse(byte[] body, URI url) {
-    return Jsoup.parse(new String(body, CHARSET), url.toString());
+  static Document parse(ProviderResponse response) {
+    return Jsoup.parse(new String(response.body(), CHARSET), response.url().toString());
   }
 
   /** Forms between cells belong to the row but never occupy a table column. */

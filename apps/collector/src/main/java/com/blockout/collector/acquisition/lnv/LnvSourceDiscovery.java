@@ -180,6 +180,15 @@ public final class LnvSourceDiscovery implements CompetitionSource.Ordinary {
     return season;
   }
 
+  /** A reused phase keeps the order granted before HTTP and the receipt time before parsing. */
+  private PageRead readPage(URI url, LongSupplier nextOrdinal) {
+    long ordinal = nextOrdinal.getAsLong();
+    ProviderResponse response = http.page(url);
+    Instant observedAt = response.observedAt(clock);
+    return new PageRead(
+        LnvPage.parse(response.body(), response.url()), response.url(), observedAt, ordinal);
+  }
+
   /**
    * Follows the bound championship's own phases; rollover at today's entry cannot remove old roots.
    *
@@ -195,7 +204,7 @@ public final class LnvSourceDiscovery implements CompetitionSource.Ordinary {
       boolean verifiedHistorical,
       LongSupplier nextOrdinal,
       Consumer<PageRead> consume) {
-    PageRead root = PageRead.read(http, target.url(), nextOrdinal, clock, LnvPage::parse);
+    PageRead root = readPage(target.url(), nextOrdinal);
     Instant observedAt = root.observedAt();
     Root qualified = parser.root(root.document(), root.url(), target.organizerReference());
     if (qualified.season() != null && !qualified.season().equals(target.seasonLabel())) {
@@ -210,7 +219,7 @@ public final class LnvSourceDiscovery implements CompetitionSource.Ordinary {
       try {
         PageRead read = root;
         if (!phase.url().equals(root.url())) {
-          read = PageRead.read(http, phase.url(), nextOrdinal, clock, LnvPage::parse);
+          read = readPage(phase.url(), nextOrdinal);
           observedAt = read.observedAt();
         }
         PhaseCatalog catalog =

@@ -233,11 +233,7 @@ final class FfvbCalendar {
     }
 
     Calendar calendar(@Nullable FfvbExport export) {
-      List<Failure> failures = new ArrayList<>(rejected);
-      if (export != null) {
-        failures.addAll(export.unattributed());
-      }
-      return FfvbFacts.calendar(rows, export, failures);
+      return FfvbFacts.calendar(rows, export, rejected);
     }
   }
 

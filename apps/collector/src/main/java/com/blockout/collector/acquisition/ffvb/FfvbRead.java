@@ -81,7 +81,7 @@ final class FfvbRead {
   Priority priority(Instant now, boolean fifth) {
     if (group == null) {
       return new Priority(
-          (double) Duration.between(due, now).toMillis() / 360,
+          relativeDelay(due, now, FfvbSchedule.DISCOVERY_PERIOD),
           Role.DISCOVERY,
           due,
           URI.create(key()));
@@ -102,8 +102,7 @@ final class FfvbRead {
       if (need.due().isBefore(oldest)) {
         oldest = need.due();
       }
-      double score =
-          (double) Duration.between(need.due(), now).toMillis() / need.period().toMinutes();
+      double score = relativeDelay(need.due(), now, need.period());
       if (score > delay || score == delay && need.due().isBefore(deadline)) {
         delay = score;
         deadline = need.due();
@@ -114,6 +113,10 @@ final class FfvbRead {
         category,
         fifth && category != Role.ACTIVE ? oldest : deadline,
         URI.create(group.reference()));
+  }
+
+  private static double relativeDelay(Instant due, Instant now, Duration period) {
+    return (double) Duration.between(due, now).toMillis() / period.toMinutes();
   }
 
   enum Role {

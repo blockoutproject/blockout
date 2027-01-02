@@ -61,7 +61,7 @@ class FfvbDemandTest {
 
   private final CollectionBackend backend = mock(CollectionBackend.class);
   private final SimpleMeterRegistry meters = new SimpleMeterRegistry();
-  private final FfvbDemand demand = new FfvbDemand(backend, meters);
+  private final FfvbDemand demand = new FfvbDemand(backend, meters, null);
 
   @Test
   @DisplayName("An empty evaluation is observable and an incomplete refresh cannot replace it")

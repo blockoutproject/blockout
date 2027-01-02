@@ -17,7 +17,6 @@ import com.blockout.collector.acquisition.application.CollectionBackend;
 import com.blockout.collector.acquisition.application.CollectionBackend.ReportExchange;
 import com.blockout.collector.acquisition.application.CollectionBackendFailure;
 import com.blockout.collector.acquisition.application.CollectorLifecycle;
-import com.blockout.collector.acquisition.application.DiscoverSeasonSources.PageRead;
 import com.blockout.collector.acquisition.application.ProviderException.PermitUnavailable;
 import com.blockout.collector.acquisition.application.ProviderResponse;
 import com.blockout.collector.acquisition.ffvb.FfvbBudgetFixture;
@@ -71,7 +70,6 @@ import org.apache.hc.client5.http.utils.DateUtils;
 import org.apache.hc.core5.http.ConnectionRequestTimeoutException;
 import org.apache.hc.core5.http.HttpHost;
 import org.apache.hc.core5.http.message.BasicHeader;
-import org.jsoup.nodes.Document;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -151,18 +149,11 @@ class ProviderHttpClientIntegrationTest {
     try (ProviderHttpClient client =
         configuration.ffvbProviderClient(providerLimits(null, null), lifecycle, grants)) {
       // When / Then
-      Supplier<PageRead> read =
-          () ->
-              PageRead.read(
-                  client,
-                  origin.resolve("/source"),
-                  () -> 1L,
-                  clock,
-                  (body, url) -> new Document(url.toString()));
+      Supplier<ProviderResponse> read = () -> client.page(origin.resolve("/source"));
       if (loseReply) {
         assertThatThrownBy(read::get).isSameAs(unconfirmed);
       } else {
-        assertThat(read.get().observedAt()).isEqualTo(received);
+        assertThat(read.get().observedAt(clock)).isEqualTo(received);
       }
       verify(backend).report(any());
       Timer transport = meters.get(FETCH_DURATION).tag("provider", "ffvb").timer();

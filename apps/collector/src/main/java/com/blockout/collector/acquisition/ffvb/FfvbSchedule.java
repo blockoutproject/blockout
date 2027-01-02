@@ -21,7 +21,7 @@ import org.jspecify.annotations.Nullable;
 /** One evaluation of a complete control. Only a verified start discharges a due check. */
 @RequiredArgsConstructor(access = AccessLevel.PRIVATE)
 final class FfvbSchedule {
-  private static final Duration SWEEP = Duration.ofHours(6);
+  static final Duration DISCOVERY_PERIOD = Duration.ofHours(6);
   private static final Duration MONITOR = Duration.ofHours(1);
   static final Duration HALF_HOUR = Duration.ofMinutes(30);
   private static final Duration FAST = Duration.ofMinutes(4);
@@ -115,13 +115,13 @@ final class FfvbSchedule {
         due = attempted;
       }
     }
-    return offer(fact, due, SWEEP, FfvbRead.Role.DISCOVERY);
+    return offer(fact, due, DISCOVERY_PERIOD, FfvbRead.Role.DISCOVERY);
   }
 
   /** Bind each recurring catalogue to a stable position in the six-hour sweep. */
   private static Instant nextSweep(UUID binding, Instant last) {
     long minute = Math.floorDiv(last.getEpochSecond(), 60);
-    long delay = Math.floorMod(binding.hashCode() - minute - 1, SWEEP.toMinutes()) + 1;
+    long delay = Math.floorMod(binding.hashCode() - minute - 1, DISCOVERY_PERIOD.toMinutes()) + 1;
     return Instant.ofEpochSecond((minute + delay) * 60);
   }
 

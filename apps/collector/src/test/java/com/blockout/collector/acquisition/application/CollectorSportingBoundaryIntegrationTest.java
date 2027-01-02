@@ -1710,6 +1710,45 @@ class CollectorSportingBoundaryIntegrationTest {
   }
 
   @Test
+  @DisplayName("Equivalent FFVB layouts submit the same match facts under separate grants")
+  void normalizesEquivalentFfvbCalendars() {
+    // Given
+    runtime.sql.update("UPDATE sporting_pool SET calendar_url=? WHERE id=?", FFVB_POOL, POOL);
+    String split = FfvbCalendarFixture.group("POOL", "M1");
+    String merged =
+        split
+            .replace("20/12/26", "20/12/2026")
+            .replace("<td>3</td><td>0</td>", "<td colspan=2>3/0</td>")
+            .replace("25-20,25-19,25-21", "25:20,25:19,25:21");
+    assertThat(merged).isNotEqualTo(split);
+
+    // When
+    readFfvbPage(calendarRead(), split);
+    readFfvbPage(calendarRead(), merged);
+
+    // Then
+    List<JsonNode> calendars =
+        requests.stream()
+            .filter(request -> request.path().endsWith("/calendar-observations"))
+            .map(request -> transport.api().getJsonMapper().readTree(request.body()))
+            .toList();
+    assertThat(calendars)
+        .hasSize(2)
+        .allSatisfy(
+            calendar -> {
+              assertThat(calendar.get("complete").asBoolean()).isTrue();
+              assertThat(calendar.get("failures").isEmpty()).isTrue();
+            });
+    JsonNode first = calendars.getFirst();
+    JsonNode second = calendars.getLast();
+    assertThat(first.at("/context/cycleId")).isNotEqualTo(second.at("/context/cycleId"));
+    assertThat(first.at("/matches/0/nativeMatchReference").asString()).isEqualTo("M1");
+    assertResult(first.at("/matches/0/facts/result"), 3, 0);
+    assertThat(first.at("/matches/0/facts/sets").size()).isEqualTo(3);
+    assertThat(second.get("matches")).isEqualTo(first.get("matches"));
+  }
+
+  @Test
   @DisplayName("Carries acknowledged admission and read order into the sporting write")
   void admitsBeforeReading() {
     // Given

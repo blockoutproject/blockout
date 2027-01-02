@@ -44,7 +44,6 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CancellationException;
-import java.util.concurrent.atomic.AtomicLong;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -138,13 +137,13 @@ class FfvbSourceDiscoveryTest {
 
     // When / Then
     assertThat(traversal.url()).isEqualTo(root);
-    assertThat(traversal.next(() -> 1)).isNull();
+    assertThat(traversal.next()).isNull();
     verify(http).page(root);
     verifyNoMoreInteractions(http);
     assertThat(traversal.url()).isEqualTo(MENU);
-    assertThatThrownBy(() -> traversal.next(() -> 2)).isSameAs(stopped);
+    assertThatThrownBy(traversal::next).isSameAs(stopped);
     assertThat(traversal.url()).isEqualTo(MENU);
-    Read read = traversal.next(() -> 3);
+    Read read = traversal.next();
     assertThat(source.qualification(candidate, read).state())
         .isEqualTo(SourceValidationStateEnum.QUALIFIED);
     verify(http, times(2)).page(MENU);
@@ -344,13 +343,12 @@ class FfvbSourceDiscoveryTest {
     String html = group + FfvbCalendarFixture.marker("AY");
     when(http.page(complete))
         .thenReturn(new ProviderResponse(html.getBytes(FfvbPage.CHARSET), complete, Instant.EPOCH));
-    AtomicLong ordinal = new AtomicLong();
     Traversal traversal = source.traversal(target);
 
     // When
-    assertThat(traversal.next(ordinal::incrementAndGet)).isNull();
+    assertThat(traversal.next()).isNull();
     assertThat(traversal.url()).isEqualTo(complete);
-    Read read = traversal.next(ordinal::incrementAndGet);
+    Read read = traversal.next();
 
     // Then
     assertThat(read.catalog().complete()).isTrue();
@@ -366,7 +364,6 @@ class FfvbSourceDiscoveryTest {
     } else {
       assertThat(read.sharedPages()).isEmpty();
     }
-    assertThat(ordinal.get()).isEqualTo(2);
     assertThat(read.observedAt()).isEqualTo(Instant.EPOCH);
     verify(http).page(MENU);
     verify(http).page(complete);
@@ -760,10 +757,9 @@ class FfvbSourceDiscoveryTest {
   }
 
   private static Read finish(Traversal traversal) {
-    AtomicLong ordinal = new AtomicLong();
     Read read;
     do {
-      read = traversal.next(ordinal::incrementAndGet);
+      read = traversal.next();
     } while (read == null);
     return read;
   }

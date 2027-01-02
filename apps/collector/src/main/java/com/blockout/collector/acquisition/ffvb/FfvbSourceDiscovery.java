@@ -6,7 +6,6 @@ import com.blockout.collector.acquisition.application.CollectionBackendFailure;
 import com.blockout.collector.acquisition.application.CollectorLifecycle;
 import com.blockout.collector.acquisition.application.CompetitionSource;
 import com.blockout.collector.acquisition.application.DiscoverSeasonSources.Entries;
-import com.blockout.collector.acquisition.application.DiscoverSeasonSources.PageRead;
 import com.blockout.collector.acquisition.application.DiscoverSeasonSources.Qualification;
 import com.blockout.collector.acquisition.application.DiscoverSeasonSources.Read;
 import com.blockout.collector.acquisition.application.DiscoverSeasonSources.Source;
@@ -35,7 +34,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CancellationException;
-import java.util.function.LongSupplier;
+import org.jsoup.nodes.Document;
 import org.jspecify.annotations.Nullable;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnBooleanProperty;
@@ -60,7 +59,6 @@ public final class FfvbSourceDiscovery implements CompetitionSource {
               URI.create("https://www.ffvb.org/122-37-1-Championnats-Departementaux")));
 
   private static final int MAX_PAGES = 512;
-  private static final Duration SWEEP = Duration.ofHours(6);
   private static final Duration RETRY = Duration.ofMinutes(30);
 
   private record Refresh(Instant due, Duration interval) {}
@@ -102,7 +100,8 @@ public final class FfvbSourceDiscovery implements CompetitionSource {
     List<Directory> ready = new ArrayList<>();
     for (int i = 0; i < ENTRIES.size(); i++) {
       Entry entry = ENTRIES.get(i);
-      Duration initial = SWEEP.dividedBy(ENTRIES.size()).multipliedBy(i + 1);
+      Duration initial =
+          FfvbSchedule.DISCOVERY_PERIOD.dividedBy(ENTRIES.size()).multipliedBy(i + 1);
       Refresh refresh = nextRefresh.computeIfAbsent(entry, ignored -> new Refresh(now, initial));
       if (!refresh.due().isAfter(now)) {
         ready.add(new Directory(entry, entries, refresh));
@@ -166,7 +165,10 @@ public final class FfvbSourceDiscovery implements CompetitionSource {
       boolean usable = accepted && complete && firstFailure == null;
       Duration delay = usable ? refresh.interval() : RETRY;
       nextRefresh.put(
-          entry, new Refresh(clock.instant().plus(delay), usable ? SWEEP : refresh.interval()));
+          entry,
+          new Refresh(
+              clock.instant().plus(delay),
+              usable ? FfvbSchedule.DISCOVERY_PERIOD : refresh.interval()));
       entries.report("ffvb-" + entry.scope().getValue(), usable);
       return true;
     }
@@ -177,7 +179,7 @@ public final class FfvbSourceDiscovery implements CompetitionSource {
         throw FfvbCatalog.invalid();
       }
       FfvbCatalog directory = new FfvbCatalog(null, null);
-      links.follow(directory.navigation(FfvbPage.parse(root.body(), root.url())));
+      links.follow(directory.navigation(FfvbPage.parse(root)));
       complete = directory.pageComplete();
     }
 
@@ -186,7 +188,7 @@ public final class FfvbSourceDiscovery implements CompetitionSource {
       catalog.check(link.url());
       ProviderResponse response = http.currentEntryPage(link.url());
       catalog.check(response.url());
-      List<Link> children = catalog.readMenu(FfvbPage.parse(response.body(), response.url()));
+      List<Link> children = catalog.readMenu(FfvbPage.parse(response));
       complete &= catalog.pageComplete();
       if (!catalog.menuFound()) {
         links.follow(children);
@@ -259,15 +261,15 @@ public final class FfvbSourceDiscovery implements CompetitionSource {
     }
 
     /** Return a result only when no other link remains. Never retain the page between reads. */
-    @Nullable Read next(LongSupplier nextOrdinal) {
+    @Nullable Read next() {
       lifecycle.requireActive();
       Link link = links.first();
       Instant observedAt;
       try {
         catalog.check(link.url());
-        PageRead read = PageRead.read(http, link.url(), nextOrdinal, clock, FfvbPage::parse);
-        observedAt = read.observedAt();
-        interpret(link, read);
+        ProviderResponse response = http.page(link.url());
+        observedAt = response.observedAt(clock);
+        interpret(link, response);
       } catch (CollectionBackendFailure | CancellationException | PermitUnavailable stopped) {
         throw stopped;
       } catch (RuntimeException failure) {
@@ -305,20 +307,22 @@ public final class FfvbSourceDiscovery implements CompetitionSource {
       }
     }
 
-    private void interpret(Link link, PageRead read) {
-      catalog.check(read.url());
+    private void interpret(Link link, ProviderResponse response) {
+      Document document = FfvbPage.parse(response);
+      URI url = response.url();
+      catalog.check(url);
       if (FfvbPage.CALENDAR.equals(link.url().getRawPath())) {
-        if (!link.url().equals(read.url()) || !catalog.menuFound()) {
+        if (!link.url().equals(url) || !catalog.menuFound()) {
           throw FfvbCatalog.invalid();
         }
-        catalog.readShared(link, new FfvbCalendar(read.document(), read.url()));
+        catalog.readShared(link, new FfvbCalendar(document, url));
       } else {
-        links.follow(catalog.readMenu(read.document()));
+        links.follow(catalog.readMenu(document));
       }
       // Only a fully interpreted redirect covers its final URL for the rest of this walk.
       if (catalog.pageComplete()) {
-        if (!link.url().equals(read.url())) {
-          links.cover(read.url());
+        if (!link.url().equals(url)) {
+          links.cover(url);
         }
       } else if (firstFailure == null) {
         firstFailure = FfvbCatalog.invalid();
