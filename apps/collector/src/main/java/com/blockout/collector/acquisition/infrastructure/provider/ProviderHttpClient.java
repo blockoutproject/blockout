@@ -192,16 +192,16 @@ public final class ProviderHttpClient implements ProviderPages, AutoCloseable {
       this.operation = operation;
       context.setAttribute(Operation.class.getName(), operation);
       request.setHeader("Cache-Control", "no-store");
-      if (operation != Operation.EXPORT) {
+      if (!isExport()) {
         pageHeaders.forEach(request::setHeader);
       }
     }
 
-    public String operation() {
-      return operation.tag;
+    public boolean isExport() {
+      return operation == Operation.EXPORT;
     }
 
-    public URI url() {
+    private URI url() {
       try {
         return request.getUri();
       } catch (URISyntaxException invalid) {
@@ -290,9 +290,7 @@ public final class ProviderHttpClient implements ProviderPages, AutoCloseable {
               request.cancel();
               return null;
             }
-            byte[] body =
-                boundedBody(
-                    request, response, isSuccessful(response), operation != Operation.EXPORT);
+            byte[] body = boundedBody(request, response, isSuccessful(response), !isExport());
             RedirectLocations redirects = context.getRedirectLocations();
             URI actual =
                 redirects == null || redirects.size() == 0

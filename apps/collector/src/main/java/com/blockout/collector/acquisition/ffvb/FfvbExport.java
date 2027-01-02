@@ -81,8 +81,9 @@ final class FfvbExport {
     return unattributed;
   }
 
-  Set<String> references() {
-    return rows.keySet();
+  /** A malformed or conflicting row still names its match. */
+  boolean hasReference(String reference) {
+    return rows.containsKey(reference);
   }
 
   @Nullable CSVRecord row(String reference) {

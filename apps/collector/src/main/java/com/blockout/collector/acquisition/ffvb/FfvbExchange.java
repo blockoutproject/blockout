@@ -48,7 +48,7 @@ final class FfvbExchange {
   }
 
   @Nullable ProviderResponse send(MeterRegistry meters, Clock clock) {
-    Duration limit = Duration.ofSeconds("export".equals(request.operation()) ? 40 : 15);
+    Duration limit = Duration.ofSeconds(request.isExport() ? 40 : 15);
     return request.send(
         limit,
         response -> {

@@ -46,7 +46,6 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
-import java.util.function.Function;
 import org.apache.hc.client5.http.HttpResponseException;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -169,8 +168,7 @@ class FfvbPublicationIntegrationTest {
     doAnswer(
             call -> {
               Target target = call.getArgument(0);
-              Function<Target, ProviderObservation<Standings>> read = call.getArgument(2);
-              ProviderObservation<Standings> table = read.apply(target);
+              ProviderObservation<Standings> table = call.getArgument(2);
               assertThat(table.observation().rows())
                   .extracting(row -> row.sourceName())
                   .containsExactly("Home", "Away");
@@ -179,7 +177,7 @@ class FfvbPublicationIntegrationTest {
               return null;
             })
         .when(observations)
-        .collectStandings(any(), anyLong(), any(), isNull());
+        .submitStandings(any(), anyLong(), any(), isNull());
 
     Instant available;
     List<List<UUID>> confirmations = new ArrayList<>();

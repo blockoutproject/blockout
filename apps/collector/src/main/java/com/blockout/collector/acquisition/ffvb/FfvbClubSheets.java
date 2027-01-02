@@ -107,7 +107,7 @@ public final class FfvbClubSheets {
         || !url.normalize().getRawPath().startsWith(DIRECTORY)) {
       throw invalid();
     }
-    return FfvbPage.parse(response.body(), url);
+    return FfvbPage.parse(response);
   }
 
   private static void readLabels(Document sheet, String reference, Map<String, String> values) {

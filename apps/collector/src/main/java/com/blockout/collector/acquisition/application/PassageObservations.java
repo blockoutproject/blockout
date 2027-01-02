@@ -3,6 +3,7 @@ package com.blockout.collector.acquisition.application;
 import com.blockout.collector.acquisition.application.CollectionBackend.Publication;
 import com.blockout.collector.acquisition.application.CollectionBackend.Target;
 import com.blockout.collector.acquisition.application.SportingObservation.Calendar;
+import com.blockout.collector.acquisition.application.SportingObservation.Context;
 import com.blockout.collector.generated.ingestion.model.CollectionModeEnum;
 import com.blockout.collector.generated.ingestion.model.CollectionOutcomeEnum;
 import com.blockout.collector.generated.ingestion.model.CollectionPhaseEnum;
@@ -23,7 +24,6 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.function.Consumer;
 import java.util.function.Function;
-import java.util.function.Supplier;
 import java.util.stream.Collectors;
 import lombok.AccessLevel;
 import lombok.Getter;
@@ -124,11 +124,13 @@ public final class PassageObservations {
           .addKeyValue("affected_count", observation.matches().size())
           .addKeyValue("partial_count", observation.failures().size())
           .log("Calendar observation read");
+      CollectionStageEnum stage = stageMapper.toStage(target.kind());
       boolean acquired = false;
       if (supplementFailure == null) {
         acquired =
             record(
-                target,
+                target.scopeId(),
+                stage,
                 ordinal,
                 CollectionPhaseEnum.ACQUISITION,
                 acquisition,
@@ -139,15 +141,13 @@ public final class PassageObservations {
       } else {
         recordFailure(target, ordinal, observedAt, supplementFailure, observation, null);
       }
-      CollectionStageEnum stage = stageMapper.toStage(target.kind());
       SportingObservation.CalendarOutcome outcome =
           submitOnce(
               target.scopeId(),
               stage,
               ordinal,
-              () ->
-                  sporting.calendar(
-                      target.poolId(), sourceContext(ordinal, observedAt), observation));
+              observedAt,
+              evidence -> sporting.calendar(target.poolId(), evidence, observation));
       if (outcome != null) {
         Instant integratedAt = clock.instant();
         if (outcome.outcomes().stream().anyMatch(SportingObservation.Outcome::finalResultChanged)) {
@@ -157,7 +157,8 @@ public final class PassageObservations {
         long rejected = outcome.rejectedCount() + outcome.staleCount();
         if (rejected == 0 && !outcome.absenceReconciled() && requiresReconciliation(observation)) {
           record(
-              target,
+              target.scopeId(),
+              stage,
               ordinal,
               CollectionPhaseEnum.INTEGRATION,
               CollectionOutcomeEnum.UNCONFIRMED,
@@ -201,20 +202,6 @@ public final class PassageObservations {
     return observation.complete() && !emptyReconstruction;
   }
 
-  /**
-   * Acquires official standings independently from calendar success.
-   *
-   * @param target independently selected standings scope
-   * @param ordinal order allocated before this resource was read
-   * @param readStandings reads the selected table from the provider's shared publication
-   */
-  public void collectStandings(
-      Target target,
-      long ordinal,
-      Function<Target, ProviderObservation<SportingObservation.Standings>> readStandings) {
-    collectStandings(target, ordinal, readStandings, null);
-  }
-
   /** Receipt to confirmed F02 response, once per handoff, including unchanged observations. */
   private void acceptedDelay(Target target, Instant observedAt, Instant integratedAt) {
     if (integratedAt.isBefore(observedAt)) {
@@ -233,23 +220,18 @@ public final class PassageObservations {
   }
 
   /** Only accepted, independently compared tables can confirm a shared reference. */
-  public void collectStandings(
+  public void submitStandings(
       Target target,
       long ordinal,
-      Function<Target, ProviderObservation<SportingObservation.Standings>> readStandings,
+      ProviderObservation<SportingObservation.Standings> read,
       @Nullable Publication comparison) {
-    ProviderObservation<SportingObservation.Standings> read;
-    try {
-      read = readStandings.apply(target);
-    } catch (RuntimeException failure) {
-      acquisitionFailed(target, ordinal, failure);
-      return;
-    }
     SportingObservation.Standings observation = read.observation();
     Instant observedAt = read.observedAt();
+    CollectionStageEnum stage = stageMapper.toStage(target.kind());
     boolean acquired =
         record(
-            target,
+            target.scopeId(),
+            stage,
             ordinal,
             CollectionPhaseEnum.ACQUISITION,
             CollectionOutcomeEnum.SUCCESS,
@@ -257,18 +239,17 @@ public final class PassageObservations {
             0L,
             observedAt,
             null);
-    CollectionStageEnum stage = stageMapper.toStage(target.kind());
     SportingObservation.Outcome outcome =
         submitOnce(
             target.scopeId(),
             stage,
             ordinal,
-            () ->
-                sporting.standings(
-                    target.poolId(), sourceContext(ordinal, observedAt), observation));
+            observedAt,
+            evidence -> sporting.standings(target.poolId(), evidence, observation));
     if (outcome != null) {
       Instant integratedAt = clock.instant();
-      if (accepted(outcome)) {
+      boolean accepted = accepted(outcome);
+      if (accepted) {
         acceptedDelay(target, observedAt, integratedAt);
       }
       recordIntegration(
@@ -276,11 +257,66 @@ public final class PassageObservations {
           stage,
           ordinal,
           integratedAt,
-          accepted(outcome) ? CollectionOutcomeEnum.SUCCESS : CollectionOutcomeEnum.FAILED,
+          accepted ? CollectionOutcomeEnum.SUCCESS : CollectionOutcomeEnum.FAILED,
           null,
           null,
           outcome.reasonType(),
-          acquired && accepted(outcome) && comparison != null ? List.of(comparison) : List.of());
+          acquired && accepted && comparison != null ? List.of(comparison) : List.of());
+    }
+  }
+
+  /**
+   * Preserve a qualified empty locality and keep a partial club acceptance distinct from failure.
+   */
+  void submitSeasonless(
+      Target target,
+      long ordinal,
+      @Nullable String reason,
+      Function<Context, SportingObservation.Outcome> write) {
+    Instant observedAt = clock.instant();
+    CollectionStageEnum stage = stageMapper.toStage(target.kind());
+    record(
+        target.scopeId(),
+        stage,
+        ordinal,
+        CollectionPhaseEnum.ACQUISITION,
+        CollectionOutcomeEnum.SUCCESS,
+        null,
+        null,
+        observedAt,
+        reason);
+    SportingObservation.Outcome outcome =
+        submitOnce(target.scopeId(), stage, ordinal, observedAt, write);
+    if (outcome == null) {
+      return;
+    }
+    URI reasonType = outcome.reasonType();
+    CollectionOutcomeEnum result =
+        accepted(outcome)
+            ? (reasonType == null ? CollectionOutcomeEnum.SUCCESS : CollectionOutcomeEnum.PARTIAL)
+            : CollectionOutcomeEnum.FAILED;
+    if (reasonType != null) {
+      recordIntegration(
+          target.scopeId(),
+          stage,
+          ordinal,
+          clock.instant(),
+          result,
+          null,
+          null,
+          reasonType,
+          List.of());
+    } else {
+      record(
+          target.scopeId(),
+          stage,
+          ordinal,
+          CollectionPhaseEnum.INTEGRATION,
+          result,
+          null,
+          null,
+          clock.instant(),
+          outcome.outcome().getValue());
     }
   }
 
@@ -315,11 +351,8 @@ public final class PassageObservations {
             target.scopeId(),
             CollectionStageEnum.DISCOVERY,
             ordinal,
-            () ->
-                sporting.catalog(
-                    target.sourceBindingId(),
-                    sourceContext(ordinal, read.observedAt()),
-                    read.catalog()));
+            read.observedAt(),
+            evidence -> sporting.catalog(target.sourceBindingId(), evidence, read.catalog()));
     if (outcome == null) {
       return null;
     }
@@ -466,8 +499,8 @@ public final class PassageObservations {
     };
   }
 
-  SportingObservation.Context sourceContext(long ordinal, Instant observedAt) {
-    return new SportingObservation.Context(context.activeId(), ordinal, observedAt, null);
+  private Context sourceContext(long ordinal, Instant observedAt) {
+    return new Context(context.activeId(), ordinal, observedAt, null);
   }
 
   /**
@@ -475,9 +508,14 @@ public final class PassageObservations {
    *
    * @return confirmed response, or null after recording a refused or unconfirmed exchange
    */
-  <T> T submitOnce(UUID scope, CollectionStageEnum stage, long ordinal, Supplier<T> submit) {
+  private <T> @Nullable T submitOnce(
+      UUID scope,
+      CollectionStageEnum stage,
+      long ordinal,
+      Instant observedAt,
+      Function<Context, T> submit) {
     try {
-      return submit.get();
+      return submit.apply(sourceContext(ordinal, observedAt));
     } catch (CollectionBackendFailure failure) {
       record(
           scope,
@@ -503,21 +541,9 @@ public final class PassageObservations {
    * @param outcome measured F02 acceptance or refusal
    * @param obtained accepted items, or unknown
    * @param rejected refused items, or unknown
-   * @param reasonType original safe F02 problem type; no diagnostic wording is parsed
+   * @param reasonType original safe F02 problem type, independent of diagnostic wording
+   * @param sharedPublications publication pairs supported by this acknowledgement
    */
-  void recordIntegration(
-      UUID scope,
-      CollectionStageEnum stage,
-      long ordinal,
-      Instant integratedAt,
-      CollectionOutcomeEnum outcome,
-      Long obtained,
-      Long rejected,
-      URI reasonType) {
-    recordIntegration(
-        scope, stage, ordinal, integratedAt, outcome, obtained, rejected, reasonType, null);
-  }
-
   private boolean recordIntegration(
       UUID scope,
       CollectionStageEnum stage,
@@ -544,52 +570,7 @@ public final class PassageObservations {
             sharedPublications));
   }
 
-  /**
-   * Records only actual attempt evidence; reporting failure cannot replay the underlying operation.
-   *
-   * @param target stable owner scope
-   * @param ordinal original pre-read ordinal
-   * @param phase independently reported phase
-   * @param outcome actual phase result
-   * @param obtained measured accepted/usable items, or null
-   * @param rejected measured unusable items, or null
-   * @param observedAt actual completion of this phase
-   * @param reason safe provider or integration diagnostic, absent on success
-   */
-  boolean record(
-      Target target,
-      long ordinal,
-      CollectionPhaseEnum phase,
-      CollectionOutcomeEnum outcome,
-      Long obtained,
-      Long rejected,
-      Instant observedAt,
-      String reason) {
-    return record(
-        target.scopeId(),
-        stageMapper.toStage(target.kind()),
-        ordinal,
-        phase,
-        outcome,
-        obtained,
-        rejected,
-        observedAt,
-        reason);
-  }
-
-  /**
-   * Records a frozen or backend-resolved child scope without inventing a collection target kind.
-   *
-   * @param scope stable backend owner
-   * @param stage actual stage
-   * @param ordinal original read order
-   * @param phase actual phase
-   * @param outcome measured result
-   * @param obtained usable count or null
-   * @param rejected rejected count or null
-   * @param observedAt actual phase time
-   * @param reason safe diagnostic
-   */
+  /** Preserve the safe diagnostic when reporting a measured outcome without a typed refusal. */
   private boolean record(
       UUID scope,
       CollectionStageEnum stage,

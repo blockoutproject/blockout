@@ -186,8 +186,7 @@ class CollectionOperationalEvidenceTest {
     // When
     passage
         .observations(cycle)
-        .collectStandings(
-            target, 1, ignored -> new ProviderObservation<>(table, NOW.minusSeconds(7)));
+        .submitStandings(target, 1, new ProviderObservation<>(table, NOW.minusSeconds(7)), null);
 
     // Then
     Timer timer =

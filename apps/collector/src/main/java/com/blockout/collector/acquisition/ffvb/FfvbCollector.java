@@ -100,7 +100,7 @@ final class FfvbCollector {
     this.clubs = clubs;
     this.budget = budget;
     pilot = budget.getPilot();
-    demand = new FfvbDemand(backend, meters);
+    demand = new FfvbDemand(backend, meters, pilot);
     cycles = new FfvbCycles(lifecycle, backend, passages, clock);
     this.timer = timer;
     this.executor = executor;
@@ -257,7 +257,7 @@ final class FfvbCollector {
       pilot.requireControl(selected);
       FfvbPilot.require(eligible(selected));
     }
-    Map<UUID, Plan> plans = demand.evaluate(incarnation, periodic, now, pilot);
+    Map<UUID, Plan> plans = demand.evaluate(incarnation, periodic, now);
     if (blocked) {
       if (!access.reserved()
           && access.hold() == ExchangeHoldEnum.TEMPORARY
@@ -553,7 +553,7 @@ final class FfvbCollector {
           if (visit.traversal == null) {
             visit.traversal = source.traversal(grant.target());
           }
-          Read read = visit.traversal.next(grant::readOrdinal);
+          Read read = visit.traversal.next();
           if (read != null) {
             present =
                 owner.submitCatalog(
@@ -630,7 +630,7 @@ final class FfvbCollector {
       if (visit.traversal == null) {
         visit.traversal = source.traversal(candidate);
       }
-      Read read = visit.traversal.next(() -> 0);
+      Read read = visit.traversal.next();
       if (read == null) {
         return;
       }

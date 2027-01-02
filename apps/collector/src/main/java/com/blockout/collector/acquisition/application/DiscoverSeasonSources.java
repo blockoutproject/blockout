@@ -7,8 +7,6 @@ import java.net.URI;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.Map;
-import java.util.function.BiFunction;
-import java.util.function.LongSupplier;
 import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.RequiredArgsConstructor;
@@ -82,30 +80,7 @@ public class DiscoverSeasonSources {
   }
 
   /** One decoded publication shared synchronously with the admitted groups of its final URL. */
-  public record PageRead(Document document, URI url, Instant observedAt, long ordinal) {
-    /**
-     * Allocates read order before HTTP and captures completion time before interpreting the page.
-     *
-     * @param provider supplier's shared transport
-     * @param url published page
-     * @param nextOrdinal pre-read allocator
-     * @param clock observation clock
-     * @param decode supplier's native decoding
-     * @return decoded page with the original read attribution
-     */
-    public static PageRead read(
-        ProviderPages provider,
-        URI url,
-        LongSupplier nextOrdinal,
-        Clock clock,
-        BiFunction<byte[], URI, Document> decode) {
-      long ordinal = nextOrdinal.getAsLong();
-      ProviderResponse response = provider.page(url);
-      Instant observedAt = response.observedAt(clock);
-      return new PageRead(
-          decode.apply(response.body(), response.url()), response.url(), observedAt, ordinal);
-    }
-  }
+  public record PageRead(Document document, URI url, Instant observedAt, long ordinal) {}
 
   /** Each independently scheduled source reports evidence under its own provider key. */
   public void currentEntries(CollectionProviderEnum provider) {

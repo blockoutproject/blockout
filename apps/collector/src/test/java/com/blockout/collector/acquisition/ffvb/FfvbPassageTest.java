@@ -47,7 +47,6 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CancellationException;
-import java.util.function.Function;
 import org.apache.hc.client5.http.HttpResponseException;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -201,7 +200,7 @@ class FfvbPassageTest {
     }
     assertThat(passage.validStructure(calendar)).isFalse();
     assertThat(passage.validStructure(table)).isTrue();
-    verify(observations).collectStandings(eq(table), eq(2L), any(), isNull());
+    verify(observations).submitStandings(eq(table), eq(2L), any(), isNull());
   }
 
   @Test
@@ -268,7 +267,7 @@ class FfvbPassageTest {
     verify(observations)
         .submitCalendar(
             eq(ready), eq(7L), argThat(Calendar::complete), any(), any(), isNull(), isNull());
-    verify(other).collectStandings(eq(table), eq(5L), any(), isNull());
+    verify(other).submitStandings(eq(table), eq(5L), any(), isNull());
     verify(http).page(url);
     verifyNoMoreInteractions(http, observations, other);
     assertThat(export).isNotNull();
@@ -369,7 +368,7 @@ class FfvbPassageTest {
           .submitCalendar(
               eq(calendar), eq(2L), argThat(Calendar::complete), any(), any(), isNull(), isNull());
     }
-    deliveries.verify(observations).collectStandings(eq(table), eq(2L), any(), isNull());
+    deliveries.verify(observations).submitStandings(eq(table), eq(2L), any(), isNull());
     verify(http).page(url);
     verifyNoMoreInteractions(http, observations);
   }
@@ -610,7 +609,7 @@ class FfvbPassageTest {
             isNull(),
             eq(optionalCalendar ? null : verified));
     verify(observations)
-        .collectStandings(eq(table), eq(1L), any(), eq(optionalCalendar ? verified : null));
+        .submitStandings(eq(table), eq(1L), any(), eq(optionalCalendar ? verified : null));
     verify(observations)
         .acquisitionFailed(
             eq(optional),
@@ -789,7 +788,7 @@ class FfvbPassageTest {
     // When
     Runnable export = read(10, List.of(calendar, table));
     assertThat(export).isNotNull();
-    verify(observations).collectStandings(eq(table), eq(10L), any(), isNull());
+    verify(observations).submitStandings(eq(table), eq(10L), any(), isNull());
     verifyNoMoreInteractions(observations);
     export.run();
 
@@ -835,7 +834,7 @@ class FfvbPassageTest {
     assertThat(export).isNull();
     verify(observations)
         .acquisitionFailed(eq(calendar), eq(10L), any(CalendarTooLargeException.class));
-    verify(observations).collectStandings(eq(table), eq(10L), any(), isNull());
+    verify(observations).submitStandings(eq(table), eq(10L), any(), isNull());
     verify(http).page(url);
     verifyNoMoreInteractions(http, observations);
   }
@@ -870,10 +869,9 @@ class FfvbPassageTest {
             any(),
             eq(unavailable),
             isNull());
-    ArgumentCaptor<Function<Target, ProviderObservation<Standings>>> capture =
-        ArgumentCaptor.captor();
-    verify(observations).collectStandings(eq(table), eq(10L), capture.capture(), isNull());
-    ProviderObservation<Standings> result = capture.getValue().apply(table);
+    ArgumentCaptor<ProviderObservation<Standings>> capture = ArgumentCaptor.captor();
+    verify(observations).submitStandings(eq(table), eq(10L), capture.capture(), isNull());
+    ProviderObservation<Standings> result = capture.getValue();
     assertThat(result.observedAt()).isEqualTo(HTML.plusSeconds(5));
     assertThat(result.observation().rows()).hasSize(2);
     assertThat(meters.get("collection.ffvb.export").tag("outcome", "failed").counter().count())
@@ -951,14 +949,14 @@ class FfvbPassageTest {
     assertThat(capture.getValue().matches())
         .extracting(match -> match.nativeMatchReference())
         .containsExactly("M1");
-    verify(observations).collectStandings(eq(table), eq(10L), any(), isNull());
+    verify(observations).submitStandings(eq(table), eq(10L), any(), isNull());
     assertThat(meters.get("collection.ffvb.export").tag("outcome", "unavailable").counter().count())
         .isEqualTo(1);
   }
 
   private void remember(Target target, String html) {
-    FfvbCalendar page =
-        new FfvbCalendar(FfvbPage.parse(html.getBytes(FfvbPage.CHARSET), SHARED), SHARED);
+    ProviderResponse response = new ProviderResponse(html.getBytes(FfvbPage.CHARSET), SHARED);
+    FfvbCalendar page = new FfvbCalendar(FfvbPage.parse(response), SHARED);
     comparisons.put(new FfvbRead.Key(target), page.comparison(INDIVIDUAL, "AX"));
   }
 

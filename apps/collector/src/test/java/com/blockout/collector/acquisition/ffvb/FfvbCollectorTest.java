@@ -277,7 +277,7 @@ class FfvbCollectorTest {
     UUID cycle = UUID.randomUUID();
     FfvbSourceDiscovery.Traversal traversal = mock(FfvbSourceDiscovery.Traversal.class);
     AdmittedCycle admitted = candidate(cycle, traversal);
-    when(traversal.next(any()))
+    when(traversal.next())
         .thenAnswer(
             _ -> {
               budget.read(attempt, 3);
@@ -311,7 +311,7 @@ class FfvbCollectorTest {
     UUID cycle = UUID.randomUUID();
     FfvbSourceDiscovery.Traversal traversal = mock(FfvbSourceDiscovery.Traversal.class);
     candidate(cycle, traversal);
-    when(traversal.next(any()))
+    when(traversal.next())
         .thenAnswer(
             _ -> {
               budget.read(attempt, 3);

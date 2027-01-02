@@ -370,16 +370,15 @@ class CollectorPartialSuccessIntegrationTest {
               observations.submitCalendar(
                   target, ordinal, complete(ffvbMatch("OTHER", ORIGINAL_DATE)), NOW, () -> {});
             }
+          } else if (target.poolId().equals(OTHER_POOL)) {
+            observations.acquisitionFailed(
+                target, ordinal, new IllegalStateException("Synthetic unavailable standings"));
           } else {
-            observations.collectStandings(
+            observations.submitStandings(
                 target,
                 ordinal,
-                pool -> {
-                  if (pool.poolId().equals(OTHER_POOL)) {
-                    throw new IllegalStateException("Synthetic unavailable standings");
-                  }
-                  return new ProviderObservation<>(table("Official unlinked row"), NOW);
-                });
+                new ProviderObservation<>(table("Official unlinked row"), NOW),
+                null);
           }
         };
     seed.finish();
@@ -451,10 +450,8 @@ class CollectorPartialSuccessIntegrationTest {
             observations.submitCalendar(
                 target, ordinal, complete(ffvbMatch("GOOD", ORIGINAL_DATE)), NOW, () -> {});
           } else {
-            observations.collectStandings(
-                target,
-                ordinal,
-                ignored -> new ProviderObservation<>(replacement, NOW.plusSeconds(60)));
+            observations.submitStandings(
+                target, ordinal, new ProviderObservation<>(replacement, NOW.plusSeconds(60)), null);
           }
         };
     seed.finish();
