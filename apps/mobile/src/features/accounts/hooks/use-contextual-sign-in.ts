@@ -35,10 +35,12 @@ export function useContextualSignIn(admitted: boolean) {
     }
   }, [admitted, focused, failed, error, clearFeedback]);
 
-  const visible = session.status === "guest" || pending || failed;
+  const visible = admitted && (session.status === "guest" || pending || failed);
+  // The native subject may already be authenticated while its invitation still owns a pending or failed connection.
+  const connected = admitted && session.status === "authenticated" && !visible;
 
   function start() {
-    if (!admitted || !focused || !visible || session.operation) {
+    if (!focused || !visible || session.operation) {
       return;
     }
     feedback.clear();
@@ -50,5 +52,5 @@ export function useContextualSignIn(admitted: boolean) {
     connection.mutate({ audience, signIn: session.signIn, invitation: key });
   }
 
-  return { visible, pending, start };
+  return { visible, connected, pending, start };
 }

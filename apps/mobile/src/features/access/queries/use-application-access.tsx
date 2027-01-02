@@ -54,13 +54,6 @@ function useProcessAccess() {
       });
       return true;
     },
-    snapshot: {
-      maintenance: query.data?.maintenance,
-      versions: query.data?.versions,
-      complete: query.data,
-      checking: query.isFetching,
-      error: query.error,
-    },
     query,
     retry: () => query.refetch(),
   };

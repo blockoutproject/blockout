@@ -1,47 +1,37 @@
+import type { UseQueryResult } from "@tanstack/react-query";
 import { Platform } from "react-native";
+import type { ApplicationAccessResponse } from "../../../../.generated/schemas/index.zod";
 import { installedVersionStatus } from "../native/installed-version";
-import type {
-  ApplicationAccessResponse,
-  PublicMaintenanceResponse,
-  ApplicationVersionsResponse,
-} from "../../../../.generated/schemas/index.zod";
 
-/** Render-time composition only; neither complete response nor checking is stored outside Query. */
-export interface AccessSnapshot {
-  maintenance?: PublicMaintenanceResponse;
-  versions?: ApplicationVersionsResponse;
-  complete?: ApplicationAccessResponse;
-  checking?: boolean;
-  error?: unknown;
-}
+type AccessQuery = Pick<
+  UseQueryResult<ApplicationAccessResponse>,
+  "data" | "error" | "isFetching"
+>;
 
-/** A failed complete read stays closed; confirmed configuration presents maintenance before update. */
+/** A failed read stays closed. Maintenance precedes updates even when an outdated client requests a bypass. */
 export function accessPresentation(
-  snapshot: AccessSnapshot,
-  bypassing = false,
+  { data, error, isFetching }: AccessQuery,
+  bypassRequested = false,
 ) {
   const versions =
-    Platform.OS === "ios" ? snapshot.versions?.ios : snapshot.versions?.android;
+    Platform.OS === "ios" ? data?.versions.ios : data?.versions.android;
   const version = versions
     ? installedVersionStatus(versions.minimumVersion)
     : "unavailable";
-  const maintenance = snapshot.maintenance?.active === true && !bypassing;
-  const failed = snapshot.error != null;
-  const ordinary =
-    snapshot.complete !== undefined &&
-    !failed &&
-    version === "satisfied" &&
-    !maintenance;
-  let gate: "maintenance" | "update" | "checking" | "unavailable" =
-    "unavailable";
+  const maintenance =
+    data?.maintenance.active === true &&
+    !(bypassRequested && version === "satisfied");
+  const failed = error != null;
+  const ordinary = !failed && version === "satisfied" && !maintenance;
+  let gate: "maintenance" | "update" | "checking" | "unavailable";
   if (failed) {
     gate = "unavailable";
   } else if (maintenance) {
     gate = "maintenance";
   } else if (version === "outdated") {
     gate = "update";
-  } else if (snapshot.checking && !snapshot.complete) {
-    gate = "checking";
+  } else {
+    gate = isFetching && !data ? "checking" : "unavailable";
   }
   return { versions, version, ordinary, gate } as const;
 }

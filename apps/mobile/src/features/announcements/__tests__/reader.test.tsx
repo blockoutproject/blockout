@@ -74,9 +74,7 @@ it("only adds credentials for personal bypass and keeps its result separate", as
     },
     { wrapper: Providers },
   );
-  await waitFor(() =>
-    expect(result.current.access.snapshot.complete).toBeDefined(),
-  );
+  await waitFor(() => expect(result.current.access.query.data).toBeDefined());
   mockFetch.mockClear().mockResolvedValueOnce(Response.json({}));
   await act(async () => {
     await result.current.refetch();
@@ -124,9 +122,7 @@ it("only loads the current publication's own image on the backend origin", async
     }),
     { wrapper: Providers, initialProps: "https://other.invalid" + path },
   );
-  await waitFor(() =>
-    expect(result.current.access.snapshot.complete).toBeDefined(),
-  );
+  await waitFor(() => expect(result.current.access.query.data).toBeDefined());
   await rerender(path.replace(id, mockSession.accountId));
   expect(mockFetch).toHaveBeenCalledTimes(1);
 

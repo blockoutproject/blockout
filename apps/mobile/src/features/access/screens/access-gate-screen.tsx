@@ -7,12 +7,12 @@ import { accessPresentation } from "../state/access-presentation";
 /** Displays public results even while first-install credential initialization has not mounted Auth0. */
 export function StartupAccessGate() {
   const access = useApplicationAccess();
-  const presentation = accessPresentation(access.snapshot);
+  const presentation = accessPresentation(access.query);
   return (
     <GateView
       gate={presentation.ordinary ? "checking" : presentation.gate}
-      maintenance={access.snapshot.maintenance}
-      updateMessage={access.snapshot.versions?.message}
+      maintenance={access.query.data?.maintenance}
+      updateMessage={access.query.data?.versions?.message}
       storeUrl={presentation.versions?.storeUrl}
       query={access.query}
       onRefresh={access.retry}
@@ -27,8 +27,8 @@ export function AccessGateScreen() {
   return (
     <GateView
       gate={access.gate}
-      maintenance={access.snapshot.maintenance}
-      updateMessage={access.snapshot.versions?.message}
+      maintenance={access.query.data?.maintenance}
+      updateMessage={access.query.data?.versions?.message}
       storeUrl={access.versions?.storeUrl}
       query={access.query}
       onRefresh={access.retry}

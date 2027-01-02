@@ -17,39 +17,24 @@ function useAdmission() {
   const access = useApplicationAccess();
   const { permissions, hasCommands, account, session } =
     useAdministrationCapabilities();
-  const { bypass, clearBypass } = access;
+  const { bypass, clearBypass, query } = access;
+  const maintenanceActive = query.data?.maintenance.active;
+  const hasBypassGrant = permissions?.bypassMaintenance === true;
+  const bypassRequested =
+    hasBypassGrant &&
+    bypass !== undefined &&
+    bypass.subject === session.subject &&
+    bypass.accountId === session.accountId;
   useEffect(() => {
-    if (
-      bypass &&
-      (bypass.subject !== session.subject ||
-        bypass.accountId !== session.accountId ||
-        !permissions?.bypassMaintenance ||
-        access.snapshot.maintenance?.active === false)
-    ) {
+    if (bypass && (!bypassRequested || maintenanceActive === false)) {
       clearBypass();
     }
-  }, [
-    bypass,
-    clearBypass,
-    session.subject,
-    session.accountId,
-    permissions?.bypassMaintenance,
-    access.snapshot.maintenance?.active,
-  ]);
-  const { snapshot } = access;
-  const { version } = accessPresentation(snapshot);
-  const hasBypassGrant = permissions?.bypassMaintenance === true;
-  const canBypass =
-    hasBypassGrant &&
-    version === "satisfied" &&
-    snapshot.complete !== undefined &&
-    snapshot.maintenance?.active === true;
-  const bypassing =
-    canBypass &&
-    bypass?.subject === session.subject &&
-    bypass.accountId === session.accountId;
-  const presentation = accessPresentation(snapshot, bypassing);
-  const operations = version === "satisfied" && (hasCommands || hasBypassGrant);
+  }, [bypass, bypassRequested, clearBypass, maintenanceActive]);
+
+  const presentation = accessPresentation(query, bypassRequested);
+  const supported = presentation.version === "satisfied";
+  const canBypass = hasBypassGrant && supported && maintenanceActive === true;
+  const operations = supported && (hasCommands || hasBypassGrant);
   return {
     ...access,
     ...presentation,

@@ -6,13 +6,13 @@ import { accessPresentation } from "./state/access-presentation";
 export function useOrdinaryRequest() {
   const {
     bypass: choice,
-    snapshot,
+    query,
     clearBypass,
     invalidate,
   } = useApplicationAccess();
-  const bypass = snapshot.maintenance?.active ? choice : undefined;
+  const bypass = query.data?.maintenance.active ? choice : undefined;
   return {
-    admitted: accessPresentation(snapshot, bypass !== undefined).ordinary,
+    admitted: accessPresentation(query, bypass !== undefined).ordinary,
     bypass,
     /** Explicit sign-in can return a different principal after this choice was captured. */
     request(

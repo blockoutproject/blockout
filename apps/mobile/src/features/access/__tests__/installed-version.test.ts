@@ -80,9 +80,9 @@ it.each(["ios", "android"] as const)(
 
     // When
     const presentation = accessPresentation({
-      maintenance: full.maintenance,
-      versions: full.versions,
-      complete: full,
+      data: full,
+      error: null,
+      isFetching: false,
     });
 
     // Then
