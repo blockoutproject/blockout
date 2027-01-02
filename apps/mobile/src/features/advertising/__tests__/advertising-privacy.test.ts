@@ -35,7 +35,6 @@ jest.mock("react-native-google-mobile-ads", () => ({
   },
   InterstitialAd: { createForAdRequest: jest.fn() },
 }));
-jest.mock("@sentry/react-native", () => ({ captureException: jest.fn() }));
 
 const mockInitialize = jest.fn(async () => []);
 const consent: AdsConsentInfo = {
@@ -69,7 +68,6 @@ async function prepareInterstitial() {
 }
 
 beforeEach(() => {
-  jest.clearAllMocks();
   jest.mocked(AdsConsent.requestInfoUpdate).mockResolvedValue(consent);
   jest
     .mocked(AdsConsent.loadAndShowConsentFormIfRequired)

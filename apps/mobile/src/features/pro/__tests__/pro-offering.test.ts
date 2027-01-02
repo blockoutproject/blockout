@@ -3,12 +3,6 @@ import { canShowProOffer, loadProOffering } from "../pro-offering";
 import { mockPurchases } from "../test-support/native-purchases";
 import { defaultOffering } from "../test-support/offering";
 
-jest.mock("react-native-purchases", () => ({
-  __esModule: true,
-  default: jest.requireActual("../test-support/native-purchases").mockPurchases,
-}));
-jest.mock("@sentry/react-native", () => ({ captureException: jest.fn() }));
-
 it("selects only the explicitly configured offering and preserves its native localized products", async () => {
   // Given
   const otherOffering = {

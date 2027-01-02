@@ -16,7 +16,7 @@ import { AppState } from "react-native";
 import type { CustomerInfo } from "react-native-purchases";
 import type { AccountSession } from "@/features/accounts";
 import type { ProContext } from "../pro-provider";
-import { customerInfo, entitlement } from "../test-support/customer-info";
+import { activeCustomerInfo } from "../test-support/customer-info";
 import { mockPurchases } from "../test-support/native-purchases";
 import { prepareProNativeIO, ProHarness } from "../test-support/pro-harness";
 
@@ -47,20 +47,7 @@ jest.mock("expo-constants", () => ({
     expoConfig: { extra: { revenueCat: { iosApiKey: "test_public" } } },
   },
 }));
-jest.mock("react-native-purchases", () => ({
-  __esModule: true,
-  default: jest.requireActual("../test-support/native-purchases").mockPurchases,
-}));
-jest.mock("@sentry/react-native", () => ({ captureException: jest.fn() }));
-jest.mock("@/features/onboarding/initialize-v2-installation", () => ({
-  initializeV2Installation: jest.fn(),
-}));
-jest.mock("react-native-auth0", () => {
-  jest.requireActual("react-native").NativeModules.A0Auth0 = jest.requireActual(
-    "@/features/accounts/test-support/native-auth0",
-  ).mockAuth0;
-  return jest.requireActual("react-native-auth0");
-});
+jest.mock("@/features/onboarding/initialize-v2-installation");
 let mockAccountId: string | undefined;
 let account: AccountSession;
 let pro: ProContext;
@@ -144,14 +131,7 @@ it.each([
   if (stateChanges.length === 0) {
     throw new Error("The native owners did not subscribe to AppState changes");
   }
-  const active = { "Blockout Pro": entitlement() };
-  mockPurchases.getCustomerInfo.mockResolvedValueOnce(
-    customerInfo({
-      active,
-      all: active,
-      verification: mockPurchases.VERIFICATION_RESULT.NOT_REQUESTED,
-    }),
-  );
+  mockPurchases.getCustomerInfo.mockResolvedValueOnce(activeCustomerInfo());
   const readsBeforeTrigger = mockPurchases.getCustomerInfo.mock.calls.length;
   // When
   await act(async () => {
@@ -209,12 +189,7 @@ it("settles pending payment from SDK-purchased rights delivered through the surv
     proSessionModule.proSession.completeOperation(account, "pending"),
   );
   expect(pro.state).toMatchObject({ operation: "pending" });
-  const active = { "Blockout Pro": entitlement({ store: "APP_STORE" }) };
-  const paid = customerInfo({
-    active,
-    all: active,
-    verification: mockPurchases.VERIFICATION_RESULT.NOT_REQUESTED,
-  });
+  const paid = activeCustomerInfo({ store: "APP_STORE" });
   mockPurchases.getCustomerInfo.mockResolvedValue(paid);
   const listener =
     mockPurchases.addCustomerInfoUpdateListener.mock.calls.at(-1)?.[0];
@@ -306,15 +281,8 @@ it("rejects a detached read and callbacks after provider remount into the same b
   );
   await screen.findByText("Pro: inactive");
   const readsAfterRemount = mockPurchases.getCustomerInfo.mock.calls.length;
-  const active = { "Blockout Pro": entitlement() };
   await act(async () => {
-    read.resolve(
-      customerInfo({
-        active,
-        all: active,
-        verification: mockPurchases.VERIFICATION_RESULT.NOT_REQUESTED,
-      }),
-    );
+    read.resolve(activeCustomerInfo());
     await refreshing;
   });
   // Then
@@ -340,16 +308,9 @@ it("reads operation completion without waiting for an earlier read and rejects i
   );
   await screen.findByText("Pro: inactive");
   const earlier = Promise.withResolvers<CustomerInfo>();
-  const active = { "Blockout Pro": entitlement() };
   mockPurchases.getCustomerInfo
     .mockReturnValueOnce(earlier.promise)
-    .mockResolvedValueOnce(
-      customerInfo({
-        active,
-        all: active,
-        verification: mockPurchases.VERIFICATION_RESULT.NOT_REQUESTED,
-      }),
-    );
+    .mockResolvedValueOnce(activeCustomerInfo());
   let refresh: Promise<void> | undefined;
   let completion: Promise<void> | undefined;
   await act(() => {
@@ -393,12 +354,7 @@ it("ignores a queued listener from the removed principal before reading current 
   await screen.findByText("Pro: inactive");
   const listener =
     mockPurchases.addCustomerInfoUpdateListener.mock.calls.at(-1)![0];
-  const active = { "Blockout Pro": entitlement() };
-  const oldPayload = customerInfo({
-    active,
-    all: active,
-    verification: mockPurchases.VERIFICATION_RESULT.NOT_REQUESTED,
-  });
+  const oldPayload = activeCustomerInfo();
   mockAccountId = "00000000-0000-4000-8000-000000000002";
   mockAuth0.webAuth.mockResolvedValue(credentialsFor(`auth0|${mockAccountId}`));
   mockAuth0.getCredentials.mockResolvedValue(
@@ -451,12 +407,7 @@ it.each([
       expect(account.accountId).toBe("00000000-0000-4000-8000-000000000001"),
     );
     await screen.findByText("Pro: inactive");
-    const active = { "Blockout Pro": entitlement() };
-    const activeInfo = customerInfo({
-      active,
-      all: active,
-      verification: mockPurchases.VERIFICATION_RESULT.NOT_REQUESTED,
-    });
+    const activeInfo = activeCustomerInfo();
     const previous = previousActive ? activeInfo : info;
     const current = previousActive ? info : activeInfo;
     mockPurchases.getCustomerInfo.mockResolvedValueOnce(previous);
@@ -545,14 +496,7 @@ it("clears local rights before native logout settles, without waiting for Revenu
     expect(account.accountId).toBe("00000000-0000-4000-8000-000000000001"),
   );
   await screen.findByText("Pro: inactive");
-  const active = { "Blockout Pro": entitlement() };
-  mockPurchases.getCustomerInfo.mockResolvedValueOnce(
-    customerInfo({
-      active,
-      all: active,
-      verification: mockPurchases.VERIFICATION_RESULT.NOT_REQUESTED,
-    }),
-  );
+  mockPurchases.getCustomerInfo.mockResolvedValueOnce(activeCustomerInfo());
   await act(() => proSessionModule.proSession.refresh(account));
   expect(screen.getByText("Pro: active")).toBeOnTheScreen();
   const oldAccount = account;

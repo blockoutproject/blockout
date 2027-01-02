@@ -1,5 +1,5 @@
-import { useLayoutEffect, type PropsWithChildren, type ReactNode } from "react";
-import { useQueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { type ReactNode } from "react";
+import { QueryClientProvider } from "@tanstack/react-query";
 import {
   TECHNICAL_ERROR,
   TECHNICAL_ERROR_TITLE,
@@ -41,6 +41,7 @@ import { SignInScreen } from "../screens/sign-in-screen";
 import { ProfileScreen } from "../screens/profile-screen";
 import { ProfileEditScreen } from "../screens/profile-edit-screen";
 import { EraseAccountScreen } from "../screens/erase-account-screen";
+import { PrivateAccountQueries } from "../test-support/account-providers";
 import { credentialsFor, mockAuth0 } from "../test-support/native-auth0";
 import { ProProvider } from "@/features/pro";
 import { ProEntry } from "@/features/pro/presentation";
@@ -49,30 +50,13 @@ import * as proSessionModule from "@/features/pro/pro-session";
 import { prepareProNativeIO } from "@/features/pro/test-support/pro-harness";
 
 // Route history, account ownership and HTTP decoding remain real; only native/network I/O is controlled.
-jest.mock("react-native-keyboard-controller", () =>
-  jest.requireActual("react-native-keyboard-controller/jest"),
-);
-jest.mock("@/features/onboarding/initialize-v2-installation", () => ({
-  initializeV2Installation: jest.fn(),
-}));
-jest.mock("react-native-auth0", () => {
-  jest.requireActual("react-native").NativeModules.A0Auth0 = jest.requireActual(
-    "../test-support/native-auth0",
-  ).mockAuth0;
-  return jest.requireActual("react-native-auth0");
-});
-jest.mock("@sentry/react-native", () => ({ captureException: jest.fn() }));
+jest.mock("@/features/onboarding/initialize-v2-installation");
 jest.mock("expo-application", () => ({ nativeApplicationVersion: "2.9.3" }));
 jest.mock("expo-constants", () => ({
   __esModule: true,
   default: {
     expoConfig: { extra: { revenueCat: { iosApiKey: "test_public" } } },
   },
-}));
-jest.mock("react-native-purchases", () => ({
-  __esModule: true,
-  default: jest.requireActual("@/features/pro/test-support/native-purchases")
-    .mockPurchases,
 }));
 jest.mock("expo/fetch", () => ({
   fetch: (url: RequestInfo | URL, request?: RequestInit) =>
@@ -85,8 +69,8 @@ const mockFetch = jest.fn<
   Promise<Response>,
   [RequestInfo | URL, RequestInit?]
 >();
-let publicClient = createQueryClient();
-let client = publicClient;
+let publicClient: ReturnType<typeof createQueryClient>;
+let client: ReturnType<typeof createQueryClient>;
 const previousEnvironment = {
   EXPO_PUBLIC_API_URL: process.env.EXPO_PUBLIC_API_URL,
   EXPO_PUBLIC_AUTH0_DOMAIN: process.env.EXPO_PUBLIC_AUTH0_DOMAIN,
@@ -161,7 +145,11 @@ async function openProfile(
     {
       _layout: () => (
         <AccountSessionProvider>
-          <PrivateQueries>
+          <PrivateAccountQueries
+            onClient={(current) => {
+              client = current;
+            }}
+          >
             <ProProvider>
               <AccountFeedbackProvider>
                 <SupportProvider>
@@ -171,7 +159,7 @@ async function openProfile(
                 </SupportProvider>
               </AccountFeedbackProvider>
             </ProProvider>
-          </PrivateQueries>
+          </PrivateAccountQueries>
         </AccountSessionProvider>
       ),
       "(ordinary)/_layout": () => (
@@ -1318,14 +1306,3 @@ it("replaces the overview body with scoped recovery after a required account ref
   // Then
   expect(showPrivacyOptions).toHaveBeenCalledTimes(1);
 });
-
-/** Captures private query access without replacing the fixture's separately owned public cache. */
-function PrivateQueries({ children }: Readonly<PropsWithChildren>) {
-  const privateClient = useQueryClient();
-  privateClient.setQueryDefaults([], { retry: false, gcTime: Infinity });
-  privateClient.setMutationDefaults([], { gcTime: Infinity });
-  useLayoutEffect(() => {
-    client = privateClient;
-  }, [privateClient]);
-  return children;
-}

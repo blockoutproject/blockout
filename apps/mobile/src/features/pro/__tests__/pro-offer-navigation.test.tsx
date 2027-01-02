@@ -42,7 +42,10 @@ import { createQueryClient } from "@/shared/query/query-client";
 import { ThemeProvider } from "@/shared/theme/theme-provider";
 import { ProProvider, usePro, type ProContext } from "../pro-provider";
 import * as proSessionModule from "../pro-session";
-import { customerInfo, entitlement } from "../test-support/customer-info";
+import {
+  activeCustomerInfo,
+  inactiveCustomerInfo,
+} from "../test-support/customer-info";
 import { mockPurchases } from "../test-support/native-purchases";
 import { prepareProNativeIO } from "../test-support/pro-harness";
 
@@ -65,10 +68,6 @@ jest.mock("expo-constants", () => ({
     },
   },
 }));
-jest.mock("react-native-purchases", () => ({
-  __esModule: true,
-  default: jest.requireActual("../test-support/native-purchases").mockPurchases,
-}));
 jest.mock("react-native-purchases-ui", () => {
   const { Text } = jest.requireActual("react-native");
   return {
@@ -76,22 +75,13 @@ jest.mock("react-native-purchases-ui", () => {
     default: { Paywall: () => <Text>Native paywall double</Text> },
   };
 });
-jest.mock("@sentry/react-native", () => ({ captureException: jest.fn() }));
-jest.mock("@/features/onboarding/initialize-v2-installation", () => ({
-  initializeV2Installation: jest.fn(),
-}));
-jest.mock("react-native-auth0", () => {
-  jest.requireActual("react-native").NativeModules.A0Auth0 = jest.requireActual(
-    "@/features/accounts/test-support/native-auth0",
-  ).mockAuth0;
-  return jest.requireActual("react-native-auth0");
-});
+jest.mock("@/features/onboarding/initialize-v2-installation");
 
 const benefit = "Sans publicité";
 const offerName = `Blockout Pro, ${benefit}`;
 const entityId = "00000000-0000-4000-8000-000000000720";
 const environment = { ...process.env };
-let client = createQueryClient();
+let client: ReturnType<typeof createQueryClient>;
 let account: AccountSession;
 let pro: ProContext;
 
@@ -623,14 +613,7 @@ it.each(["active", "unavailable"])(
   async (state) => {
     // Given: native identity/SDK I/O supplies this actual provider state.
     if (state === "active") {
-      const active = { "Blockout Pro": entitlement() };
-      mockPurchases.getCustomerInfo.mockResolvedValue(
-        customerInfo({
-          active,
-          all: active,
-          verification: mockPurchases.VERIFICATION_RESULT.NOT_REQUESTED,
-        }),
-      );
+      mockPurchases.getCustomerInfo.mockResolvedValue(activeCustomerInfo());
     } else {
       mockPurchases.getCustomerInfo.mockRejectedValue(new Error("Unavailable"));
     }
@@ -677,14 +660,7 @@ it("hides the offer for active rights and clears the account price on sign-out",
     .mockResolvedValue(false);
   await openJourney();
   await screen.findByRole("button", { name: offerName });
-  const active = { "Blockout Pro": entitlement() };
-  mockPurchases.getCustomerInfo.mockResolvedValue(
-    customerInfo({
-      active,
-      all: active,
-      verification: mockPurchases.VERIFICATION_RESULT.NOT_REQUESTED,
-    }),
-  );
+  mockPurchases.getCustomerInfo.mockResolvedValue(activeCustomerInfo());
 
   // When
   await act(() => proSessionModule.proSession.refresh(account));
@@ -693,11 +669,7 @@ it("hides the offer for active rights and clears the account price on sign-out",
   expect(screen.queryByRole("button", { name: offerName })).toBeNull();
 
   // When
-  const inactive = customerInfo({
-    active: {},
-    all: {},
-    verification: mockPurchases.VERIFICATION_RESULT.NOT_REQUESTED,
-  });
+  const inactive = inactiveCustomerInfo();
   mockPurchases.getCustomerInfo.mockResolvedValue(inactive);
   await act(() => proSessionModule.proSession.refresh(account));
   await screen.findByRole("button", {
@@ -733,11 +705,7 @@ it("does not encourage a second purchase while payment is pending or paid but un
     proSessionModule.proSession.completeOperation(
       account,
       "purchased",
-      customerInfo({
-        active: {},
-        all: {},
-        verification: mockPurchases.VERIFICATION_RESULT.NOT_REQUESTED,
-      }),
+      inactiveCustomerInfo(),
     ),
   );
 

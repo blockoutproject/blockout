@@ -1,4 +1,5 @@
 import type Purchases from "react-native-purchases";
+import type { CustomerInfo } from "react-native-purchases";
 
 /** Native I/O double only; each suite controls outcomes and resets its own lifecycle. */
 export const mockPurchases = {
@@ -39,3 +40,20 @@ export const mockPurchases = {
     typeof import("react-native-purchases")
   >("react-native-purchases").default.VERIFICATION_RESULT,
 };
+
+/** A fresh SDK instance that returns the supplied rights on login and reads. */
+export function preparePurchases(info: CustomerInfo) {
+  let configured = false;
+  mockPurchases.configure.mockReset().mockImplementation(() => {
+    configured = true;
+  });
+  mockPurchases.isConfigured
+    .mockReset()
+    .mockImplementation(async () => configured);
+  mockPurchases.isAnonymous.mockReset().mockResolvedValue(false);
+  mockPurchases.getCustomerInfo.mockReset().mockResolvedValue(info);
+  mockPurchases.logIn
+    .mockReset()
+    .mockResolvedValue({ customerInfo: info, created: false });
+  mockPurchases.logOut.mockReset().mockResolvedValue(info);
+}

@@ -5,13 +5,13 @@ import * as proSessionModule from "../pro-session";
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { act, cleanup, render, screen } from "@testing-library/react-native";
 import { Stack } from "expo-router";
-import { useEffect, type ComponentType } from "react";
+import { useEffect } from "react";
 import { Appearance } from "react-native";
 import RootLayout from "@/app/_layout";
 import { useAccountSession } from "@/features/accounts/session/account-session-provider";
 import type { AccountSession } from "@/features/accounts";
 import { ProStatus } from "../presentation";
-import { customerInfo, entitlement } from "../test-support/customer-info";
+import { activeCustomerInfo } from "../test-support/customer-info";
 import { mockPurchases } from "../test-support/native-purchases";
 import { prepareProNativeIO } from "../test-support/pro-harness";
 
@@ -28,29 +28,7 @@ jest.mock("expo-constants", () => ({
     expoConfig: { extra: { revenueCat: { iosApiKey: "test_public" } } },
   },
 }));
-jest.mock("react-native-purchases", () => ({
-  __esModule: true,
-  default: jest.requireActual("../test-support/native-purchases").mockPurchases,
-}));
-jest.mock("@sentry/react-native", () => ({
-  init: jest.fn(),
-  captureException: jest.fn(),
-  wrap: (component: ComponentType) => component,
-}));
-jest.mock("@/features/onboarding/initialize-v2-installation", () => ({
-  initializeV2Installation: jest.fn(),
-}));
-jest.mock("@react-native-async-storage/async-storage", () =>
-  jest.requireActual(
-    "@react-native-async-storage/async-storage/jest/async-storage-mock",
-  ),
-);
-jest.mock("react-native-auth0", () => {
-  jest.requireActual("react-native").NativeModules.A0Auth0 = jest.requireActual(
-    "@/features/accounts/test-support/native-auth0",
-  ).mockAuth0;
-  return jest.requireActual("react-native-auth0");
-});
+jest.mock("@/features/onboarding/initialize-v2-installation");
 jest.mock("expo/fetch", () => ({ fetch: jest.fn() }));
 let account: AccountSession;
 const previousEnvironment = { ...process.env };
@@ -101,13 +79,8 @@ function AppearanceRoute() {
 
 it("clears gifted Pro status on sign-out even while its consumer stays mounted", async () => {
   // Given
-  const active = { "Blockout Pro": entitlement({ store: "PROMOTIONAL" }) };
   mockPurchases.getCustomerInfo.mockResolvedValueOnce(
-    customerInfo({
-      active,
-      all: active,
-      verification: mockPurchases.VERIFICATION_RESULT.NOT_REQUESTED,
-    }),
+    activeCustomerInfo({ store: "PROMOTIONAL" }),
   );
   await render(<RootLayout />);
   expect(await screen.findByText("Compte Pro")).toBeVisible();

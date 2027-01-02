@@ -19,9 +19,7 @@ import {
 import { credentialsFor, mockAuth0 } from "../test-support/native-auth0";
 import { accountResponse } from "../test-support/account-response";
 
-jest.mock("@/features/onboarding/initialize-v2-installation", () => ({
-  initializeV2Installation: jest.fn(),
-}));
+jest.mock("@/features/onboarding/initialize-v2-installation");
 jest.mock("expo-constants", () => ({
   __esModule: true,
   default: {
@@ -29,12 +27,6 @@ jest.mock("expo-constants", () => ({
     expoConfig: null,
   },
 }));
-jest.mock("react-native-auth0", () => {
-  jest.requireActual("react-native").NativeModules.A0Auth0 = jest.requireActual(
-    "../test-support/native-auth0",
-  ).mockAuth0;
-  return jest.requireActual("react-native-auth0");
-});
 jest.mock("expo/fetch", () => ({
   fetch: (url: RequestInfo | URL, request?: RequestInit) =>
     mockFetch(url, request),
@@ -44,7 +36,7 @@ const mockFetch = jest.fn<
   [RequestInfo | URL, RequestInit?]
 >();
 const env = { ...process.env };
-let publicClient = createQueryClient();
+let publicClient: ReturnType<typeof createQueryClient>;
 
 function SessionProviders(props: Readonly<AccountSessionProviderProps>) {
   return (

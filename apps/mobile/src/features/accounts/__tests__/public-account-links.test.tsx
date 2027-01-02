@@ -32,7 +32,6 @@ function Owners({ children }: Readonly<PropsWithChildren>) {
 const originalApiUrl = process.env.EXPO_PUBLIC_API_URL;
 beforeEach(() => {
   process.env.EXPO_PUBLIC_API_URL = "https://api.example.invalid";
-  jest.mocked(WebBrowser.openBrowserAsync).mockClear();
 });
 afterEach(() => {
   if (originalApiUrl === undefined) {

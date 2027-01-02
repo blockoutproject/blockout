@@ -16,15 +16,7 @@ import { AccountSessionProvider } from "../session/account-session-provider";
 import { AccountFeedbackProvider } from "../test-support/account-feedback-provider";
 import { mockAuth0 } from "../test-support/native-auth0";
 
-jest.mock("@/features/onboarding/initialize-v2-installation", () => ({
-  initializeV2Installation: jest.fn(),
-}));
-jest.mock("react-native-auth0", () => {
-  jest.requireActual("react-native").NativeModules.A0Auth0 = jest.requireActual(
-    "../test-support/native-auth0",
-  ).mockAuth0;
-  return jest.requireActual("react-native-auth0");
-});
+jest.mock("@/features/onboarding/initialize-v2-installation");
 jest.mock("expo-router", () => ({
   ...jest.requireActual("expo-router"),
   useIsFocused: () => true,
@@ -37,7 +29,7 @@ jest.mock("expo/fetch", () => ({
 const mockPush = jest.fn();
 const mockFetch = jest.fn<Promise<Response>, [RequestInfo | URL]>();
 const env = { ...process.env };
-let publicClient = createQueryClient();
+let publicClient: ReturnType<typeof createQueryClient>;
 
 beforeEach(() => {
   Object.assign(process.env, {
@@ -67,26 +59,30 @@ afterEach(async () => {
   jest.restoreAllMocks();
 });
 
-it.each([
+const consumers = [
   ["Home", HomeScreen],
   ["Inbox", NotificationsScreen],
-] as const)(
+] as const;
+
+function Owners({ children }: Readonly<React.PropsWithChildren>) {
+  return (
+    <QueryClientProvider client={publicClient}>
+      <ThemeProvider>
+        <ApplicationAccessProvider>
+          <AccountSessionProvider>
+            <AccountFeedbackProvider>{children}</AccountFeedbackProvider>
+          </AccountSessionProvider>
+        </ApplicationAccessProvider>
+      </ThemeProvider>
+    </QueryClientProvider>
+  );
+}
+
+it.each(consumers)(
   "%s exposes session recovery instead of an idle private-read skeleton",
   async (_name, Consumer) => {
     // Given: real session and resource owners; initialization fails before any private read is enabled.
-    await render(
-      <QueryClientProvider client={publicClient}>
-        <ThemeProvider>
-          <ApplicationAccessProvider>
-            <AccountSessionProvider>
-              <AccountFeedbackProvider>
-                <Consumer />
-              </AccountFeedbackProvider>
-            </AccountSessionProvider>
-          </ApplicationAccessProvider>
-        </ThemeProvider>
-      </QueryClientProvider>,
-    );
+    await render(<Consumer />, { wrapper: Owners });
     const retry = await screen.findByRole("button", { name: "Réessayer" });
 
     // When
@@ -107,10 +103,7 @@ it.each([
   },
 );
 
-it.each([
-  ["Home", HomeScreen],
-  ["Inbox", NotificationsScreen],
-] as const)(
+it.each(consumers)(
   "%s offers sign-in navigation after confirmed native credential expiry",
   async (_name, Consumer) => {
     // Given: the real session rejects the unusable native credentials before any private read.
@@ -121,19 +114,7 @@ it.each([
       message: "Credentials expired",
     });
     mockAuth0.webAuth.mockReset();
-    await render(
-      <QueryClientProvider client={publicClient}>
-        <ThemeProvider>
-          <ApplicationAccessProvider>
-            <AccountSessionProvider>
-              <AccountFeedbackProvider>
-                <Consumer />
-              </AccountFeedbackProvider>
-            </AccountSessionProvider>
-          </ApplicationAccessProvider>
-        </ThemeProvider>
-      </QueryClientProvider>,
-    );
+    await render(<Consumer />, { wrapper: Owners });
     const signIn = await screen.findByRole("button", { name: "Se connecter" });
 
     // When

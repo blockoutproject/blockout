@@ -2,7 +2,11 @@ import { accountResponse } from "@/features/accounts/test-support/account-respon
 import { AccountFeedbackProvider } from "@/features/accounts/test-support/account-feedback-provider";
 import { ApplicationAccessProvider } from "../queries/use-application-access";
 import { applicationAccessResponse as mockApplicationAccessResponse } from "@/shared/api/test-support/application-access";
-import { QueryClientProvider, useQueryClient } from "@tanstack/react-query";
+import {
+  type QueryClient,
+  QueryClientProvider,
+  useQueryClient,
+} from "@tanstack/react-query";
 import {
   cleanup,
   act,
@@ -38,19 +42,7 @@ import AnnouncementOverview from "@/app/(ordinary)/administration/announcements"
 import AnnouncementEditor from "@/app/(ordinary)/administration/announcements/editor";
 import AdministrationRoute from "@/app/(operations)/administration";
 
-// The installed library controls native keyboard I/O; profile and admission behavior remain real.
-jest.mock("react-native-keyboard-controller", () =>
-  jest.requireActual("react-native-keyboard-controller/jest"),
-);
-jest.mock("@/features/onboarding/initialize-v2-installation", () => ({
-  initializeV2Installation: jest.fn(),
-}));
-jest.mock("react-native-auth0", () => {
-  jest.requireActual("react-native").NativeModules.A0Auth0 = jest.requireActual(
-    "@/features/accounts/test-support/native-auth0",
-  ).mockAuth0;
-  return jest.requireActual("react-native-auth0");
-});
+jest.mock("@/features/onboarding/initialize-v2-installation");
 
 // Standalone Profile tests need focus and route context. History uses real Router actions.
 jest.mock("expo-router", () => ({
@@ -70,9 +62,9 @@ const mockFetch = jest.fn<
   Promise<Response>,
   [RequestInfo | URL, RequestInit?]
 >();
-let publicClient = createQueryClient();
-let client = publicClient;
-let clients = new Set([publicClient]);
+let publicClient: QueryClient;
+let client: QueryClient;
+const clients = new Set<QueryClient>();
 const environment = { ...process.env };
 const account = accountResponse({
   accountId: "00000000-0000-4000-8000-000000000174",
@@ -85,7 +77,7 @@ beforeEach(() => {
   jest.mocked(useRoute).mockReturnValue({ key: "profile", name: "profile" });
   publicClient = createQueryClient();
   client = publicClient;
-  clients = new Set([publicClient]);
+  clients.add(publicClient);
   publicClient.setMutationDefaults([], { gcTime: Infinity });
   Object.assign(process.env, {
     EXPO_PUBLIC_AUTH0_DOMAIN: "identity.example.invalid",
