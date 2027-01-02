@@ -1,23 +1,21 @@
-import { SportingTabsLoading } from "../components/sporting-loading";
+import { hashKey, useQuery } from "@tanstack/react-query";
+import { useCallback, useState, type ReactNode } from "react";
+import type { SportingSeasonResponse } from "../../../../.generated/schemas/index.zod";
+import { PageHeader } from "@/shared/components/page-header";
+import { useConsultationQueries } from "../api/use-consultation-queries";
 import {
   PoolMap,
   PoolMapLoading,
   usePoolMapParticipants,
 } from "../components/pool-map";
 import { PoolStandings, StandingsContent } from "../components/pool-standings";
-import { SportingCalendar } from "../components/sporting-calendar";
-import { CalendarLoading } from "../components/calendar-loading";
-import { SportingTabs } from "../components/sporting-tabs";
+import { calendarScenes, calendarTabs } from "../components/sporting-calendar";
 import {
   SportingInitialComposition,
   type SportingInitialRead,
 } from "../components/sporting-initial-composition";
-import { PageHeader } from "@/shared/components/page-header";
-import { PageContent } from "@/shared/components/page";
-import { hashKey, useQuery } from "@tanstack/react-query";
-import { useCallback, useState, type ReactNode } from "react";
-import type { SportingSeasonResponse } from "../../../../.generated/schemas/index.zod";
-import { useConsultationQueries } from "../api/use-consultation-queries";
+import { SportingTabsLoading } from "../components/sporting-loading";
+import { SportingTabs } from "../components/sporting-tabs";
 import { poolSubtitle } from "../model/resource-sections";
 
 /** Route-owned F06 composition receives the current season. */
@@ -60,22 +58,16 @@ function PoolPage({
     data?.pool.pool.id ?? poolId,
     data !== undefined && mapVisited,
   );
-  const tabs = [
-    { id: "standings", label: "Classement" },
-    { id: "upcoming", label: "À venir" },
-    { id: "completed", label: "Terminés" },
-    { id: "map", label: "Carte" },
-  ] as const;
   return (
     <SportingInitialComposition
-      initialSceneSelected={tab === tabs[0].id}
+      initialSceneSelected={tab === "standings"}
       detail={pool}
       follow={initialFollow}
       header={<PageHeader title="La poule" />}
       loading={
         <SportingTabsLoading
           label="Chargement de la poule"
-          calendar={tab === "upcoming" || tab === "completed"}
+          calendar={calendarTabs.some(({ id }) => id === tab)}
         />
       }
     >
@@ -89,44 +81,34 @@ function PoolPage({
           season={data.pool.season}
           subtitle={poolSubtitle(data.pool)}
           follow={renderFollow?.(data.pool.season)}
-          tabs={tabs.map(({ id: value, label }) => {
-            const category =
-              value === "upcoming" || value === "completed" ? value : undefined;
-            const content = category ? (
-              <SportingCalendar
-                selection={{ poolId, category }}
-                active={tab === value}
-              />
-            ) : value === "standings" ? (
-              <PoolStandings
-                poolId={data.pool.pool.id}
-                active={tab === value}
-              />
-            ) : (
-              <PoolMap
-                pool={data.pool}
-                active={tab === value}
-                participantRead={participantRead}
-              />
-            );
-            return {
-              id: value,
-              label,
-              content,
-              preview:
-                value === "map" ? (
-                  <PoolMapLoading />
-                ) : category ? (
-                  <PageContent>
-                    <CalendarLoading />
-                  </PageContent>
-                ) : (
-                  <StandingsContent />
-                ),
-              fullHeight: value === "map",
-              swipeDisabled: value === "map" && participantRead.interactive,
-            };
-          })}
+          tabs={[
+            {
+              id: "standings",
+              label: "Classement",
+              content: (
+                <PoolStandings
+                  poolId={data.pool.pool.id}
+                  active={tab === "standings"}
+                />
+              ),
+              preview: <StandingsContent />,
+            },
+            ...calendarScenes({ poolId }, tab),
+            {
+              id: "map",
+              label: "Carte",
+              content: (
+                <PoolMap
+                  pool={data.pool}
+                  active={tab === "map"}
+                  participantRead={participantRead}
+                />
+              ),
+              preview: <PoolMapLoading />,
+              fullHeight: true,
+              swipeDisabled: participantRead.interactive,
+            },
+          ]}
         />
       )}
     </SportingInitialComposition>

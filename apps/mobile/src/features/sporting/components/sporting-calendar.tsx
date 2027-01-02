@@ -1,5 +1,3 @@
-import { PageList } from "@/shared/components/page-list";
-import { pageContentStyle } from "@/shared/components/page";
 import type { LegendListRef } from "@legendapp/list/react-native";
 import {
   hashKey,
@@ -13,28 +11,57 @@ import { RefreshCw } from "lucide-react-native";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { AppState, StyleSheet, Text, View } from "react-native";
 import type { MatchCalendarResponse } from "../../../../.generated/schemas/index.zod";
-import { DataRefreshControl } from "@/shared/components/data-refresh-control";
-import { Button } from "@/shared/components/button";
-import { EmptyState } from "@/shared/components/state-card";
-import { SportingReadError } from "./sporting-read-error";
-import { hasReadError } from "@/shared/components/read-feedback";
-import { CalendarLoading } from "./calendar-loading";
-import { CalendarPoolGroup } from "./calendar-pool-group";
-import { calendarStyles } from "./calendar-styles";
-import { ScreenState } from "@/shared/components/screen-state";
 import { BottomContentSpacer } from "@/shared/components/bottom-content-inset";
-import { ListContinuation } from "@/shared/components/list-continuation";
+import { Button } from "@/shared/components/button";
 import {
   ContentRevealBlock,
   useContentReveal,
   type ContentReveal,
 } from "@/shared/components/content-reveal";
-import { tokens } from "@/shared/theme/tokens";
+import { DataRefreshControl } from "@/shared/components/data-refresh-control";
+import { ListContinuation } from "@/shared/components/list-continuation";
+import { PageContent, pageContentStyle } from "@/shared/components/page";
+import { PageList } from "@/shared/components/page-list";
+import { hasReadError } from "@/shared/components/read-feedback";
+import { ScreenState } from "@/shared/components/screen-state";
+import { EmptyState } from "@/shared/components/state-card";
 import { useTheme } from "@/shared/theme/theme-provider";
+import { tokens } from "@/shared/theme/tokens";
 import { calendarDays, type CalendarSelection } from "../api/sporting-calendar";
 import { useSportingCalendar } from "../api/use-sporting-calendar";
 import { calendarRows, type CalendarRow } from "../model/calendar-rows";
 import { currentSportingTimeZone } from "../model/sporting-time";
+import { CalendarLoading } from "./calendar-loading";
+import { CalendarPoolGroup } from "./calendar-pool-group";
+import { calendarStyles } from "./calendar-styles";
+import { SportingReadError } from "./sporting-read-error";
+
+export const calendarTabs = [
+  { id: "upcoming", label: "À venir" },
+  { id: "completed", label: "Terminés" },
+] as const;
+
+/** Team and Pool calendars share a fixed target. Club and Home also own a season selection. */
+export function calendarScenes(
+  target: { teamId: string } | { poolId: string },
+  selected: string,
+) {
+  return calendarTabs.map(({ id, label }) => ({
+    id,
+    label,
+    content: (
+      <SportingCalendar
+        selection={{ ...target, category: id }}
+        active={selected === id}
+      />
+    ),
+    preview: (
+      <PageContent>
+        <CalendarLoading />
+      </PageContent>
+    ),
+  }));
+}
 
 /** One native tab owns its exact calendar traversal; inactive panels keep data without issuing reads. */
 export interface SportingCalendarProps {

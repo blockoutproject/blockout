@@ -1,27 +1,20 @@
-import { SportingTabsLoading } from "../components/sporting-loading";
-import { PoolParticipationLink } from "../components/pool-participation-link";
-import { PoolStandings, StandingsContent } from "../components/pool-standings";
-import { SportingCalendar } from "../components/sporting-calendar";
-import { CalendarLoading } from "../components/calendar-loading";
+import { hashKey, useQuery } from "@tanstack/react-query";
+import { useState, type ReactNode } from "react";
+import type { SportingSeasonResponse } from "../../../../.generated/schemas/index.zod";
+import { PageHeader } from "@/shared/components/page-header";
 import { Skeleton } from "@/shared/components/skeleton";
 import { tokens } from "@/shared/theme/tokens";
+import { useConsultationQueries } from "../api/use-consultation-queries";
+import { PoolParticipationLink } from "../components/pool-participation-link";
+import { PoolStandings, StandingsContent } from "../components/pool-standings";
+import { calendarScenes, calendarTabs } from "../components/sporting-calendar";
 import {
   SportingInitialComposition,
   type SportingInitialRead,
 } from "../components/sporting-initial-composition";
+import { SportingTabsLoading } from "../components/sporting-loading";
 import { SportingTabs } from "../components/sporting-tabs";
-import { PageHeader } from "@/shared/components/page-header";
-import { PageContent } from "@/shared/components/page";
-import { hashKey, useQuery } from "@tanstack/react-query";
-import { useState, type ReactNode } from "react";
-import type { SportingSeasonResponse } from "../../../../.generated/schemas/index.zod";
-import { useConsultationQueries } from "../api/use-consultation-queries";
 import { poolLabel } from "../model/resource-sections";
-
-const calendarTabs = [
-  { id: "upcoming", label: "À venir" },
-  { id: "completed", label: "Terminés" },
-] as const;
 
 /** Route-owned F06 composition receives the current season. */
 export interface TeamScreenProps {
@@ -50,31 +43,55 @@ function TeamPage({
   const [selected, setSelected] = useState<string>(calendarTabs[0].id);
   const data = team.data;
   const divisionColor = data?.team.classification.division?.color;
-  const tabs = [
-    ...calendarTabs,
-    ...(data?.participations ?? []).map((participation) => ({
-      id: participation.pool.id,
+  const participations = data?.participations ?? [];
+  const poolSelected = participations.some(({ pool }) => pool.id === selected);
+  const tab =
+    poolSelected || calendarTabs.some(({ id }) => id === selected)
+      ? selected
+      : calendarTabs[0].id;
+
+  const phaseScenes = participations.map((participation) => {
+    const { id } = participation.pool;
+    const active = tab === id;
+    return {
+      id,
       label: poolLabel(participation),
-      participation,
-    })),
-  ];
-  const tab = tabs.find((item) => item.id === selected) ?? calendarTabs[0];
+      content: (
+        <PoolStandings
+          poolId={id}
+          divisionColor={divisionColor}
+          highlightTeamId={teamId}
+          active={active}
+        >
+          <PoolParticipationLink pool={participation} active={active} />
+        </PoolStandings>
+      ),
+      preview: (
+        <StandingsContent
+          participation={
+            <Skeleton height={tokens.touch.minimum} shape="rectangle" />
+          }
+        />
+      ),
+    };
+  });
+
   return (
     <SportingInitialComposition
-      initialSceneSelected={tab.id === calendarTabs[0].id}
+      initialSceneSelected={tab === calendarTabs[0].id}
       detail={team}
       follow={initialFollow}
       header={<PageHeader title="L’équipe" />}
       loading={
         <SportingTabsLoading
           label="Chargement de l’équipe"
-          calendar={!("participation" in tab)}
+          calendar={!poolSelected}
         />
       }
     >
       {data && (
         <SportingTabs
-          selected={tab.id}
+          selected={tab}
           onSelect={setSelected}
           identity={data.team.team}
           kind="team"
@@ -82,43 +99,7 @@ function TeamPage({
           season={data.team.season}
           clubId={data.team.club?.id}
           follow={renderFollow?.(data.team.season)}
-          tabs={tabs.map((item) => {
-            const active = tab.id === item.id;
-            const isParticipation = "participation" in item;
-            return {
-              id: item.id,
-              label: item.label,
-              content: isParticipation ? (
-                <PoolStandings
-                  poolId={item.id}
-                  divisionColor={divisionColor}
-                  highlightTeamId={teamId}
-                  active={active}
-                >
-                  <PoolParticipationLink
-                    pool={item.participation}
-                    active={active}
-                  />
-                </PoolStandings>
-              ) : (
-                <SportingCalendar
-                  selection={{ teamId, category: item.id }}
-                  active={active}
-                />
-              ),
-              preview: isParticipation ? (
-                <StandingsContent
-                  participation={
-                    <Skeleton height={tokens.touch.minimum} shape="rectangle" />
-                  }
-                />
-              ) : (
-                <PageContent>
-                  <CalendarLoading />
-                </PageContent>
-              ),
-            };
-          })}
+          tabs={[...calendarScenes({ teamId }, tab), ...phaseScenes]}
         />
       )}
     </SportingInitialComposition>
