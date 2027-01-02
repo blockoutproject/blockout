@@ -1,18 +1,7 @@
-import {
-  useLayoutEffect,
-  type PropsWithChildren,
-  useEffect,
-  type ReactNode,
-  type ReactElement,
-} from "react";
-import {
-  useQueryClient,
-  QueryClientProvider,
-  onlineManager,
-} from "@tanstack/react-query";
+import { useEffect, type ReactNode, type ReactElement } from "react";
+import { type QueryClient, onlineManager } from "@tanstack/react-query";
 import { TECHNICAL_ERROR } from "@/shared/components/error-copy";
 import { layoutNativeTabs } from "@/shared/native/test-support/tab-view-native";
-import { AccountFeedbackProvider } from "@/features/accounts/test-support/account-feedback-provider";
 import { accountResponse } from "@/features/accounts/test-support/account-response";
 import {
   act,
@@ -26,17 +15,11 @@ import { Text } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { getGetMyAccountQueryKey } from "../../../../.generated/mobile";
 import { createQueryClient } from "@/shared/query/query-client";
-import { ThemeProvider } from "@/shared/theme/theme-provider";
 import { applicationAccessResponse } from "@/shared/api/test-support/application-access";
-import {
-  ApplicationAccessProvider,
-  useApplicationAccess,
-} from "@/features/access/queries/use-application-access";
-import {
-  AccountSessionProvider,
-  useAccountSession,
-} from "@/features/accounts/session/account-session-provider";
+import { useApplicationAccess } from "@/features/access/queries/use-application-access";
+import { useAccountSession } from "@/features/accounts/session/account-session-provider";
 import type { AccountSession } from "@/features/accounts";
+import { AccountProviders } from "@/features/accounts/test-support/account-providers";
 import {
   mockAuth0,
   credentialsFor,
@@ -55,16 +38,7 @@ import {
   followerCountKey,
 } from "../api/following-keys";
 
-jest.mock("@sentry/react-native", () => ({ captureException: jest.fn() }));
-jest.mock("@/features/onboarding/initialize-v2-installation", () => ({
-  initializeV2Installation: jest.fn(),
-}));
-jest.mock("react-native-auth0", () => {
-  jest.requireActual("react-native").NativeModules.A0Auth0 = jest.requireActual(
-    "@/features/accounts/test-support/native-auth0",
-  ).mockAuth0;
-  return jest.requireActual("react-native-auth0");
-});
+jest.mock("@/features/onboarding/initialize-v2-installation");
 jest.mock("expo-router", () => ({
   ...jest.requireActual("expo-router"),
   useRouter: () => ({ push: mockPush }),
@@ -95,10 +69,8 @@ const profile = accountResponse({
   email: "demo@example.invalid",
 });
 const mockFollowStates = new Map<string, boolean>();
-let publicClient = createQueryClient();
-let client = publicClient;
-// Failure presentation is isolated here; native retry defaults have their own Query suite.
-client.setQueryDefaults([], { retry: false });
+let publicClient: QueryClient;
+let client: QueryClient;
 let session: AccountSession;
 let access: ReturnType<typeof useApplicationAccess>;
 const environment = { ...process.env };
@@ -119,19 +91,14 @@ async function renderFollowing(children: ReactElement) {
   return render(children, {
     wrapper: ({ children }) => (
       <GestureHandlerRootView>
-        <QueryClientProvider client={publicClient}>
-          <ThemeProvider>
-            <ApplicationAccessProvider>
-              <AccountSessionProvider>
-                <PrivateQueries>
-                  <AccountFeedbackProvider>
-                    <SessionProbe>{children}</SessionProbe>
-                  </AccountFeedbackProvider>
-                </PrivateQueries>
-              </AccountSessionProvider>
-            </ApplicationAccessProvider>
-          </ThemeProvider>
-        </QueryClientProvider>
+        <AccountProviders
+          publicClient={publicClient}
+          onClient={(current) => {
+            client = current;
+          }}
+        >
+          <SessionProbe>{children}</SessionProbe>
+        </AccountProviders>
       </GestureHandlerRootView>
     ),
   });
@@ -1653,15 +1620,3 @@ it("suspends the canonical confirmed relation when its maintenance bypass is cle
     mockFetch.mock.calls.filter(([, request]) => request?.method === "PUT"),
   ).toEqual([]);
 });
-
-/** Captures the real private client while the fixture retains its separate public-cache owner for cleanup. */
-function PrivateQueries({ children }: Readonly<PropsWithChildren>) {
-  const privateClient = useQueryClient();
-  // Configure deterministic failure presentation before child Query observers mount.
-  privateClient.setQueryDefaults([], { retry: false, gcTime: Infinity });
-  privateClient.setMutationDefaults([], { gcTime: Infinity });
-  useLayoutEffect(() => {
-    client = privateClient;
-  }, [privateClient]);
-  return children;
-}

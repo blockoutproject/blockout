@@ -23,15 +23,7 @@ import {
 import { followingFixture } from "../test-support/following-fixture";
 import { getGetFollowOptionsQueryKey } from "../../../../.generated/mobile";
 
-jest.mock("@/features/onboarding/initialize-v2-installation", () => ({
-  initializeV2Installation: jest.fn(),
-}));
-jest.mock("react-native-auth0", () => {
-  jest.requireActual("react-native").NativeModules.A0Auth0 = jest.requireActual(
-    "@/features/accounts/test-support/native-auth0",
-  ).mockAuth0;
-  return jest.requireActual("react-native-auth0");
-});
+jest.mock("@/features/onboarding/initialize-v2-installation");
 jest.mock("expo/fetch", () => ({
   fetch: (url: string, request?: RequestInit) => mockFetch(url, request),
 }));
@@ -86,6 +78,19 @@ function PublicDraft() {
   );
 }
 
+async function respond(url: string) {
+  if (url.endsWith("/application-access")) {
+    return Response.json(applicationAccessResponse());
+  }
+  if (url.endsWith("/accounts/me")) {
+    return Response.json(accountResponse());
+  }
+  return Response.json({
+    seasons: [newer, older],
+    defaultSeasonId: newer.id,
+  });
+}
+
 beforeEach(() => {
   jest.useFakeTimers();
   fixture = followingFixture();
@@ -100,18 +105,7 @@ beforeEach(() => {
     .mockReset()
     .mockResolvedValue(credentialsFor("auth0|same-principal"));
   mockAuth0.clearCredentials.mockReset().mockResolvedValue();
-  mockFetch.mockReset().mockImplementation(async (url) => {
-    if (url.endsWith("/application-access")) {
-      return Response.json(applicationAccessResponse());
-    }
-    if (url.endsWith("/accounts/me")) {
-      return Response.json(accountResponse());
-    }
-    return Response.json({
-      seasons: [newer, older],
-      defaultSeasonId: newer.id,
-    });
-  });
+  mockFetch.mockReset().mockImplementation(respond);
 });
 
 afterEach(async () => {
@@ -179,45 +173,11 @@ it("defers personal season reads outside the two destinations and restores their
   expect(screen.getByText(older.label)).toBeOnTheScreen();
 });
 
-it("resets the personal season when the business UUID changes under the same native principal", async () => {
-  // Given: both accounts offer both seasons, so the former choice is still valid but belongs to another UUID.
-  const user = userEvent.setup();
-  await fixture.render(
-    <PersonalSeasonProvider>
-      <SeasonChoice />
-    </PersonalSeasonProvider>,
-  );
-  await screen.findByText("Saisons disponibles");
-  await user.press(
-    screen.getByRole("button", { name: "Choisir la saison précédente" }),
-  );
-  expect(screen.getByText(older.label)).toBeOnTheScreen();
-  const replacement = accountResponse({
-    accountId: "00000000-0000-4000-8000-000000000004",
-  });
-  mockFetch.mockImplementationOnce(async () => Response.json(replacement));
-
-  // When
-  await user.press(screen.getByRole("button", { name: "Relire le compte" }));
-  await waitFor(() =>
-    expect(fixture.session.accountId).toBe(replacement.accountId),
-  );
-  await screen.findByText("Saisons disponibles");
-
-  // Then
-  expect(fixture.session.subject).toBe("auth0|same-principal");
-  expect(screen.getByText(newer.label)).toBeOnTheScreen();
-  expect(screen.queryByText(older.label)).not.toBeOnTheScreen();
-});
-
-it("preserves public input when the business identity appears, changes and is withdrawn", async () => {
+it("preserves public input but resets the personal season when the business identity changes or is withdrawn", async () => {
   // Given: native authentication has settled but its business UUID is still being read.
   const initialProfile = Promise.withResolvers<Response>();
-  const response = mockFetch.getMockImplementation()!;
-  mockFetch.mockImplementation((url, request) =>
-    url.endsWith("/accounts/me")
-      ? initialProfile.promise
-      : response(url, request),
+  mockFetch.mockImplementation((url) =>
+    url.endsWith("/accounts/me") ? initialProfile.promise : respond(url),
   );
   const user = userEvent.setup();
   await fixture.render(
@@ -242,14 +202,12 @@ it("preserves public input when the business identity appears, changes and is wi
   expect(screen.getByDisplayValue("Texte conservé")).toBeOnTheScreen();
   expect(screen.getByText(older.label)).toBeOnTheScreen();
 
-  // When
+  // When: the same principal receives another UUID offering both seasons.
   const replacement = accountResponse({
     accountId: "00000000-0000-4000-8000-000000000004",
   });
-  mockFetch.mockImplementation(async (url, request) =>
-    url.endsWith("/accounts/me")
-      ? Response.json(replacement)
-      : response(url, request),
+  mockFetch.mockImplementation(async (url) =>
+    url.endsWith("/accounts/me") ? Response.json(replacement) : respond(url),
   );
   await user.press(screen.getByRole("button", { name: "Relire le compte" }));
   await waitFor(() =>
@@ -258,6 +216,7 @@ it("preserves public input when the business identity appears, changes and is wi
   await screen.findByText("Saisons disponibles");
 
   // Then
+  expect(fixture.session.subject).toBe("auth0|same-principal");
   expect(screen.getByDisplayValue("Texte conservé")).toBeOnTheScreen();
   expect(screen.getByText(newer.label)).toBeOnTheScreen();
   expect(screen.queryByText(older.label)).not.toBeOnTheScreen();

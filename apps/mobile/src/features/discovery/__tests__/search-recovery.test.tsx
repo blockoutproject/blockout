@@ -1,32 +1,20 @@
 import { AdvertisingProviders } from "@/features/advertising/test-support/advertising-providers";
 import {
-  useLayoutEffect,
-  useState as useQueryFixtureState,
-  type PropsWithChildren as QueryFixtureProps,
-} from "react";
-import {
-  useQueryClient,
   type QueryClient,
-  QueryClientProvider,
-  useQuery,
   focusManager,
   onlineManager,
   type InfiniteData,
 } from "@tanstack/react-query";
 import { layoutNativeTabs } from "@/shared/native/test-support/tab-view-native";
-import { GestureHandlerRootView } from "react-native-gesture-handler";
-import { SafeAreaProvider } from "react-native-safe-area-context";
 import { router } from "expo-router";
-import { Alert, AppState, Text } from "react-native";
+import { Alert, AppState } from "react-native";
 import { SupportGesture, SupportProvider } from "@/features/support";
 import { shake } from "@/features/support/test-support/motion";
 import ClubRoute from "@/app/(ordinary)/(tabs)/(discovery,following,home,profile)/clubs/[clubId]";
 import SupportLayout from "@/app/(recovery)/support/_layout";
 import { SupportScreen } from "@/features/support/screens/support-screen";
-import { AccessAdmissionProvider } from "@/features/access/queries/use-access-admission";
-import { useConsultationQueries } from "@/features/sporting/match-consultation";
 import { renderRouter } from "expo-router/testing-library";
-import { type DiscoveryPage } from "../api/discovery-queries";
+import type { DiscoveryPage } from "../api/discovery-queries";
 import {
   act,
   cleanup,
@@ -40,133 +28,59 @@ import { SearchScreen } from "../screens/search-screen";
 import { createDiscoveryContext } from "../api/discovery-context";
 import { SearchFilters } from "../components/search-filters";
 import { SearchFilterChoice } from "../components/search-filter-choice";
-import { AccountFeedbackProvider } from "@/features/accounts/test-support/account-feedback-provider";
-import { AccountSessionProvider } from "@/features/accounts/session/account-session-provider";
 import { mockAuth0 } from "@/features/accounts/test-support/native-auth0";
 import { initializeV2Installation } from "@/features/onboarding/initialize-v2-installation";
-import { ApplicationAccessProvider } from "@/features/access/queries/use-application-access";
 import { applicationAccessResponse } from "@/shared/api/test-support/application-access";
+import {
+  clubDetail,
+  clubResults,
+  firstId,
+  poolResults,
+  season,
+  secondId,
+  teamResults,
+} from "../test-support/search-data";
+import { SearchProviders } from "../test-support/search-providers";
 import { createQueryClient } from "@/shared/query/query-client";
-import { ThemeProvider } from "@/shared/theme/theme-provider";
 
-jest.mock("@react-native-async-storage/async-storage", () =>
-  jest.requireActual(
-    "@react-native-async-storage/async-storage/jest/async-storage-mock",
-  ),
-);
-jest.mock("react-native-purchases", () => ({
-  __esModule: true,
-  default: jest.requireActual("@/features/pro/test-support/native-purchases")
-    .mockPurchases,
-}));
-jest.mock("@/features/onboarding/initialize-v2-installation", () => ({
-  initializeV2Installation: jest.fn(),
-}));
-jest.mock("react-native-auth0", () => {
-  jest.requireActual("react-native").NativeModules.A0Auth0 = jest.requireActual(
-    "@/features/accounts/test-support/native-auth0",
-  ).mockAuth0;
-  return jest.requireActual("react-native-auth0");
-});
-jest.mock("react-native-keyboard-controller", () =>
-  jest.requireActual("react-native-keyboard-controller/jest"),
-);
+jest.mock("@/features/onboarding/initialize-v2-installation");
 jest.mock("expo/fetch", () => ({
   fetch: (...args: unknown[]) => mockFetch(...args),
 }));
-// Telemetry is a native boundary here; the real SDK starts unrelated tracing timers at import.
-jest.mock("@sentry/react-native", () => ({ captureException: jest.fn() }));
 
 const mockFetch = jest.fn();
 const environment = { ...process.env };
-const firstId = "aaaaaaaa-0000-4000-8000-000000000001";
-const secondId = "bbbbbbbb-0000-4000-8000-000000000002";
-const season = { id: firstId, label: "2026/2027", startYear: 2026 };
 let client: QueryClient;
-let publicClient = createQueryClient();
+let publicClient: QueryClient;
 
 /** Controlled HTTP preserves generated transport, Query, admission, session, shared paging and Router; native SDKs are doubled above. */
-function publicReads(url: string): Promise<Response> {
+async function publicReads(url: string): Promise<Response> {
   const parsed = new URL(url);
   if (parsed.pathname.endsWith("/application-access")) {
-    return Promise.resolve(Response.json(applicationAccessResponse()));
+    return Response.json(applicationAccessResponse());
   }
   if (parsed.pathname.endsWith("/sporting-search-options")) {
-    return Promise.resolve(
-      Response.json({
-        resourceType: parsed.searchParams.get("resourceType"),
-        seasons: [season],
-        divisions: [],
-        formats: ["6x6"],
-        genders: ["female"],
-      }),
-    );
+    return Response.json({
+      resourceType: parsed.searchParams.get("resourceType"),
+      seasons: [season],
+      divisions: [],
+      formats: ["6x6"],
+      genders: ["female"],
+    });
   }
   if (parsed.pathname.endsWith("/clubs")) {
-    return Promise.resolve(
-      Response.json({
-        clubs: [
-          { club: { id: firstId, name: "Volley" }, city: "Lyon" },
-          { club: { id: secondId, name: "Volley" }, city: "Niort" },
-        ],
-        nextCursor: "next",
-      }),
-    );
+    return Response.json({ ...clubResults, nextCursor: "next" });
   }
   if (parsed.pathname.endsWith(`/clubs/${secondId}`)) {
-    return Promise.resolve(
-      Response.json({
-        club: { id: secondId, name: "Volley Niort" },
-        contacts: {},
-        seasons: [],
-      }),
-    );
+    return Response.json(clubDetail);
   }
   if (parsed.pathname.endsWith("/teams")) {
-    return Promise.resolve(
-      Response.json({
-        teams: [
-          {
-            team: { id: firstId, name: "Volley des Rives" },
-            club: { id: secondId, name: "Club public" },
-            season,
-            classification: { format: "6x6", gender: "female" },
-            professional: false,
-          },
-        ],
-      }),
-    );
+    return Response.json(teamResults);
   }
   if (parsed.pathname.endsWith("/pools")) {
-    return Promise.resolve(
-      Response.json({
-        pools: [
-          {
-            pool: { id: firstId, name: "Poule A" },
-            season,
-            classification: {},
-            competitionName: "Ligue publique",
-            phaseName: "Finale",
-          },
-        ],
-      }),
-    );
+    return Response.json(poolResults);
   }
   throw new Error(`Unexpected controlled path ${parsed.pathname}`);
-}
-
-/** Retrieves the real private lifetime client; failure scenarios explicitly disable read retries. */
-function PrivateQueries({ children }: Readonly<QueryFixtureProps>) {
-  const current = useQueryClient();
-  // Configure this fresh real client before descendant public observers start their first request.
-  useQueryFixtureState(() => {
-    current.setQueryDefaults([], { retry: false });
-    return true;
-  });
-  useLayoutEffect(() => {
-    client = current;
-  }, [current]);
-  return children;
 }
 
 jest.mock("expo-sensors", () => ({
@@ -182,8 +96,6 @@ beforeEach(() => {
   jest.mocked(initializeV2Installation).mockResolvedValue(undefined);
   mockAuth0.hasValidCredentials.mockReset().mockResolvedValue(false);
   mockAuth0.getCredentials.mockReset();
-  mockAuth0.clearCredentials.mockReset().mockResolvedValue();
-  mockAuth0.webAuthLogout.mockReset().mockResolvedValue();
   mockFetch.mockReset().mockImplementation(publicReads);
 });
 afterEach(async () => {
@@ -199,7 +111,7 @@ afterEach(async () => {
 
 /** Mounts real query/session/navigation owners and all declared support routes; HTTP and native layout are controlled. */
 async function renderSearch() {
-  const result = await renderRouter(
+  await renderRouter(
     {
       _layout: () => (
         <SupportProvider>
@@ -214,52 +126,22 @@ async function renderSearch() {
       "support/_layout": SupportLayout,
       "support/index": SupportScreen,
       "support/choice": () => null,
-      "pool-refusal": PoolChildRead,
     },
     {
       initialUrl: "/search",
       wrapper: ({ children }) => (
-        <GestureHandlerRootView>
-          <SafeAreaProvider
-            initialMetrics={{
-              frame: { x: 0, y: 0, width: 390, height: 844 },
-              insets: { top: 0, right: 0, bottom: 0, left: 0 },
-            }}
-          >
-            <QueryClientProvider client={publicClient}>
-              <ThemeProvider>
-                <ApplicationAccessProvider>
-                  <AccountSessionProvider>
-                    <PrivateQueries>
-                      <AccessAdmissionProvider>
-                        <AccountFeedbackProvider>
-                          <AdvertisingProviders>
-                            {children}
-                          </AdvertisingProviders>
-                        </AccountFeedbackProvider>
-                      </AccessAdmissionProvider>
-                    </PrivateQueries>
-                  </AccountSessionProvider>
-                </ApplicationAccessProvider>
-              </ThemeProvider>
-            </QueryClientProvider>
-          </SafeAreaProvider>
-        </GestureHandlerRootView>
+        <SearchProviders
+          publicClient={publicClient}
+          onClient={(current) => {
+            client = current;
+          }}
+        >
+          <AdvertisingProviders>{children}</AdvertisingProviders>
+        </SearchProviders>
       ),
     },
   );
   await layoutNativeTabs();
-  return result;
-}
-
-/** Exercises the real F03 child refusal without fabricating a restriction on benign Search rows. */
-function PoolChildRead() {
-  const queries = useConsultationQueries();
-  useQuery({ ...queries.pool(firstId), enabled: false });
-  const read = useQuery(queries.standings(firstId));
-  return (
-    <Text>{read.isError ? "Poule indisponible" : "Lecture du classement"}</Text>
-  );
 }
 
 it.each([401, 403, 404, "network"] as const)(

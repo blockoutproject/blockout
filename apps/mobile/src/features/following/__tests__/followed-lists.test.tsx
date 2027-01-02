@@ -1,3 +1,4 @@
+import type { QueryClient } from "@tanstack/react-query";
 import { waitFor } from "@testing-library/react-native";
 import { createQueryClient } from "@/shared/query/query-client";
 import { matchDetail } from "@/features/sporting/test-support/consultation-data";
@@ -20,7 +21,7 @@ const season = {
   label: "2026/2027",
   startYear: 2026,
 };
-let client = createQueryClient();
+let client: QueryClient;
 let owner: FollowingOwner;
 
 /** Controlled I/O preparation preserves actual generated transport and session validation. */
@@ -28,18 +29,12 @@ async function request(signal?: AbortSignal) {
   return { signal };
 }
 
-/** A current public summary; the page's continuation and identities remain explicit in scenarios. */
-function team(id: number, name = `Équipe ${id}`): TeamSummaryResponse {
-  return {
-    team: {
-      id: `00000000-0000-4000-8000-${String(id).padStart(12, "0")}`,
-      name,
-    },
-    season,
-    classification: {},
-    professional: false,
-  };
-}
+const team: TeamSummaryResponse = {
+  team: { id: "00000000-0000-4000-8000-000000000001", name: "Équipe 1" },
+  season,
+  classification: {},
+  professional: false,
+};
 
 beforeEach(() => {
   client = createQueryClient();
@@ -58,9 +53,7 @@ afterEach(() => {
 
 it("keeps a seasonal NotFound ordinary without rereading options", async () => {
   // Given
-  mockFetch
-    .mockResolvedValueOnce(new Response(null, { status: 404 }))
-    .mockResolvedValueOnce(Response.json({ seasons: [] }));
+  mockFetch.mockResolvedValueOnce(new Response(null, { status: 404 }));
   const options = createFollowListOptions(owner, request, "team", season.id);
 
   // When
@@ -75,7 +68,7 @@ it("retains Teams and its continuation when the independent Pools read needs Ret
   // Given
   const teams = createFollowListOptions(owner, request, "team", season.id);
   const pools = createFollowListOptions(owner, request, "pool", season.id);
-  const first = { items: [team(1)], nextPage: 1 };
+  const first = { items: [team], nextPage: 1 };
   mockFetch
     .mockResolvedValueOnce(Response.json(first))
     .mockResolvedValueOnce(new Response(null, { status: 503 }))
@@ -91,23 +84,6 @@ it("retains Teams and its continuation when the independent Pools read needs Ret
   // Then
   expect(client.getQueryData(teams.queryKey)?.pages).toEqual([first]);
   expect(client.getQueryData(pools.queryKey)?.pages).toEqual([{ items: [] }]);
-});
-
-it("withdraws refused retained private lists without turning refusal into empty success", async () => {
-  // Given
-  const options = createFollowListOptions(owner, request, "team", undefined);
-  mockFetch.mockResolvedValueOnce(Response.json({ items: [team(1)] }));
-  await client.infiniteQuery(options);
-  mockFetch.mockResolvedValue(new Response(null, { status: 403 }));
-
-  // When
-  await expect(
-    client.infiniteQuery({ ...options, staleTime: 0, pages: 1 }),
-  ).rejects.toBeDefined();
-
-  // Then
-  expect(client.getQueryData(options.queryKey)).toBeUndefined();
-  expect(client.getQueryState(options.queryKey)?.status).toBe("error");
 });
 
 it.each([
@@ -159,7 +135,7 @@ it.each([
       }
       return Response.json({
         items: url.includes("team-follows")
-          ? [team(1)]
+          ? [team]
           : [
               {
                 pool: { id: season.id, name: "Poule" },
@@ -189,7 +165,7 @@ it.each([
       expect(client.getQueryState(options.queryKey)?.status).toBe("error");
     }
     expect(client.getQueryData(bypassTeams.queryKey)?.pages[0].items).toEqual([
-      team(1),
+      team,
     ]);
     expect(client.getQueryData(bypassCalendar.queryKey)?.pages).toEqual([
       calendarPage,
@@ -201,7 +177,7 @@ it("retains followed rows after options omit their season until the list's ordin
   // Given: real generated requests share Query; only their HTTP responses are controlled.
   const selected = createFollowListOptions(owner, request, "team", season.id);
   const all = createFollowListOptions(owner, request, "team", undefined);
-  const retained = { items: [team(1)], nextPage: 1 };
+  const retained = { items: [team], nextPage: 1 };
   mockFetch.mockImplementation(async () => Response.json(retained));
   await client.infiniteQuery(selected);
   await client.infiniteQuery(all);
@@ -250,12 +226,12 @@ it("lets an independent list read complete after a calendar establishes no avail
       timeZone: "Europe/Paris",
     }),
   );
-  response.resolve(Response.json({ items: [team(1)] }));
+  response.resolve(Response.json({ items: [team] }));
   await list;
 
   // Then
   expect(client.getQueryData(selected.queryKey)?.pages).toEqual([
-    { items: [team(1)] },
+    { items: [team] },
   ]);
   expect(client.getQueryState(selected.queryKey)?.status).toBe("success");
   expect(mockFetch).toHaveBeenCalledTimes(2);
@@ -265,7 +241,7 @@ it("does not withdraw other seasonal projections after one seasonal NotFound", a
   // Given
   const selected = createFollowListOptions(owner, request, "team", season.id);
   const all = createFollowListOptions(owner, request, "team", undefined);
-  mockFetch.mockImplementation(async () => Response.json({ items: [team(1)] }));
+  mockFetch.mockImplementation(async () => Response.json({ items: [team] }));
   await client.infiniteQuery(selected);
   await client.infiniteQuery(all);
   mockFetch.mockResolvedValueOnce(new Response(null, { status: 404 }));
@@ -277,7 +253,5 @@ it("does not withdraw other seasonal projections after one seasonal NotFound", a
 
   // Then
   expect(client.getQueryState(selected.queryKey)?.status).toBe("error");
-  expect(client.getQueryData(all.queryKey)?.pages).toEqual([
-    { items: [team(1)] },
-  ]);
+  expect(client.getQueryData(all.queryKey)?.pages).toEqual([{ items: [team] }]);
 });

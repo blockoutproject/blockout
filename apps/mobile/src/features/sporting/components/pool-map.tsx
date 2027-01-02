@@ -466,10 +466,7 @@ function ParticipantMap({
           </View>
         </View>
         {(selected || choosing) && (
-          <View
-            style={[styles.selection, colors.card.match]}
-            testID="pool-map-selection"
-          >
+          <View style={[styles.selection, colors.card.match]}>
             <ScrollView
               key={selected?.team.team.id ?? point?.key}
               {...hiddenScrollIndicators}

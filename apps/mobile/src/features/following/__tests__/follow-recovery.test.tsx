@@ -33,16 +33,7 @@ import {
   followListKey,
 } from "../api/following-keys";
 
-jest.mock("@sentry/react-native", () => ({ captureException: jest.fn() }));
-jest.mock("@/features/onboarding/initialize-v2-installation", () => ({
-  initializeV2Installation: jest.fn(),
-}));
-jest.mock("react-native-auth0", () => {
-  jest.requireActual("react-native").NativeModules.A0Auth0 = jest.requireActual(
-    "@/features/accounts/test-support/native-auth0",
-  ).mockAuth0;
-  return jest.requireActual("react-native-auth0");
-});
+jest.mock("@/features/onboarding/initialize-v2-installation");
 jest.mock("expo-router", () => ({
   ...jest.requireActual("expo-router"),
   useRouter: () => ({ push: jest.fn() }),
@@ -455,6 +446,7 @@ it.each(["team", "pool"] as const)(
   async (type) => {
     // Given
     const target = { type, id: team.id };
+    let countAvailable = true;
     mockFetch.mockImplementation((url, request) => {
       if (url.endsWith(`/teams/${target.id}`)) {
         return Promise.resolve(
@@ -480,11 +472,12 @@ it.each(["team", "pool"] as const)(
           }),
         );
       }
-      if (url.includes("/matches?")) {
-        return transport(url, request);
-      }
       if (url.endsWith("/follower-count")) {
-        return Promise.resolve(Response.json({ count: 2 }));
+        return Promise.resolve(
+          countAvailable
+            ? Response.json({ count: 2 })
+            : new Response(null, { status: 404 }),
+        );
       }
       if (url.includes("-follows/")) {
         return Promise.resolve(Response.json({ following: true }));
@@ -513,17 +506,9 @@ it.each(["team", "pool"] as const)(
         screen.getAllByRole("button", { name: "Suivi", disabled: false }),
       ).toHaveLength(2),
     );
-    const ordinary = mockFetch.getMockImplementation();
-    if (!ordinary) {
-      throw new Error("Synthetic HTTP implementation is required");
-    }
-    mockFetch.mockImplementation((url, request) =>
-      url.endsWith("/follower-count")
-        ? Promise.resolve(new Response(null, { status: 404 }))
-        : ordinary(url, request),
-    );
 
     // When
+    countAvailable = false;
     await act(() =>
       fixture.client.invalidateQueries({
         queryKey: followerCountKey(target),
@@ -532,6 +517,9 @@ it.each(["team", "pool"] as const)(
     );
 
     // Then
+    await waitFor(() =>
+      expect(screen.queryByLabelText("2 abonnés")).not.toBeOnTheScreen(),
+    );
     expect(screen.getByText("Current sporting identity")).toBeOnTheScreen();
     await waitFor(() =>
       expect(

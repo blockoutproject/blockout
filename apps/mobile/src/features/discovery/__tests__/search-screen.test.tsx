@@ -1,24 +1,15 @@
 import { AdvertisingProviders } from "@/features/advertising/test-support/advertising-providers";
-import {
-  useLayoutEffect,
-  useState as useQueryFixtureState,
-  type PropsWithChildren as QueryFixtureProps,
-  type PropsWithChildren,
-} from "react";
-import { useQueryClient, type QueryClient } from "@tanstack/react-query";
+import type { PropsWithChildren } from "react";
 import {
   layoutNativeTabs,
   scrollNativeTabs,
 } from "@/shared/native/test-support/tab-view-native";
-import { GestureHandlerRootView } from "react-native-gesture-handler";
-import { SafeAreaProvider } from "react-native-safe-area-context";
 import { SearchVisitProvider } from "../forms/search-visit";
 import { useSearchOptions } from "../api/use-search-options";
-import { AccountFeedbackProvider } from "@/features/accounts/test-support/account-feedback-provider";
 import {
-  QueryClientProvider,
   focusManager,
   onlineManager,
+  type QueryClient,
 } from "@tanstack/react-query";
 import {
   cleanup,
@@ -33,45 +24,26 @@ import {
 } from "@testing-library/react-native";
 import { SearchScreen } from "../screens/search-screen";
 import { createDiscoveryContext } from "../api/discovery-context";
+import {
+  clubResults,
+  firstId,
+  poolResults,
+  season,
+  secondId,
+} from "../test-support/search-data";
+import { SearchProviders } from "../test-support/search-providers";
 import { createQueryClient } from "@/shared/query/query-client";
-import { ThemeProvider } from "@/shared/theme/theme-provider";
-import { AccountSessionProvider } from "@/features/accounts/session/account-session-provider";
 import {
   mockAuth0,
   credentialsFor,
 } from "@/features/accounts/test-support/native-auth0";
 import { initializeV2Installation } from "@/features/onboarding/initialize-v2-installation";
-import {
-  ApplicationAccessProvider,
-  useApplicationAccess,
-} from "@/features/access/queries/use-application-access";
-import {
-  AccessAdmissionProvider,
-  useAccessAdmission,
-} from "@/features/access/queries/use-access-admission";
+import { useApplicationAccess } from "@/features/access/queries/use-application-access";
+import { useAccessAdmission } from "@/features/access/queries/use-access-admission";
 import { accountResponse } from "@/features/accounts/test-support/account-response";
 import { applicationAccessResponse } from "@/shared/api/test-support/application-access";
 
-jest.mock("@sentry/react-native", () => ({ captureException: jest.fn() }));
-jest.mock("@react-native-async-storage/async-storage", () =>
-  jest.requireActual(
-    "@react-native-async-storage/async-storage/jest/async-storage-mock",
-  ),
-);
-jest.mock("react-native-purchases", () => ({
-  __esModule: true,
-  default: jest.requireActual("@/features/pro/test-support/native-purchases")
-    .mockPurchases,
-}));
-jest.mock("@/features/onboarding/initialize-v2-installation", () => ({
-  initializeV2Installation: jest.fn(),
-}));
-jest.mock("react-native-auth0", () => {
-  jest.requireActual("react-native").NativeModules.A0Auth0 = jest.requireActual(
-    "@/features/accounts/test-support/native-auth0",
-  ).mockAuth0;
-  return jest.requireActual("react-native-auth0");
-});
+jest.mock("@/features/onboarding/initialize-v2-installation");
 jest.mock("expo/fetch", () => ({
   fetch: (...args: unknown[]) => mockFetch(...args),
 }));
@@ -80,48 +52,30 @@ jest.mock("expo-router", () => ({
   useIsFocused: () => mockIsFocused(),
   useNavigation: () => ({ isFocused: mockIsFocused }),
 }));
-jest.mock("@/shared/api/binary-image-preview", () => ({
-  ...jest.requireActual("@/shared/api/binary-image-preview"),
-  binaryImagePreview: jest
-    .fn()
-    .mockResolvedValue("data:image/png;base64,c3ludGhldGlj"),
-}));
 
 const mockFetch = jest.fn();
 const mockIsFocused = jest.fn(() => true);
 const environment = { ...process.env };
-const firstId = "00000000-0000-4000-8000-000000000001";
-const secondId = "00000000-0000-4000-8000-000000000002";
-const season = { id: firstId, label: "2026/2027", startYear: 2026 };
 let client: QueryClient;
-let publicClient = createQueryClient();
+let publicClient: QueryClient;
 
 /** Controls HTTP only; generation, response validation, Query, session and admission stay real. */
-function publicReads(url: string): Promise<Response> {
+async function publicReads(url: string): Promise<Response> {
   const { pathname: path, searchParams } = new URL(url);
   if (path.endsWith("/application-access")) {
-    return Promise.resolve(Response.json(applicationAccessResponse()));
+    return Response.json(applicationAccessResponse());
   }
   if (path.endsWith("/sporting-search-options")) {
-    return Promise.resolve(
-      Response.json({
-        resourceType: searchParams.get("resourceType"),
-        seasons: [season],
-        divisions: [],
-        formats: ["6x6", "4x4", "2x2"],
-        genders: ["female", "male", "mixed"],
-      }),
-    );
+    return Response.json({
+      resourceType: searchParams.get("resourceType"),
+      seasons: [season],
+      divisions: [],
+      formats: ["6x6", "4x4", "2x2"],
+      genders: ["female", "male", "mixed"],
+    });
   }
   if (path.endsWith("/clubs")) {
-    return Promise.resolve(
-      Response.json({
-        clubs: [
-          { club: { id: firstId, name: "Volley" }, city: "Lyon" },
-          { club: { id: secondId, name: "Volley" }, city: "Niort" },
-        ],
-      }),
-    );
+    return Response.json(clubResults);
   }
   if (path.endsWith("/teams")) {
     const name =
@@ -129,49 +83,21 @@ function publicReads(url: string): Promise<Response> {
         ? "Nouvelle équipe"
         : "Volley professionnel";
 
-    return Promise.resolve(
-      Response.json({
-        teams: [
-          {
-            team: { id: firstId, name },
-            season,
-            classification: { format: "6x6", gender: "female" },
-            professional: true,
-          },
-        ],
-      }),
-    );
+    return Response.json({
+      teams: [
+        {
+          team: { id: firstId, name },
+          season,
+          classification: { format: "6x6", gender: "female" },
+          professional: true,
+        },
+      ],
+    });
   }
   if (path.endsWith("/pools")) {
-    return Promise.resolve(
-      Response.json({
-        pools: [
-          {
-            pool: { id: firstId, name: "Poule A" },
-            season,
-            classification: {},
-            competitionName: "Championnat public",
-            phaseName: "Phase finale",
-          },
-        ],
-      }),
-    );
+    return Response.json(poolResults);
   }
   throw new Error(`Unexpected controlled request ${path}`);
-}
-
-/** Retrieves the real private lifetime client; failure scenarios explicitly disable read retries. */
-function PrivateQueries({ children }: Readonly<QueryFixtureProps>) {
-  const current = useQueryClient();
-  // Configure this fresh real client before descendant public observers start their first request.
-  useQueryFixtureState(() => {
-    current.setQueryDefaults([], { retry: false });
-    return true;
-  });
-  useLayoutEffect(() => {
-    client = current;
-  }, [current]);
-  return children;
 }
 
 beforeEach(() => {
@@ -207,32 +133,16 @@ function SearchOwners({
   enabled = true,
 }: Readonly<PropsWithChildren<{ enabled?: boolean }>>) {
   return (
-    <GestureHandlerRootView>
-      <SafeAreaProvider
-        initialMetrics={{
-          frame: { x: 0, y: 0, width: 390, height: 844 },
-          insets: { top: 0, right: 0, bottom: 0, left: 0 },
-        }}
-      >
-        <QueryClientProvider client={publicClient}>
-          <ThemeProvider>
-            <ApplicationAccessProvider>
-              <AccountSessionProvider>
-                <PrivateQueries>
-                  <AccountFeedbackProvider>
-                    <AdvertisingProviders>
-                      <SearchVisitProvider enter={enabled}>
-                        {children}
-                      </SearchVisitProvider>
-                    </AdvertisingProviders>
-                  </AccountFeedbackProvider>
-                </PrivateQueries>
-              </AccountSessionProvider>
-            </ApplicationAccessProvider>
-          </ThemeProvider>
-        </QueryClientProvider>
-      </SafeAreaProvider>
-    </GestureHandlerRootView>
+    <SearchProviders
+      publicClient={publicClient}
+      onClient={(current) => {
+        client = current;
+      }}
+    >
+      <AdvertisingProviders>
+        <SearchVisitProvider enter={enabled}>{children}</SearchVisitProvider>
+      </AdvertisingProviders>
+    </SearchProviders>
   );
 }
 
@@ -287,7 +197,7 @@ it("defers public search options until enabled and retains them while paused", a
 it.each(["guest", "unresolved"])(
   "allows all three public tabs for %s without waiting for native account resolution",
   async (access) => {
-    // Given: no RevenueCat dependency is mounted; unresolved native restoration must not block public reads.
+    // Given: unresolved native restoration must not block public reads.
     const restoration = Promise.withResolvers<boolean>();
     if (access === "unresolved") {
       mockAuth0.hasValidCredentials.mockReturnValue(restoration.promise);
@@ -1349,10 +1259,8 @@ it("ends an inactive Clubs retry with its bypass context before ordinary public 
   const { result } = await renderHook(() => useAccessAdmission(), {
     wrapper: ({ children }) => (
       <SearchOwners>
-        <AccessAdmissionProvider>
-          {children}
-          <SearchScreen />
-        </AccessAdmissionProvider>
+        {children}
+        <SearchScreen />
       </SearchOwners>
     ),
   });

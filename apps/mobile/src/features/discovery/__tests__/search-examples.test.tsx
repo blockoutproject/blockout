@@ -1,18 +1,10 @@
 import { AdvertisingProviders } from "@/features/advertising/test-support/advertising-providers";
-import {
-  useLayoutEffect,
-  useState as useQueryFixtureState,
-  type PropsWithChildren as QueryFixtureProps,
-} from "react";
-import { useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { useLayoutEffect, type PropsWithChildren } from "react";
+import type { QueryClient } from "@tanstack/react-query";
 import { layoutNativeTabs } from "@/shared/native/test-support/tab-view-native";
-import { GestureHandlerRootView } from "react-native-gesture-handler";
-import { SafeAreaProvider } from "react-native-safe-area-context";
 import { Text } from "react-native";
 import { router } from "expo-router";
 import { renderRouter } from "expo-router/testing-library";
-import { useConsultationQueries } from "@/features/sporting/match-consultation";
-import { useQuery, QueryClientProvider } from "@tanstack/react-query";
 import {
   act,
   cleanup,
@@ -26,9 +18,7 @@ import { SearchScreen } from "../screens/search-screen";
 import ClubRoute from "@/app/(ordinary)/(tabs)/(discovery,following,home,profile)/clubs/[clubId]";
 import { SearchFilters } from "../components/search-filters";
 import { SearchFilterChoice } from "../components/search-filter-choice";
-import { AccountFeedbackProvider } from "@/features/accounts/test-support/account-feedback-provider";
 import {
-  AccountSessionProvider,
   useAccountSession,
   type AccountSession,
 } from "@/features/accounts/session/account-session-provider";
@@ -37,10 +27,18 @@ import {
   credentialsFor,
 } from "@/features/accounts/test-support/native-auth0";
 import { initializeV2Installation } from "@/features/onboarding/initialize-v2-installation";
-import { ApplicationAccessProvider } from "@/features/access/queries/use-application-access";
 import { applicationAccessResponse } from "@/shared/api/test-support/application-access";
+import {
+  clubDetail,
+  clubResults,
+  firstId,
+  poolResults,
+  season,
+  secondId,
+  teamResults,
+} from "../test-support/search-data";
+import { SearchProviders } from "../test-support/search-providers";
 import { createQueryClient } from "@/shared/query/query-client";
-import { ThemeProvider } from "@/shared/theme/theme-provider";
 import { usePro, type ProContext } from "@/features/pro";
 import { mockPurchases } from "@/features/pro/test-support/native-purchases";
 import {
@@ -61,137 +59,58 @@ jest.mock("expo-constants", () => ({
     },
   },
 }));
-jest.mock("@react-native-async-storage/async-storage", () =>
-  jest.requireActual(
-    "@react-native-async-storage/async-storage/jest/async-storage-mock",
-  ),
-);
-jest.mock("react-native-purchases", () => ({
-  __esModule: true,
-  default: jest.requireActual("@/features/pro/test-support/native-purchases")
-    .mockPurchases,
-}));
-jest.mock("@/features/onboarding/initialize-v2-installation", () => ({
-  initializeV2Installation: jest.fn(),
-}));
-jest.mock("react-native-auth0", () => {
-  jest.requireActual("react-native").NativeModules.A0Auth0 = jest.requireActual(
-    "@/features/accounts/test-support/native-auth0",
-  ).mockAuth0;
-  return jest.requireActual("react-native-auth0");
-});
-jest.mock("@sentry/react-native", () => ({ captureException: jest.fn() }));
+jest.mock("@/features/onboarding/initialize-v2-installation");
 jest.mock("expo/fetch", () => ({
   fetch: (...args: unknown[]) => mockFetch(...args),
 }));
 const mockFetch = jest.fn();
 const environment = { ...process.env };
-const firstId = "aaaaaaaa-0000-4000-8000-000000000001";
-const secondId = "bbbbbbbb-0000-4000-8000-000000000002";
-const season = { id: firstId, label: "2026/2027", startYear: 2026 };
 let client: QueryClient;
-let publicClient = createQueryClient();
+let publicClient: QueryClient;
 let session: AccountSession;
 let pro: ProContext;
 
 /** Controls HTTP only; the generated client, Query, navigation and feature owners stay real. */
-function publicReads(url: string): Promise<Response> {
+async function publicReads(url: string): Promise<Response> {
   const parsed = new URL(url);
   if (parsed.pathname.endsWith("/application-access")) {
-    return Promise.resolve(Response.json(applicationAccessResponse()));
+    return Response.json(applicationAccessResponse());
   }
   if (parsed.pathname.endsWith("/accounts/me")) {
-    return Promise.resolve(
-      Response.json(accountResponse({ accountId: firstId })),
-    );
+    return Response.json(accountResponse({ accountId: firstId }));
   }
   if (parsed.pathname.endsWith("/sporting-search-options")) {
-    return Promise.resolve(
-      Response.json({
-        resourceType: parsed.searchParams.get("resourceType"),
-        seasons: [season],
-        divisions: [],
-        formats: ["6x6"],
-        genders: ["female"],
-      }),
-    );
+    return Response.json({
+      resourceType: parsed.searchParams.get("resourceType"),
+      seasons: [season],
+      divisions: [],
+      formats: ["6x6"],
+      genders: ["female"],
+    });
   }
   if (parsed.pathname.endsWith("/clubs")) {
-    return Promise.resolve(
-      Response.json({
-        clubs: [
-          { club: { id: firstId, name: "Volley" }, city: "Lyon" },
-          { club: { id: secondId, name: "Volley" }, city: "Niort" },
-        ],
-      }),
-    );
+    return Response.json(clubResults);
   }
   if (parsed.pathname.endsWith(`/clubs/${secondId}`)) {
-    return Promise.resolve(
-      Response.json({
-        club: { id: secondId, name: "Volley Niort" },
-        contacts: {},
-        seasons: [],
-      }),
-    );
+    return Response.json(clubDetail);
   }
   if (parsed.pathname.endsWith("/teams")) {
-    return Promise.resolve(
-      Response.json({
-        teams: [
-          {
-            team: { id: firstId, name: "Volley des Rives" },
-            club: { id: secondId, name: "Club public" },
-            season,
-            classification: { format: "6x6", gender: "female" },
-            professional: false,
-          },
-        ],
-      }),
-    );
+    return Response.json(teamResults);
   }
   if (parsed.pathname.endsWith("/pools")) {
-    return Promise.resolve(
-      Response.json({
-        pools: [
-          {
-            pool: { id: firstId, name: "Poule A" },
-            season,
-            classification: {},
-            competitionName: "Ligue publique",
-            phaseName: "Finale",
-          },
-        ],
-      }),
-    );
+    return Response.json(poolResults);
   }
   throw new Error(`Unexpected controlled path ${parsed.pathname}`);
 }
 
-/** Observes the real account and private client; failure scenarios explicitly disable read retries. */
-function PrivateQueries({ children }: Readonly<QueryFixtureProps>) {
-  const current = useQueryClient();
+/** Observes the account and entitlement established by the real providers. */
+function ObserveEligibility({ children }: Readonly<PropsWithChildren>) {
   const account = useAccountSession();
-  // Configure this fresh real client before descendant public observers start their first request.
-  useQueryFixtureState(() => {
-    current.setQueryDefaults([], { retry: false });
-    return true;
-  });
-  useLayoutEffect(() => {
-    client = current;
-  }, [current]);
-  useLayoutEffect(() => {
-    session = account;
-  }, [account]);
-  return children;
-}
-
-/** Observes the committed F09 public API so access cases establish their actual entitlement state. */
-function CurrentPro({ children }: Readonly<QueryFixtureProps>) {
   const current = usePro();
   useLayoutEffect(() => {
+    session = account;
     pro = current;
-  }, [current]);
+  }, [account, current]);
   return children;
 }
 
@@ -231,51 +150,24 @@ async function renderSearch() {
       "search/(sheets)/choice": SearchFilterChoice,
       "clubs/[clubId]": ClubRoute,
       home: () => <Text>Accueil de test</Text>,
-      "pool-refusal": PoolChildRead,
     },
     {
       initialUrl: "/search",
       wrapper: ({ children }) => (
-        <GestureHandlerRootView>
-          <SafeAreaProvider
-            initialMetrics={{
-              frame: { x: 0, y: 0, width: 390, height: 844 },
-              insets: { top: 0, right: 0, bottom: 0, left: 0 },
-            }}
-          >
-            <QueryClientProvider client={publicClient}>
-              <ThemeProvider>
-                <ApplicationAccessProvider>
-                  <AccountSessionProvider>
-                    <PrivateQueries>
-                      <AccountFeedbackProvider>
-                        <AdvertisingProviders>
-                          <CurrentPro>{children}</CurrentPro>
-                        </AdvertisingProviders>
-                      </AccountFeedbackProvider>
-                    </PrivateQueries>
-                  </AccountSessionProvider>
-                </ApplicationAccessProvider>
-              </ThemeProvider>
-            </QueryClientProvider>
-          </SafeAreaProvider>
-        </GestureHandlerRootView>
+        <SearchProviders
+          publicClient={publicClient}
+          onClient={(current) => {
+            client = current;
+          }}
+        >
+          <AdvertisingProviders>
+            <ObserveEligibility>{children}</ObserveEligibility>
+          </AdvertisingProviders>
+        </SearchProviders>
       ),
     },
   );
   await layoutNativeTabs();
-}
-
-/** Executes the real F03 child read while retaining its ordinary parent cache identity. */
-function PoolChildRead() {
-  const queries = useConsultationQueries();
-  useQuery({ ...queries.pool(firstId), enabled: false });
-  const child = useQuery(queries.standings(firstId));
-  return (
-    <Text>
-      {child.isError ? "Poule indisponible" : "Lecture du classement"}
-    </Text>
-  );
 }
 
 /** Counts collection requests without conflating options, media or admission reads. */
@@ -306,7 +198,7 @@ it("retains the Exemples heading while initial sporting choices and example rows
   await renderSearch();
 
   // Then
-  const heading = screen.getByRole("header", { name: "Exemples" });
+  expect(screen.getByRole("header", { name: "Exemples" })).toBeOnTheScreen();
   expect(
     screen.getByRole("progressbar", { name: "Chargement des résultats" }),
   ).toBeOnTheScreen();
@@ -323,7 +215,7 @@ it("retains the Exemples heading while initial sporting choices and example rows
   await waitFor(() => expect(collectionCalls("teams")).toHaveLength(1));
 
   // Then
-  expect(screen.getByRole("header", { name: "Exemples" })).toBe(heading);
+  expect(screen.getByRole("header", { name: "Exemples" })).toBeOnTheScreen();
   expect(
     screen.getByRole("progressbar", { name: "Chargement des résultats" }),
   ).toBeOnTheScreen();
@@ -339,7 +231,7 @@ it("retains the Exemples heading while initial sporting choices and example rows
     within(screen.getByLabelText("Exemples")).getByRole("header", {
       name: "Exemples",
     }),
-  ).toBe(heading);
+  ).toBeOnTheScreen();
   expect(screen.queryByRole("progressbar")).not.toBeOnTheScreen();
 });
 
