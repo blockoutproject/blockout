@@ -192,7 +192,6 @@ class AdministrationSettingsWebMvcTest {
     MaintenanceSettings current =
         new MaintenanceSettings(true, "Stored", "https://assets.example.invalid/maintenance.png");
     when(store.maintenance()).thenReturn(current);
-    when(store.saveMaintenance(any())).thenAnswer(call -> call.getArgument(0));
 
     // When
     mvc.perform(
@@ -205,6 +204,7 @@ class AdministrationSettingsWebMvcTest {
         .andExpect(jsonPath("$.message").value("Stored"))
         .andExpect(jsonPath("$.active").value(true))
         .andExpect(jsonPath("$.imageUrl").isEmpty());
+    verify(store).saveMaintenance(new MaintenanceSettings(true, "Stored", null));
   }
 
   @Test
@@ -219,7 +219,6 @@ class AdministrationSettingsWebMvcTest {
                 new ApplicationVersionSettings.Platform("2.0.0", storeUrl),
                 new ApplicationVersionSettings.Platform(null, null),
                 "Stored"));
-    when(store.saveVersions(any())).thenAnswer(call -> call.getArgument(0));
 
     // When
     mvc.perform(
@@ -232,6 +231,12 @@ class AdministrationSettingsWebMvcTest {
         .andExpect(jsonPath("$.ios.minimumVersion").value("2.0.0"))
         .andExpect(jsonPath("$.ios.storeUrl").value(storeUrl))
         .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.nullValue()));
+    verify(store)
+        .saveVersions(
+            new ApplicationVersionSettings(
+                new ApplicationVersionSettings.Platform("2.0.0", storeUrl),
+                new ApplicationVersionSettings.Platform(null, null),
+                null));
   }
 
   @Test
@@ -259,7 +264,6 @@ class AdministrationSettingsWebMvcTest {
     // Given
     when(account.id()).thenReturn(ID);
     when(store.maintenance()).thenReturn(new MaintenanceSettings(false, "Stored", null));
-    when(store.saveMaintenance(any())).thenAnswer(call -> call.getArgument(0));
 
     // When
     mvc.perform(
@@ -271,6 +275,7 @@ class AdministrationSettingsWebMvcTest {
         .andExpect(status().isOk())
         .andExpect(jsonPath("$.active").value(true))
         .andExpect(jsonPath("$.message").value("Stored"));
+    verify(store).saveMaintenance(new MaintenanceSettings(true, "Stored", null));
   }
 
   @Test

@@ -91,10 +91,10 @@ public class UpdateAccessSettings {
     } catch (IllegalArgumentException invalid) {
       throw new InvalidAccessSettingsException();
     }
-    if (current.equals(result)) {
-      return current;
+    if (!current.equals(result)) {
+      store.saveVersions(result);
     }
-    return store.saveVersions(result);
+    return result;
   }
 
   /**
@@ -105,10 +105,10 @@ public class UpdateAccessSettings {
    * @return unchanged state for a no-op, otherwise the accepted state
    */
   private MaintenanceSettings save(MaintenanceSettings current, MaintenanceSettings result) {
-    if (current.equals(result)) {
-      return current;
+    if (!current.equals(result)) {
+      store.saveMaintenance(result);
     }
-    return store.saveMaintenance(result);
+    return result;
   }
 
   /**

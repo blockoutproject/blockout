@@ -13,21 +13,11 @@ public interface AccessSettingsStore {
   /** Returns complete stored versions, failing unavailable for a missing or invalid row. */
   ApplicationVersionSettings versions();
 
-  /**
-   * Applies changed content/activation and returns the accepted state.
-   *
-   * @param settings complete validated result
-   * @return accepted group
-   */
-  MaintenanceSettings saveMaintenance(MaintenanceSettings settings);
+  /** Applies a validated maintenance change in the caller's transaction. */
+  void saveMaintenance(MaintenanceSettings settings);
 
-  /**
-   * Applies the complete valid versions result and returns the accepted group.
-   *
-   * @param settings complete validated result
-   * @return accepted versions group
-   */
-  ApplicationVersionSettings saveVersions(ApplicationVersionSettings settings);
+  /** Applies both validated platforms together in the caller's transaction. */
+  void saveVersions(ApplicationVersionSettings settings);
 
   /**
    * Reads both fixed rows with one SQL statement snapshot; missing/invalid data stays unavailable.
