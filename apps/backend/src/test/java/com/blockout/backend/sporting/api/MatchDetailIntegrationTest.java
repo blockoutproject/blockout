@@ -1,6 +1,7 @@
 package com.blockout.backend.sporting.api;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.contains;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -12,6 +13,8 @@ import com.blockout.backend.collection.application.service.AdmitCollectionCycle;
 import com.blockout.backend.collection.application.service.RegisterCollectorRuntime;
 import com.blockout.backend.generated.ingestion.model.CollectionProviderEnum;
 import com.blockout.backend.generated.ingestion.model.MatchFactsInternalRequest;
+import com.blockout.backend.generated.ingestion.model.MatchResultInternalRequest;
+import com.blockout.backend.generated.ingestion.model.ResultStateEnum;
 import com.blockout.backend.sporting.application.model.CalendarObservation;
 import com.blockout.backend.sporting.application.model.MatchObservation;
 import com.blockout.backend.sporting.application.model.ObservationOutcome;
@@ -40,6 +43,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
 /** Exercises accepted schedules through the generated anonymous GET and migrated PostgreSQL. */
@@ -90,6 +94,44 @@ class MatchDetailIntegrationTest {
         .andExpect(jsonPath("$.match.result").doesNotHaveJsonPath())
         .andExpect(jsonPath("$.streamUrl").doesNotHaveJsonPath())
         .andExpect(jsonPath("$.streamContributionId").doesNotHaveJsonPath());
+  }
+
+  @ParameterizedTest(name = "{0}, {1}")
+  @CsvSource({
+    "FFVB, UNCONFIRMED, final, true",
+    "LNV, UNCONFIRMED, unconfirmed, false",
+    "LNV, FINAL, final, false"
+  })
+  @DisplayName("Only FFVB awards set points for an administrative verdict without published points")
+  void readsAdministrativeResult(
+      CollectionProviderEnum provider, ResultStateEnum submitted, String state, boolean awarded)
+      throws Exception {
+    // Given
+    Scope scope = admit(provider);
+    MatchResultInternalRequest score =
+        new MatchResultInternalRequest(submitted).specialLabel("3/F");
+    UUID matchId = acceptMatch(scope, provider, new MatchFactsInternalRequest().result(score));
+
+    // When
+    ResultActions detail = mvc.perform(get("/matches/{id}", matchId));
+
+    // Then
+    detail
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.match.result.state").value(state))
+        .andExpect(jsonPath("$.match.result.specialLabel").value("3/F"));
+    if (awarded) {
+      detail
+          .andExpect(jsonPath("$.sets.observedAt").value(OBSERVED.toString()))
+          .andExpect(jsonPath("$.sets.items[*].home").value(contains(25, 25, 25)))
+          .andExpect(jsonPath("$.sets.items[*].away").value(contains(0, 0, 0)));
+    } else {
+      detail.andExpect(jsonPath("$.sets").doesNotHaveJsonPath());
+    }
+    assertThat(
+            sql.queryForObject(
+                "SELECT COUNT(*) FROM sporting_match_set WHERE match_id = ?", Long.class, matchId))
+        .isZero();
   }
 
   @Test
