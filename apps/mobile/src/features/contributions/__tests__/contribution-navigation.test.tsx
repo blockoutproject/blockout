@@ -1,9 +1,4 @@
-import {
-  useLayoutEffect,
-  useState,
-  type PropsWithChildren,
-  type ComponentType,
-} from "react";
+import { useLayoutEffect, useState, type PropsWithChildren } from "react";
 import {
   act,
   cleanup,
@@ -39,33 +34,7 @@ import { prepareProNativeIO } from "@/features/pro/test-support/pro-harness";
 import SignInInvitationRoute from "@/app/(ordinary)/sign-in-invitation";
 import { AccessAdmissionProvider } from "@/features/access/queries/use-access-admission";
 
-jest.mock("@sentry/react-native", () => ({
-  init: jest.fn(),
-  captureException: jest.fn(),
-  wrap: (component: ComponentType) => component,
-}));
-jest.mock("@react-native-async-storage/async-storage", () =>
-  jest.requireActual(
-    "@react-native-async-storage/async-storage/jest/async-storage-mock",
-  ),
-);
-jest.mock("react-native-purchases", () => ({
-  __esModule: true,
-  default: jest.requireActual("@/features/pro/test-support/native-purchases")
-    .mockPurchases,
-}));
-jest.mock("react-native-keyboard-controller", () =>
-  jest.requireActual("react-native-keyboard-controller/jest"),
-);
-jest.mock("@/features/onboarding/initialize-v2-installation", () => ({
-  initializeV2Installation: jest.fn(),
-}));
-jest.mock("react-native-auth0", () => {
-  jest.requireActual("react-native").NativeModules.A0Auth0 = jest.requireActual(
-    "@/features/accounts/test-support/native-auth0",
-  ).mockAuth0;
-  return jest.requireActual("react-native-auth0");
-});
+jest.mock("@/features/onboarding/initialize-v2-installation");
 jest.mock("expo/fetch", () => ({
   fetch: (url: RequestInfo | URL, init?: RequestInit) => mockFetch(url, init),
 }));
@@ -75,7 +44,7 @@ const mockFetch = jest.fn<
 >();
 let match: ReturnType<typeof matchDetail>;
 const previous = { ...process.env };
-let client = createQueryClient();
+let client: ReturnType<typeof createQueryClient>;
 let privateClient: ReturnType<typeof createQueryClient>;
 beforeEach(() => {
   match = matchDetail();
@@ -96,38 +65,41 @@ beforeEach(() => {
     .mockResolvedValue(credentialsFor("auth0|synthetic"));
   mockAuth0.saveCredentials.mockReset().mockResolvedValue();
   jest.spyOn(Alert, "alert").mockImplementation(() => {});
-  mockFetch.mockReset().mockImplementation(async (url, init) => {
-    const path = new URL(String(url)).pathname;
-    if (path.endsWith("/application-access")) {
-      return Response.json(applicationAccessResponse());
-    }
-    if (path.endsWith("/me")) {
-      return Response.json(accountResponse());
-    }
-    if (path === "/accounts" && init?.method === "POST") {
-      return Response.json(accountResponse(), { status: 201 });
-    }
-    if (path.includes("/stream-contributions")) {
-      return Response.json(
-        init?.method === "POST"
-          ? {
-              revision: "next",
-              contribution: {
-                id: "00000000-0000-4000-8000-000000000003",
-                url: "https://youtu.be/example",
-                platform: "youtube",
-                state: "active",
-                submittedAt: "2026-10-28T10:00:00Z",
-                canWithdraw: true,
-              },
-            }
-          : ownContributions(),
-        { status: init?.method === "POST" ? 201 : 200 },
-      );
-    }
-    return Response.json(match);
-  });
+  mockFetch.mockReset().mockImplementation(respond);
 });
+
+async function respond(url: RequestInfo | URL, init?: RequestInit) {
+  const path = new URL(String(url)).pathname;
+  if (path.endsWith("/application-access")) {
+    return Response.json(applicationAccessResponse());
+  }
+  if (path.endsWith("/me")) {
+    return Response.json(accountResponse());
+  }
+  if (path === "/accounts" && init?.method === "POST") {
+    return Response.json(accountResponse(), { status: 201 });
+  }
+  if (path.includes("/stream-contributions")) {
+    return Response.json(
+      init?.method === "POST"
+        ? {
+            revision: "next",
+            contribution: {
+              id: "00000000-0000-4000-8000-000000000003",
+              url: "https://youtu.be/example",
+              platform: "youtube",
+              state: "active",
+              submittedAt: "2026-10-28T10:00:00Z",
+              canWithdraw: true,
+            },
+          }
+        : ownContributions(),
+      { status: init?.method === "POST" ? 201 : 200 },
+    );
+  }
+  return Response.json(match);
+}
+
 afterEach(async () => {
   await act(async () => {
     await privateClient.cancelQueries();
@@ -182,10 +154,6 @@ it.each([
       proSessionModule.createProSession(),
     );
     prepareProNativeIO();
-    const boundary = mockFetch.getMockImplementation();
-    if (!boundary) {
-      throw new Error("Missing test HTTP boundary");
-    }
     const versionId = "00000000-0000-4000-8000-000000000004";
     mockFetch.mockImplementation((url, init) => {
       const path = new URL(String(url)).pathname;
@@ -236,7 +204,7 @@ it.each([
           ),
         );
       }
-      return boundary(url, init);
+      return respond(url, init);
     });
     const user = userEvent.setup();
     await renderRouter(
@@ -386,14 +354,10 @@ it.each([
 it("lets the active match keep navigation when a dismissed invitation settles", async () => {
   // Given
   const response = Promise.withResolvers<Response>();
-  const peer = mockFetch.getMockImplementation();
-  if (!peer) {
-    throw new Error("Missing controlled HTTP boundary");
-  }
   mockFetch.mockImplementation((url, init) =>
     init?.method === "POST" && new URL(String(url)).pathname === "/accounts"
       ? response.promise
-      : peer(url, init),
+      : respond(url, init),
   );
   const user = userEvent.setup();
   await openGuestMatch();
@@ -438,10 +402,6 @@ it("keeps history revoked when a refused match opens it before technical mount r
     proSessionModule.createProSession(),
   );
   prepareProNativeIO();
-  const boundary = mockFetch.getMockImplementation();
-  if (!boundary) {
-    throw new Error("Missing test HTTP boundary");
-  }
   let phase: "authorized" | "refused" | "unavailable" = "authorized";
   let ownReads = 0;
   mockFetch.mockImplementation(async (url, init) => {
@@ -471,7 +431,7 @@ it("keeps history revoked when a refused match opens it before technical mount r
         }),
       );
     }
-    return boundary(url, init);
+    return respond(url, init);
   });
   const user = userEvent.setup();
   await renderRouter(
@@ -642,12 +602,8 @@ it("keeps a new visit's draft when an older detached submission completes", asyn
   // Given
   const user = userEvent.setup();
   const response = Promise.withResolvers<Response>();
-  const peer = mockFetch.getMockImplementation();
-  if (!peer) {
-    throw new Error("Synthetic HTTP is required");
-  }
   mockFetch.mockImplementation((url, init) =>
-    init?.method === "POST" ? response.promise : peer(url, init),
+    init?.method === "POST" ? response.promise : respond(url, init),
   );
   await renderRouter(
     {
@@ -732,15 +688,11 @@ it("keeps a new visit's draft when an older detached submission completes", asyn
 it("keeps the active screen when a retained contribution form receives a publication acknowledgement", async () => {
   // Given: the real form stays mounted while its publication response is pending.
   const response = Promise.withResolvers<void>();
-  const peer = mockFetch.getMockImplementation();
-  if (!peer) {
-    throw new Error("Synthetic HTTP is required");
-  }
   mockFetch.mockImplementation(async (url, init) => {
     if (init?.method === "POST") {
       await response.promise;
     }
-    return peer(url, init);
+    return respond(url, init);
   });
   await renderRouter(
     {
@@ -789,10 +741,6 @@ it("confirms a pending replacement on the match even when its owner read fails",
     proSessionModule.createProSession(),
   );
   prepareProNativeIO();
-  const boundary = mockFetch.getMockImplementation();
-  if (!boundary) {
-    throw new Error("Missing test HTTP boundary");
-  }
   let acknowledged = false;
   let failOwnerRead = true;
   let submissions = 0;
@@ -842,7 +790,7 @@ it("confirms a pending replacement on the match even when its owner read fails",
         }),
       );
     }
-    return boundary(url, init);
+    return respond(url, init);
   });
   const user = userEvent.setup();
   await renderRouter(
@@ -930,10 +878,6 @@ it("returns to the exact match and confirms withdrawal of the active link", asyn
     proSessionModule.createProSession(),
   );
   prepareProNativeIO();
-  const boundary = mockFetch.getMockImplementation();
-  if (!boundary) {
-    throw new Error("Missing test HTTP boundary");
-  }
   const active = {
     id: "00000000-0000-4000-8000-000000000004",
     url: "https://youtu.be/public",
@@ -974,7 +918,7 @@ it("returns to the exact match and confirms withdrawal of the active link", asyn
         }),
       );
     }
-    return boundary(url, init);
+    return respond(url, init);
   });
   const user = userEvent.setup();
   await renderRouter(

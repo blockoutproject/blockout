@@ -1,10 +1,6 @@
 import * as Sentry from "@sentry/react-native";
 import { createStreamContribution } from "../../../../.generated/mobile";
 
-jest.mock("@sentry/react-native", () => ({
-  init: jest.fn(),
-  captureException: jest.fn(),
-}));
 jest.mock("expo/fetch", () => ({
   fetch: (url: RequestInfo | URL, init?: RequestInit) => mockFetch(url, init),
 }));
@@ -17,7 +13,6 @@ const privateContent =
   "https://youtu.be/private?token=synthetic-secret private-reason auth0|private provider-payload";
 beforeEach(() => {
   process.env.EXPO_PUBLIC_API_URL = "https://api.example.invalid";
-  jest.clearAllMocks();
 });
 afterEach(() => {
   process.env = { ...previous };

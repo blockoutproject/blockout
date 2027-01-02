@@ -28,15 +28,7 @@ import {
   seasonId,
 } from "../test-support/collection-peer";
 
-jest.mock("@/features/onboarding/initialize-v2-installation", () => ({
-  initializeV2Installation: jest.fn(),
-}));
-jest.mock("react-native-auth0", () => {
-  jest.requireActual("react-native").NativeModules.A0Auth0 = jest.requireActual(
-    "@/features/accounts/test-support/native-auth0",
-  ).mockAuth0;
-  return jest.requireActual("react-native-auth0");
-});
+jest.mock("@/features/onboarding/initialize-v2-installation");
 jest.mock("expo-router", () => ({
   ...jest.requireActual("expo-router"),
   useNavigation: () => ({ isFocused: () => mockIsFocused() }),
@@ -82,7 +74,6 @@ beforeEach(() => {
   client = createQueryClient();
   mockFetch.mockReset().mockImplementation(peer.reads);
   mockIsFocused.mockReset().mockReturnValue(true);
-  jest.clearAllMocks();
   Object.assign(process.env, {
     EXPO_PUBLIC_AUTH0_DOMAIN: "identity.example.invalid",
     EXPO_PUBLIC_AUTH0_CLIENT_ID: "mobile-test",

@@ -24,6 +24,7 @@ import {
   type OwnStreamContributionResponse,
   UpdateOwnStreamContributionRequest,
 } from "../../../../.generated/schemas/index.zod";
+import { nativeAlertAction } from "@/shared/native/test-support/native-alert";
 import { createQueryClient } from "@/shared/query/query-client";
 import { ThemeProvider } from "@/shared/theme/theme-provider";
 import { ApplicationAccessProvider } from "@/features/access/queries/use-application-access";
@@ -44,18 +45,7 @@ import { OwnContributionsScreen } from "../screens/own-contributions-screen";
 import { ownContributions } from "../test-support/contribution-data";
 import { matchDetail } from "@/features/sporting/test-support/consultation-data";
 
-jest.mock("react-native-keyboard-controller", () =>
-  jest.requireActual("react-native-keyboard-controller/jest"),
-);
-jest.mock("@/features/onboarding/initialize-v2-installation", () => ({
-  initializeV2Installation: jest.fn(),
-}));
-jest.mock("react-native-auth0", () => {
-  jest.requireActual("react-native").NativeModules.A0Auth0 = jest.requireActual(
-    "@/features/accounts/test-support/native-auth0",
-  ).mockAuth0;
-  return jest.requireActual("react-native-auth0");
-});
+jest.mock("@/features/onboarding/initialize-v2-installation");
 jest.mock("expo-router", () => ({
   ...jest.requireActual("expo-router"),
   useNavigation: () => ({ isFocused: () => mockFocused }),
@@ -95,14 +85,13 @@ const mockFetch = jest.fn<
 >();
 const previous = { ...process.env };
 const match = matchDetail();
-let client = createQueryClient();
+let client: ReturnType<typeof createQueryClient>;
 let privateClient: ReturnType<typeof createQueryClient>;
-let context = ownContributions();
+let context: ReturnType<typeof ownContributions>;
 let rows: OwnStreamContributionResponse[] = [];
 let pages: number[] = [];
 let patches: { id: string; body: UpdateOwnStreamContributionRequest }[] = [];
 let failRead = false;
-let alert: jest.SpyInstance;
 
 /** Historical versions come from moderator creation, not more than three ordinary submissions. */
 function version(
@@ -163,7 +152,7 @@ beforeEach(() => {
   pages = [];
   patches = [];
   failRead = false;
-  alert = jest.spyOn(Alert, "alert").mockImplementation(() => undefined);
+  jest.spyOn(Alert, "alert").mockImplementation(() => undefined);
   mockPush.mockReset();
   mockDismissTo.mockReset();
   Object.assign(process.env, {
@@ -177,36 +166,39 @@ beforeEach(() => {
     .mockReset()
     .mockResolvedValue(credentialsFor("auth0|synthetic"));
   mockAuth0.clearCredentials.mockReset().mockResolvedValue();
-  mockFetch.mockReset().mockImplementation(async (url, init) => {
-    const parsed = new URL(String(url));
-    if (parsed.pathname.endsWith("/application-access")) {
-      return Response.json(applicationAccessResponse());
-    }
-    if (parsed.pathname.endsWith("/me")) {
-      return Response.json(accountResponse());
-    }
-    if (parsed.pathname.includes("/stream-contributions")) {
-      if (init?.method === "PATCH") {
-        return withdrawResponse(parsed, init);
-      }
-      if (failRead) {
-        throw new TypeError("Controlled read failure");
-      }
-      const page = Number(parsed.searchParams.get("page") ?? 0);
-      pages.push(page);
-      return Response.json({
-        ...context,
-        proposalCount: rows.length,
-        activeContribution: Object.hasOwn(context, "activeContribution")
-          ? context.activeContribution
-          : rows.find((item) => item.state === "active"),
-        items: rows.slice(page * 20, (page + 1) * 20),
-        ...(rows.length > (page + 1) * 20 ? { nextPage: page + 1 } : {}),
-      });
-    }
-    return Response.json(match);
-  });
+  mockFetch.mockReset().mockImplementation(respond);
 });
+
+async function respond(url: RequestInfo | URL, init?: RequestInit) {
+  const parsed = new URL(String(url));
+  if (parsed.pathname.endsWith("/application-access")) {
+    return Response.json(applicationAccessResponse());
+  }
+  if (parsed.pathname.endsWith("/me")) {
+    return Response.json(accountResponse());
+  }
+  if (parsed.pathname.includes("/stream-contributions")) {
+    if (init?.method === "PATCH") {
+      return withdrawResponse(parsed, init);
+    }
+    if (failRead) {
+      throw new TypeError("Controlled read failure");
+    }
+    const page = Number(parsed.searchParams.get("page") ?? 0);
+    pages.push(page);
+    return Response.json({
+      ...context,
+      proposalCount: rows.length,
+      activeContribution: Object.hasOwn(context, "activeContribution")
+        ? context.activeContribution
+        : rows.find((item) => item.state === "active"),
+      items: rows.slice(page * 20, (page + 1) * 20),
+      ...(rows.length > (page + 1) * 20 ? { nextPage: page + 1 } : {}),
+    });
+  }
+  return Response.json(match);
+}
+
 afterEach(async () => {
   await waitFor(() => expect(privateClient.isFetching()).toBe(0));
   await act(async () => {
@@ -405,14 +397,10 @@ it.each([false, true])(
 it("replaces proposals with loading or read recovery until the first successful read", async () => {
   // Given
   const response = Promise.withResolvers<Response>();
-  const boundary = mockFetch.getMockImplementation();
-  if (!boundary) {
-    throw new Error("Missing test HTTP boundary");
-  }
   mockFetch.mockImplementation((url, init) =>
     String(url).includes("/stream-contributions")
       ? response.promise
-      : boundary(url, init),
+      : respond(url, init),
   );
 
   // When
@@ -442,7 +430,7 @@ it("replaces proposals with loading or read recovery until the first successful 
   expect(screen.queryByText("Mes propositions (0)")).not.toBeOnTheScreen();
 
   // When
-  mockFetch.mockImplementation(boundary);
+  mockFetch.mockImplementation(respond);
   const user = userEvent.setup();
   await user.press(screen.getByRole("button", { name: "Réessayer" }));
 
@@ -462,27 +450,21 @@ it("withdraws only the active version when publication is unavailable and leaves
     },
   };
   const reply = Promise.withResolvers<void>();
-  const ordinary = mockFetch.getMockImplementation();
-  if (!ordinary) {
-    throw new Error("Missing controlled HTTP boundary");
-  }
   mockFetch.mockImplementation(async (url, init) => {
     if (init?.method === "PATCH") {
       await reply.promise;
     }
-    return ordinary(url, init);
+    return respond(url, init);
   });
   const user = userEvent.setup();
   await mount();
 
   // When
   await user.press(await screen.findByRole("button", { name: "Retirer" }));
-  await act(async () => {
-    alert.mock.calls
-      .at(-1)?.[2]
-      ?.find((button: { style?: string }) => button.style === "destructive")
-      ?.onPress?.();
-  });
+  expect(jest.mocked(Alert.alert).mock.lastCall?.[2]).toContainEqual(
+    expect.objectContaining({ text: "Retirer le lien", style: "destructive" }),
+  );
+  await act(nativeAlertAction("Retirer le lien"));
 
   // Then: the same withdrawal shows progress until the write settles.
   try {
@@ -619,12 +601,7 @@ it("retains the private previous read after accepted withdrawal when its refresh
   failRead = true;
 
   // When
-  await act(async () => {
-    alert.mock.calls
-      .at(-1)?.[2]
-      ?.find((button: { style?: string }) => button.style === "destructive")
-      ?.onPress?.();
-  });
+  await act(nativeAlertAction("Retirer le lien"));
   await waitFor(() => expect(privateClient.isFetching()).toBe(0));
 
   // Then: no second write is attempted, and the still-private history stays a previous server read.
@@ -649,15 +626,11 @@ it("does not dispatch an old confirmation after the original session changes", a
   const user = userEvent.setup();
   await mount();
   await user.press(await screen.findByRole("button", { name: "Retirer" }));
+  const confirm = nativeAlertAction("Retirer le lien");
 
   // When
   await user.press(screen.getByRole("button", { name: "Quitter la session" }));
-  await act(async () => {
-    alert.mock.calls
-      .at(-1)?.[2]
-      ?.find((button: { style?: string }) => button.style === "destructive")
-      ?.onPress?.();
-  });
+  await act(confirm);
 
   // Then
   expect(patches).toHaveLength(0);
@@ -665,10 +638,6 @@ it("does not dispatch an old confirmation after the original session changes", a
 
 it("refreshes after conflict without transferring the old confirmation to a new version", async () => {
   // Given
-  const boundary = mockFetch.getMockImplementation();
-  if (!boundary) {
-    throw new Error("Missing test HTTP boundary");
-  }
   mockFetch.mockImplementation(async (url, init) => {
     if (init?.method === "PATCH") {
       const body = UpdateOwnStreamContributionRequest.parse(
@@ -693,19 +662,14 @@ it("refreshes after conflict without transferring the old confirmation to a new 
         },
       );
     }
-    return boundary(url, init);
+    return respond(url, init);
   });
   const user = userEvent.setup();
   await mount();
   await user.press(await screen.findByRole("button", { name: "Retirer" }));
 
   // When
-  await act(async () => {
-    alert.mock.calls
-      .at(-1)?.[2]
-      ?.find((button: { style?: string }) => button.style === "destructive")
-      ?.onPress?.();
-  });
+  await act(nativeAlertAction("Retirer le lien"));
 
   // Then
   expect(
@@ -726,39 +690,23 @@ it("refreshes after conflict without transferring the old confirmation to a new 
 
 it("excludes duplicate confirmations and the other owner action while one PATCH is pending", async () => {
   // Given
-  const boundary = mockFetch.getMockImplementation();
-  if (!boundary) {
-    throw new Error("Missing test HTTP boundary");
-  }
-  let release: (() => void) | undefined;
-  const delayed = new Promise<void>((resolve) => {
-    release = resolve;
-  });
+  const reply = Promise.withResolvers<void>();
   let attempts = 0;
   mockFetch.mockImplementation(async (url, init) => {
     if (init?.method === "PATCH") {
       attempts++;
-      await delayed;
+      await reply.promise;
     }
-    return boundary(url, init);
+    return respond(url, init);
   });
   const user = userEvent.setup();
   await mount();
   await user.press(await screen.findByRole("button", { name: "Retirer" }));
+  const confirm = nativeAlertAction("Retirer le lien");
 
   // When
-  await act(async () => {
-    alert.mock.calls
-      .at(-1)?.[2]
-      ?.find((button: { style?: string }) => button.style === "destructive")
-      ?.onPress?.();
-  });
-  await act(async () => {
-    alert.mock.calls
-      .at(-1)?.[2]
-      ?.find((button: { style?: string }) => button.style === "destructive")
-      ?.onPress?.();
-  });
+  await act(confirm);
+  await act(confirm);
 
   // Then
   expect(attempts).toBe(1);
@@ -767,18 +715,12 @@ it("excludes duplicate confirmations and the other owner action while one PATCH 
       screen.getByRole("button", { name: "Remplacer le lien" }),
     ).toBeDisabled(),
   );
-  await act(async () => {
-    release?.();
-  });
+  await act(async () => reply.resolve());
   expect(await screen.findByText("Lien retiré")).toBeOnTheScreen();
 });
 
 it("removes private versions after a current read refuses access", async () => {
   // Given
-  const boundary = mockFetch.getMockImplementation();
-  if (!boundary) {
-    throw new Error("Missing test HTTP boundary");
-  }
   let denied = false;
   const user = userEvent.setup();
   mockFetch.mockImplementation((url, init) =>
@@ -793,7 +735,7 @@ it("removes private versions after a current read refuses access", async () => {
             { status: 404 },
           ),
         )
-      : boundary(url, init),
+      : respond(url, init),
   );
   await mount();
   await screen.findByText("Votre lien public");
@@ -814,10 +756,6 @@ it("retains history after a failed continuation and retries that page only on th
   rows = Array.from({ length: 21 }, (_, index) =>
     version(index + 1, "replaced"),
   );
-  const boundary = mockFetch.getMockImplementation();
-  if (!boundary) {
-    throw new Error("Missing test HTTP boundary");
-  }
   let unavailable = true;
   let continuationAttempts = 0;
   mockFetch.mockImplementation(async (url, init) => {
@@ -827,7 +765,7 @@ it("retains history after a failed continuation and retries that page only on th
         throw new TypeError("Controlled continuation failure");
       }
     }
-    return boundary(url, init);
+    return respond(url, init);
   });
   const user = userEvent.setup();
   await mount();
@@ -885,16 +823,12 @@ it.each(["unfocused", "background"])(
 
 it("refreshes recovered match context together with the private history", async () => {
   // Given
-  const boundary = mockFetch.getMockImplementation();
-  if (!boundary) {
-    throw new Error("Missing test HTTP boundary");
-  }
   let unavailable = true;
   mockFetch.mockImplementation((url, init) => {
     if (String(url).endsWith(`/matches/${match.match.id}`) && unavailable) {
       throw new TypeError("Controlled match read failure");
     }
-    return boundary(url, init);
+    return respond(url, init);
   });
   const user = userEvent.setup();
   await mount();
@@ -916,15 +850,11 @@ it.each(["refresh", "reconcile", "acknowledgement"])(
     rows = Array.from({ length: 21 }, (_, index) =>
       version(index + 1, index === 0 ? "active" : "replaced"),
     );
-    const boundary = mockFetch.getMockImplementation();
-    if (!boundary) {
-      throw new Error("Missing test HTTP boundary");
-    }
     mockFetch.mockImplementation(async (url, init) => {
       if (init?.method === "PATCH" && operation === "reconcile") {
         return Response.json({ status: 409 }, { status: 409 });
       }
-      return boundary(url, init);
+      return respond(url, init);
     });
     const user = userEvent.setup();
     await mount();
@@ -943,12 +873,7 @@ it.each(["refresh", "reconcile", "acknowledgement"])(
       );
     } else {
       await user.press(screen.getByRole("button", { name: "Retirer" }));
-      await act(async () => {
-        alert.mock.calls
-          .at(-1)?.[2]
-          ?.find((button: { style?: string }) => button.style === "destructive")
-          ?.onPress?.();
-      });
+      await act(nativeAlertAction("Retirer le lien"));
     }
     await waitFor(() => expect(privateClient.isFetching()).toBe(0));
     await user.scrollTo(screen.getByLabelText("Liste de mes propositions"), {
@@ -996,10 +921,6 @@ it.each(["account", "Match"] as const)(
     rows = Array.from({ length: 21 }, (_, index) =>
       version(index + 1, index === 0 ? "active" : "replaced"),
     );
-    const boundary = mockFetch.getMockImplementation();
-    if (!boundary) {
-      throw new Error("Missing test HTTP boundary");
-    }
     let unavailable = false;
     mockFetch.mockImplementation((url, init) => {
       const parsed = new URL(String(url));
@@ -1013,7 +934,7 @@ it.each(["account", "Match"] as const)(
           Response.json({ title: "Unavailable", status: 503 }, { status: 503 }),
         );
       }
-      return boundary(url, init);
+      return respond(url, init);
     });
     const user = userEvent.setup();
     await mount();
@@ -1086,7 +1007,7 @@ it.each(["account", "Match"] as const)(
         .every(([, init]) => init?.method === "GET"),
     ).toBe(true);
     expect(patches).toEqual([]);
-    expect(alert).not.toHaveBeenCalled();
+    expect(Alert.alert).not.toHaveBeenCalled();
   },
 );
 
@@ -1094,10 +1015,6 @@ it.each([401, 403, 404])(
   "revokes private history after match GET %i and does not restore it on technical retry failure",
   async (status) => {
     // Given
-    const boundary = mockFetch.getMockImplementation();
-    if (!boundary) {
-      throw new Error("Missing test HTTP boundary");
-    }
     let failure: "none" | "denied" | "technical" = "none";
     mockFetch.mockImplementation((url, init) => {
       if (String(url).endsWith(`/matches/${match.match.id}`)) {
@@ -1108,7 +1025,7 @@ it.each([401, 403, 404])(
           throw new TypeError("Controlled match retry failure");
         }
       }
-      return boundary(url, init);
+      return respond(url, init);
     });
     const user = userEvent.setup();
     await mount();
@@ -1188,10 +1105,6 @@ it.each([
 
 it("recovers a refused match before retrying the withdrawn personal read", async () => {
   // Given
-  const boundary = mockFetch.getMockImplementation();
-  if (!boundary) {
-    throw new Error("Missing test HTTP boundary");
-  }
   let denied = false;
   let pendingMatch: Promise<void> | undefined;
   mockFetch.mockImplementation(async (url, init) => {
@@ -1201,7 +1114,7 @@ it("recovers a refused match before retrying the withdrawn personal read", async
       }
       await pendingMatch;
     }
-    return boundary(url, init);
+    return respond(url, init);
   });
   const user = userEvent.setup();
   await mount();
@@ -1237,15 +1150,11 @@ it("retains the editable draft with scoped full-read Retry and no write replay",
   rows = Array.from({ length: 21 }, (_, index) =>
     version(index + 1, index === 0 ? "active" : "replaced"),
   );
-  const boundary = mockFetch.getMockImplementation();
-  if (!boundary) {
-    throw new Error("Missing test HTTP boundary");
-  }
   mockFetch.mockImplementation((url, init) => {
     if (failRead && String(url).endsWith(`/matches/${match.match.id}`)) {
       throw new TypeError("Controlled match refresh failure");
     }
-    return boundary(url, init);
+    return respond(url, init);
   });
   const user = userEvent.setup();
   await mount();
@@ -1315,7 +1224,7 @@ it("retains the editable draft with scoped full-read Retry and no write replay",
   ).toBeOnTheScreen();
   expect(screen.queryByRole("alert")).not.toBeOnTheScreen();
   expect(patches).toEqual([]);
-  expect(alert).not.toHaveBeenCalled();
+  expect(Alert.alert).not.toHaveBeenCalled();
 });
 
 it("shows a scoped full-read card for pending-only history", async () => {
@@ -1348,10 +1257,6 @@ it.each([401, 403, 404])(
   "does not reexpose history after GET %i followed by a technical retry failure",
   async (status) => {
     // Given
-    const boundary = mockFetch.getMockImplementation();
-    if (!boundary) {
-      throw new Error("Missing test HTTP boundary");
-    }
     let failure: "none" | "denied" | "technical" = "none";
     mockFetch.mockImplementation((url, init) => {
       if (String(url).includes("/stream-contributions")) {
@@ -1362,7 +1267,7 @@ it.each([401, 403, 404])(
           throw new TypeError("Controlled retry failure");
         }
       }
-      return boundary(url, init);
+      return respond(url, init);
     });
     const user = userEvent.setup();
     await mount();
@@ -1392,10 +1297,6 @@ it.each([401, 403, 404])(
   "revokes current history after PATCH %i even when its bounded current read fails",
   async (status) => {
     // Given
-    const boundary = mockFetch.getMockImplementation();
-    if (!boundary) {
-      throw new Error("Missing test HTTP boundary");
-    }
     let refused = false;
     let attempts = 0;
     let observations = 0;
@@ -1411,19 +1312,14 @@ it.each([401, 403, 404])(
           throw new TypeError("Controlled current read failure");
         }
       }
-      return boundary(url, init);
+      return respond(url, init);
     });
     const user = userEvent.setup();
     await mount();
     await user.press(await screen.findByRole("button", { name: "Retirer" }));
 
     // When
-    await act(async () => {
-      alert.mock.calls
-        .at(-1)?.[2]
-        ?.find((button: { style?: string }) => button.style === "destructive")
-        ?.onPress?.();
-    });
+    await act(nativeAlertAction("Retirer le lien"));
     await waitFor(() => {
       expect(attempts).toBe(1);
       expect(observations).toBe(1);
