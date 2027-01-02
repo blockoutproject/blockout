@@ -166,11 +166,8 @@ final class FfvbPassage {
             proof != null,
             evidence ->
                 role.owner()
-                    .collectStandings(
-                        target,
-                        role.ordinal(),
-                        ignored -> new ProviderObservation<>(table, at),
-                        evidence));
+                    .submitStandings(
+                        target, role.ordinal(), new ProviderObservation<>(table, at), evidence));
       }
       if (target.kind() != CollectionTargetKindEnum.CALENDAR) {
         throw new FfvbAcquisitionException("Unsupported FFVB calendar role");

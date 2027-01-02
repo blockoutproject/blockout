@@ -490,7 +490,7 @@ class FfvbSourceDiscoveryTest {
       verify(owner).acquisitionFailed(eq(calendar), eq(3L), any(), eq(disagreement));
     }
     if (standings) {
-      verify(owner).collectStandings(eq(table), eq(4L), any(), eq(verified));
+      verify(owner).submitStandings(eq(table), eq(4L), any(), eq(verified));
     } else {
       verify(owner).acquisitionFailed(eq(table), eq(4L), any(), eq(disagreement));
     }

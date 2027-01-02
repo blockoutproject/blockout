@@ -11,6 +11,7 @@ import com.blockout.collector.acquisition.application.CollectionBackendFailure;
 import com.blockout.collector.acquisition.application.CompetitionPassage;
 import com.blockout.collector.acquisition.application.DiscoverSeasonSources.PageRead;
 import com.blockout.collector.acquisition.application.PassageObservations;
+import com.blockout.collector.acquisition.application.ProviderObservation;
 import com.blockout.collector.acquisition.application.PublicationReads;
 import com.blockout.collector.acquisition.application.SportingObservation;
 import com.blockout.collector.acquisition.lnv.LnvAcquisition.DocumentTab;
@@ -182,9 +183,20 @@ final class LnvPassage implements CompetitionPassage {
       if (target.kind() == CollectionTargetKindEnum.CALENDAR) {
         calendar(target, resource, ordinal);
       } else {
-        observations.collectStandings(target, ordinal, resource::standings);
+        standings(target, resource, ordinal);
       }
     }
+  }
+
+  private void standings(Target target, LnvAcquisition.Resource resource, long ordinal) {
+    ProviderObservation<SportingObservation.Standings> read;
+    try {
+      read = resource.standings(target);
+    } catch (RuntimeException failure) {
+      observations.acquisitionFailed(target, ordinal, failure);
+      return;
+    }
+    observations.submitStandings(target, ordinal, read, null);
   }
 
   /** Claim tables at dispatch so an in-flight read cannot satisfy a later score change. */

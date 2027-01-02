@@ -5,6 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.assertj.core.api.Assertions.tuple;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.argThat;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.atLeastOnce;
 import static org.mockito.Mockito.doAnswer;
@@ -709,15 +710,21 @@ class CollectPassageTest {
       verify(lnv).read(table.url());
     }
 
-    @Test
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
     @DisplayName(
         "A due standalone table waits for both scores and its failed read ends the attempt")
-    void defersDueStandingsAndCompletesAfterFailure() {
+    void defersDueStandingsAndCompletesAfterFailure(boolean unreadableTable) {
       // Given
       CollectorLifecycle.AdmittedCycle cycle = admit(List.of(table, calendar, detail));
       provideScores(true, true);
-      when(lnv.read(table.url()))
-          .thenThrow(new UncheckedIOException(new IOException("Unavailable table")));
+      if (unreadableTable) {
+        when(lnv.read(table.url())).thenReturn(tablePage);
+        when(tablePage.standings(table)).thenThrow(new IllegalArgumentException("Invalid table"));
+      } else {
+        when(lnv.read(table.url()))
+            .thenThrow(new UncheckedIOException(new IOException("Unavailable table")));
+      }
 
       // When
       passage.execute(cycle);
@@ -727,6 +734,16 @@ class CollectPassageTest {
       order.verify(sporting).calendar(eq(POOL), any(), any());
       order.verify(sporting).detail(eq(detailMatch), any(), any());
       order.verify(lnv).read(table.url());
+      order
+          .verify(backend)
+          .record(
+              eq(cycle.getCycle().id()),
+              argThat(
+                  result ->
+                      result.scopeId().equals(table.scopeId())
+                          && result.stage() == CollectionStageEnum.STANDINGS
+                          && result.phase() == CollectionPhaseEnum.ACQUISITION
+                          && result.outcome() == CollectionOutcomeEnum.FAILED));
       order.verify(backend).complete(cycle.getCycle().id(), NOW);
       verify(lnv).read(table.url());
       verify(sporting, never()).standings(any(), any(), any());

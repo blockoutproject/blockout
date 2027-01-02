@@ -1,9 +1,12 @@
 package com.blockout.collector.acquisition.application;
 
+import com.blockout.collector.acquisition.application.CollectionBackend.Target;
 import com.blockout.collector.acquisition.application.SportingObservation.Club;
+import com.blockout.collector.acquisition.application.SportingObservation.Locality;
 import com.blockout.collector.generated.ingestion.model.CollectionFamilyEnum;
 import com.blockout.collector.generated.ingestion.model.CollectionModeEnum;
 import com.blockout.collector.generated.ingestion.model.CollectionProviderEnum;
+import com.blockout.collector.generated.ingestion.model.CollectionTargetKindEnum;
 import io.micrometer.core.instrument.Gauge;
 import io.micrometer.core.instrument.MeterRegistry;
 import io.micrometer.core.instrument.Timer;
@@ -67,15 +70,30 @@ public class CollectPassage {
 
   /** A previously authorized sheet keeps its assigned read order. */
   public void collectSheet(
-      CollectionBackend.Target target,
-      PassageObservations observations,
-      long ordinal,
-      Supplier<Club> post) {
-    seasonless(observations).collectSheet(target, ordinal, post);
+      Target target, PassageObservations observations, long ordinal, Supplier<Club> post) {
+    Club sheet = readSeasonless(target, observations, ordinal, post);
+    if (sheet != null) {
+      observations.submitSeasonless(
+          target, ordinal, null, context -> sporting.club(target.clubId(), context, sheet));
+    }
   }
 
-  private SeasonlessAcquisition seasonless(PassageObservations observations) {
-    return new SeasonlessAcquisition(sporting, clock, stageMapper, observations);
+  private static <T> @Nullable T readSeasonless(
+      Target target, PassageObservations observations, long ordinal, Supplier<T> request) {
+    try {
+      return request.get();
+    } catch (CancellationException | CollectionBackendFailure stopped) {
+      throw stopped;
+    } catch (RuntimeException failure) {
+      // An unsent reserved form returns to selection without recording a failed attempt.
+      if (failure instanceof ProviderException.PermitUnavailable refused
+          && !refused.isExchangeStarted()
+          && target.kind() == CollectionTargetKindEnum.CLUB_SHEET) {
+        throw refused;
+      }
+      observations.acquisitionFailed(target, ordinal, failure);
+      return null;
+    }
   }
 
   /** One terminal outcome per admitted control passage, including readers that yield. */
@@ -151,8 +169,8 @@ public class CollectPassage {
     private final PassageObservations observations;
     private final Map<CollectionProviderEnum, CompetitionPassage> competitionReads =
         new LinkedHashMap<>();
-    private final List<CollectionBackend.Target> catalogs = new ArrayList<>();
-    private final List<CollectionBackend.Target> locations = new ArrayList<>();
+    private final List<Target> catalogs = new ArrayList<>();
+    private final List<Target> locations = new ArrayList<>();
     private final Map<UUID, Set<UUID>> reconciledPools = new HashMap<>();
 
     private SelectedReads(CollectorLifecycle.AdmittedCycle context) {
@@ -169,10 +187,9 @@ public class CollectPassage {
         if (geocoder == null) {
           throw new IllegalArgumentException("Unsupported geocoding target");
         }
-        SeasonlessAcquisition seasonless = seasonless(observations);
-        for (CollectionBackend.Target target : locations) {
+        for (Target target : locations) {
           if (target.municipality() != null) {
-            seasonless.geocode(target, context.nextReadOrdinal(), geocoder);
+            geocode(target, context.nextReadOrdinal());
           }
         }
       }
@@ -181,12 +198,33 @@ public class CollectPassage {
       lifecycle.complete(context, clock.instant());
     }
 
+    private void geocode(Target target, long ordinal) {
+      Locality point =
+          readSeasonless(
+              target,
+              observations,
+              ordinal,
+              () ->
+                  geocoder.read(
+                      target.address(),
+                      target.municipality(),
+                      target.postalCode(),
+                      target.localityRevision()));
+      if (point != null) {
+        observations.submitSeasonless(
+            target,
+            ordinal,
+            geocoder.reason(point.outcome()),
+            evidence -> sporting.locality(target.clubId(), evidence, point));
+      }
+    }
+
     private void readSelection() {
       long page = 0;
       CollectionBackend.TargetPage targets;
       do {
         targets = backend.targets(context.activeId(), page++);
-        for (CollectionBackend.Target target : targets.items()) {
+        for (Target target : targets.items()) {
           switch (target.kind()) {
             case DISCOVERY -> catalogs.add(target);
             case GEOCODING -> locations.add(target);
@@ -195,14 +233,14 @@ public class CollectPassage {
             case CALENDAR, STANDINGS, DETAILS -> competition(target).add(target);
           }
         }
-        for (CollectionBackend.Target target : targets.afterFinalScoreStandings()) {
+        for (Target target : targets.afterFinalScoreStandings()) {
           observations.registerConditionalStandings(target);
           competition(target).groupConditionalStandings(target);
         }
       } while (targets.hasNext());
     }
 
-    private CompetitionPassage competition(CollectionBackend.Target target) {
+    private CompetitionPassage competition(Target target) {
       return competitionReads.computeIfAbsent(
           target.provider(),
           provider ->
@@ -210,7 +248,7 @@ public class CollectPassage {
                   .passage(observations, context::nextReadOrdinal));
     }
 
-    private void collectCatalog(CollectionBackend.Target target) {
+    private void collectCatalog(Target target) {
       long ordinal = context.nextReadOrdinal();
       DiscoverSeasonSources.Read read;
       try {
@@ -234,7 +272,7 @@ public class CollectPassage {
       }
     }
 
-    private boolean stillPresent(CollectionBackend.Target target) {
+    private boolean stillPresent(Target target) {
       if (target.poolId() == null || target.sourceBindingId() == null) {
         return true;
       }
