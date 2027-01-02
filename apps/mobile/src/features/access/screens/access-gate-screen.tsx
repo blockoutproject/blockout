@@ -12,7 +12,7 @@ export function StartupAccessGate() {
     <GateView
       gate={presentation.ordinary ? "checking" : presentation.gate}
       maintenance={access.query.data?.maintenance}
-      updateMessage={access.query.data?.versions?.message}
+      updateMessage={access.query.data?.versions.message}
       storeUrl={presentation.versions?.storeUrl}
       query={access.query}
       onRefresh={access.retry}
@@ -28,7 +28,7 @@ export function AccessGateScreen() {
     <GateView
       gate={access.gate}
       maintenance={access.query.data?.maintenance}
-      updateMessage={access.query.data?.versions?.message}
+      updateMessage={access.query.data?.versions.message}
       storeUrl={access.versions?.storeUrl}
       query={access.query}
       onRefresh={access.retry}

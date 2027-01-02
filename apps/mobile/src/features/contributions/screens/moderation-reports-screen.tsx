@@ -21,6 +21,7 @@ import { useTheme } from "@/shared/theme/theme-provider";
 import { tokens } from "@/shared/theme/tokens";
 import { useModerationReports } from "../api/moderation";
 import { ModerationReportsLoading } from "../components/moderation-loading";
+import { moderationReadState } from "../components/moderation-read-feedback";
 import { moderationTime } from "../model/moderation-presentation";
 
 /** The active editor or a proposed/historical version supplies its exact match and version. */
@@ -38,19 +39,17 @@ export function ModerationReportsScreen({
   const { query } = reading;
   const navigation = useNavigation();
   const { colors } = useTheme();
-  const denied = isAccessDenied(query.error);
-  const pages = reading.canRetain && !denied ? query.data?.pages : undefined;
+  const state = moderationReadState(reading);
+  const reportsDenied = isAccessDenied(query.error);
+  const pages =
+    reading.canRetain && !reportsDenied ? query.data?.pages : undefined;
   const reports = uniquePageRows(
     pages?.flatMap((page) => page.items) ?? [],
     (report) => report.id,
   );
-  const requiredRead =
-    hasReadError(reading.account) || reading.account.isPending
-      ? reading.account
-      : query;
   const pending =
     reading.session.status === "restoring" ||
-    (!hasReadError(requiredRead) && requiredRead.isLoading);
+    (!hasReadError(state.requiredRead) && state.requiredRead.isLoading);
 
   /** A native pull rereads this traversal; Query retains rows behind required-read feedback on failure. */
   async function refresh() {
@@ -66,30 +65,25 @@ export function ModerationReportsScreen({
       query,
       reading.canRetain &&
         navigation.isFocused() &&
-        !denied &&
+        !reportsDenied &&
         (!query.isError || query.isFetchNextPageError),
     );
   }
 
   /** Recovers exact-version report admission before interpreting empty results. */
   function renderEmptyState() {
-    if (reading.session.status !== "authenticated") {
+    if (!state.authenticated) {
       return (
         <AccountSessionFeedback loadingContent={<ModerationReportsLoading />} />
       );
     }
-    if (!reading.canRetain && reading.account.isSuccess) {
+    if (state.denied) {
       return <ErrorState />;
     }
-    if (
-      !pages ||
-      hasReadError(query) ||
-      hasReadError(reading.account) ||
-      reading.account.isPending
-    ) {
+    if (!pages || !reading.account.isSuccess || hasReadError(query)) {
       return (
         <ReadFeedback
-          query={requiredRead}
+          query={state.requiredRead}
           loadingContent={<ModerationReportsLoading />}
         />
       );
@@ -105,9 +99,7 @@ export function ModerationReportsScreen({
 
   return (
     <Page header={<PageHeader title="Signalements" />}>
-      {reports.length === 0 ||
-      hasReadError(reading.account) ||
-      (hasReadError(query) && !query.isFetchNextPageError) ? (
+      {reports.length === 0 || state.listFailed ? (
         <PageReadState pending={pending}>{renderEmptyState()}</PageReadState>
       ) : (
         <PageList
