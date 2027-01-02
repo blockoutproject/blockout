@@ -254,7 +254,6 @@ export const tokens = {
       tabInset: spacing.md,
       tabIndicatorHeight,
       tabVerticalInset: (touch.minimum - tabIndicatorHeight) / 2,
-      checkedStroke: 2.75,
     },
     list: { gap: spacing.md },
     section: { gap: spacing["2xl"], titleGap: spacing.tight },
