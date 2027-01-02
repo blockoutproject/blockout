@@ -18,12 +18,14 @@ import com.blockout.backend.access.application.CurrentPermissions;
 import com.blockout.backend.access.application.MaintenanceAdmission;
 import com.blockout.backend.access.application.PermissionStore;
 import com.blockout.backend.access.domain.MaintenanceSettings;
+import com.blockout.backend.access.domain.Permission;
 import com.blockout.backend.accounts.api.CurrentAccount;
 import com.blockout.backend.accounts.application.AccountAccess;
 import com.blockout.backend.config.HttpConfiguration;
 import com.blockout.backend.config.SecurityConfiguration;
 import com.blockout.backend.contributions.application.ChangeOwnContribution;
 import com.blockout.backend.contributions.application.ContributionRejectedException;
+import com.blockout.backend.contributions.application.ModerationStore;
 import com.blockout.backend.contributions.application.ReadOwnContributions;
 import com.blockout.backend.contributions.application.SubmitContribution;
 import com.blockout.backend.contributions.application.SubmitModeratedContribution;
@@ -35,7 +37,9 @@ import com.blockout.backend.sporting.application.exception.SportingResourceNotFo
 import java.net.URI;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -78,6 +82,8 @@ class ContributionSubmissionWebMvcTest {
   private static final UUID OWNER = UUID.fromString("00000000-0000-4000-8000-000000000001");
   private static final UUID MATCH = UUID.fromString("00000000-0000-4000-8000-000000000002");
   private static final UUID VERSION = UUID.fromString("00000000-0000-4000-8000-000000000003");
+  private static final String MODERATION_PATH =
+      "/administration/matches/" + MATCH + "/stream-contributions";
   private static final String PATH =
       "/accounts/" + OWNER + "/matches/" + MATCH + "/stream-contributions";
   @Autowired private MockMvc mvc;
@@ -86,8 +92,7 @@ class ContributionSubmissionWebMvcTest {
   @MockitoBean private ReadOwnContributions reads;
   @MockitoBean private AccountAccess accounts;
 
-  @MockitoBean
-  private com.blockout.backend.contributions.application.ModerationStore moderationReads;
+  @MockitoBean private ModerationStore moderationReads;
 
   @MockitoBean private AccessSettingsStore settings;
   @MockitoBean private PermissionStore permissions;
@@ -169,10 +174,7 @@ class ContributionSubmissionWebMvcTest {
   void rejectsInvalidModeratedBody(String body) throws Exception {
     // Given
     MockHttpServletRequestBuilder request =
-        post("/administration/matches/" + MATCH + "/stream-contributions")
-            .with(mobile())
-            .contentType(MediaType.APPLICATION_JSON)
-            .content(body);
+        post(MODERATION_PATH).with(mobile()).contentType(MediaType.APPLICATION_JSON).content(body);
 
     // When
     ResultActions response = mvc.perform(request);
@@ -280,13 +282,10 @@ class ContributionSubmissionWebMvcTest {
   void rejectsUnprivilegedModerator() throws Exception {
     // Given
     MockHttpServletRequestBuilder request =
-        post("/administration/matches/" + MATCH + "/stream-contributions")
+        post(MODERATION_PATH)
             .with(mobile())
             .contentType(MediaType.APPLICATION_JSON)
-            .content(
-                "{\"actorAccountId\":\""
-                    + OWNER
-                    + "\",\"revision\":\"0\",\"url\":\"https://youtube.com/a\"}");
+            .content(publicationBody("0", "https://youtube.com/a"));
 
     // When
     ResultActions response = mvc.perform(request);
@@ -352,41 +351,76 @@ class ContributionSubmissionWebMvcTest {
   @DisplayName("Creates a direct moderator publication with its administrative member Location")
   void publishesAsModerator(String revision, String address) throws Exception {
     // Given
-    when(permissions.findByAccountId(OWNER))
-        .thenReturn(
-            java.util.Set.of(com.blockout.backend.access.domain.Permission.MODERATE_STREAM_LINKS));
+    when(permissions.findByAccountId(OWNER)).thenReturn(Set.of(Permission.MODERATE_STREAM_LINKS));
     when(submissions.submit(any(), any(), any(), any(), anyBoolean()))
         .thenReturn(new SubmitContribution.Outcome(version(), "1", true));
-    when(accounts.displayNames(java.util.Set.of(OWNER)))
-        .thenReturn(java.util.Map.of(OWNER, "Synthetic"));
+    when(accounts.displayNames(Set.of(OWNER))).thenReturn(Map.of(OWNER, "Synthetic"));
 
     // When
     ResultActions response =
         mvc.perform(
-            post("/administration/matches/" + MATCH + "/stream-contributions")
+            post(MODERATION_PATH)
                 .with(mobile())
                 .contentType(MediaType.APPLICATION_JSON)
-                .content(
-                    "{\"actorAccountId\":\""
-                        + OWNER
-                        + "\",\"revision\":\""
-                        + revision
-                        + "\",\"url\":\""
-                        + address
-                        + "\"}"));
+                .content(publicationBody(revision, address)));
 
     // Then
     response
         .andExpect(status().isCreated())
-        .andExpect(
-            header()
-                .string(
-                    "Location",
-                    "/administration/matches/" + MATCH + "/stream-contributions/" + VERSION))
+        .andExpect(header().string("Location", MODERATION_PATH + "/" + VERSION))
         .andExpect(header().string("Cache-Control", "no-store"))
         .andExpect(jsonPath("$.contribution.authorName").value("Synthetic"))
         .andExpect(jsonPath("$.contribution.decisions[0].kind").value("publish"));
     verify(submissions).submit(OWNER, MATCH, revision, URI.create(address), true);
+  }
+
+  @Test
+  @DisplayName(
+      "A repeated publication retains the original author, approver and exact report count")
+  void preservesOriginalApprovalActor() throws Exception {
+    // Given
+    UUID approver = UUID.fromString("00000000-0000-4000-8000-000000000004");
+    Instant now = Instant.parse("2026-10-24T12:00:00Z");
+    URI address = URI.create("https://youtu.be/approved");
+    ContributionVersion approved =
+        new ContributionVersion(
+            VERSION,
+            MATCH,
+            new StreamAddress(address.toString()),
+            OWNER,
+            ContributionVersion.State.ACTIVE,
+            now,
+            true,
+            null,
+            null,
+            new ContributionVersion.Decision(
+                ContributionVersion.DecisionKind.APPROVAL, now.plusSeconds(60), approver),
+            null);
+    when(permissions.findByAccountId(OWNER)).thenReturn(Set.of(Permission.MODERATE_STREAM_LINKS));
+    when(submissions.submit(OWNER, MATCH, "2", address, true))
+        .thenReturn(new SubmitContribution.Outcome(approved, "2", false));
+    when(accounts.displayNames(Set.of(OWNER, approver)))
+        .thenReturn(Map.of(OWNER, "Owner", approver, "Moderator"));
+    when(moderationReads.reportCounts(Set.of(VERSION))).thenReturn(Map.of(VERSION, 3L));
+
+    // When
+    ResultActions response =
+        mvc.perform(
+            post(MODERATION_PATH)
+                .with(mobile())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(publicationBody("2", address.toString())));
+
+    // Then
+    response
+        .andExpect(status().isOk())
+        .andExpect(header().doesNotExist("Location"))
+        .andExpect(jsonPath("$.revision").value("2"))
+        .andExpect(jsonPath("$.contribution.authorName").value("Owner"))
+        .andExpect(jsonPath("$.contribution.reportCount").value(3))
+        .andExpect(jsonPath("$.contribution.decisions.length()").value(1))
+        .andExpect(jsonPath("$.contribution.decisions[0].kind").value("approve"))
+        .andExpect(jsonPath("$.contribution.decisions[0].actorName").value("Moderator"));
   }
 
   @Test
@@ -409,6 +443,13 @@ class ContributionSubmissionWebMvcTest {
         .andExpect(status().isServiceUnavailable())
         .andExpect(header().string("Cache-Control", "no-store"))
         .andExpect(jsonPath("$.type").value("urn:blockout:problem:unavailable"));
+  }
+
+  private static String publicationBody(String revision, String address) {
+    return """
+        {"actorAccountId":"%s","revision":"%s","url":"%s"}
+        """
+        .formatted(OWNER, revision, address);
   }
 
   /**

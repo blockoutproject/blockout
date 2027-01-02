@@ -5,7 +5,6 @@ import com.blockout.backend.contributions.application.ContributionContext;
 import com.blockout.backend.contributions.application.ReadOwnContributions;
 import com.blockout.backend.contributions.application.SubmitContribution;
 import com.blockout.backend.contributions.application.SubmitModeratedContribution;
-import com.blockout.backend.contributions.domain.ContributionVersion;
 import com.blockout.backend.generated.mobile.api.StreamSubmissionApi;
 import com.blockout.backend.generated.mobile.model.CreateModeratedStreamContributionRequest;
 import com.blockout.backend.generated.mobile.model.CreateStreamContributionRequest;
@@ -99,12 +98,14 @@ public class ContributionsController implements StreamSubmissionApi {
     context.requireModeration();
     SubmitModeratedContribution.Result result =
         moderated.submit(context.accountId(), matchId, body.getRevision(), body.getUrl());
-    SubmitContribution.Outcome outcome = result.contribution();
-    ContributionVersion version = outcome.version();
+    ModeratedStreamContributionDetailResponse detail = mapper.toDto(result);
     return response(
-        outcome.created(),
-        "/administration/matches/" + matchId + "/stream-contributions/" + version.id(),
-        mapper.toDto(outcome, result.names(), result.reportCount()));
+        result.created(),
+        "/administration/matches/"
+            + matchId
+            + "/stream-contributions/"
+            + detail.getContribution().getId(),
+        detail);
   }
 
   /**

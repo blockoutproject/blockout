@@ -3,10 +3,14 @@ package com.blockout.backend.contributions.api;
 import com.blockout.backend.config.MappingConfiguration;
 import com.blockout.backend.contributions.application.ReadModeration;
 import com.blockout.backend.contributions.application.ReadOwnContributions;
+import com.blockout.backend.contributions.application.SubmitContribution;
+import com.blockout.backend.contributions.application.SubmitModeratedContribution;
 import com.blockout.backend.contributions.domain.ContributionEligibility.Status;
 import com.blockout.backend.contributions.domain.ContributionVersion;
 import com.blockout.backend.contributions.domain.StreamAddress;
+import com.blockout.backend.generated.mobile.model.ModeratedStreamContributionDetailResponse;
 import com.blockout.backend.generated.mobile.model.ModeratedStreamContributionResponse;
+import com.blockout.backend.generated.mobile.model.OwnStreamContributionDetailResponse;
 import com.blockout.backend.generated.mobile.model.OwnStreamContributionResponse;
 import com.blockout.backend.generated.mobile.model.OwnStreamContributionsResponse;
 import com.blockout.backend.generated.mobile.model.StreamContributionStateEnum;
@@ -31,8 +35,7 @@ public interface ContributionApiMapper {
    */
   @Mapping(target = "additionalProperties", ignore = true)
   @Mapping(target = "contribution", source = "version")
-  com.blockout.backend.generated.mobile.model.OwnStreamContributionDetailResponse toDto(
-      com.blockout.backend.contributions.application.SubmitContribution.Outcome source);
+  OwnStreamContributionDetailResponse toDto(SubmitContribution.Outcome source);
 
   /**
    * Maps one authorized member and its current revision.
@@ -42,39 +45,11 @@ public interface ContributionApiMapper {
    */
   @Mapping(target = "additionalProperties", ignore = true)
   @Mapping(target = "contribution", source = "version")
-  com.blockout.backend.generated.mobile.model.OwnStreamContributionDetailResponse toDto(
-      ReadOwnContributions.Detail source);
+  OwnStreamContributionDetailResponse toDto(ReadOwnContributions.Detail source);
 
-  /**
-   * Wraps a moderation result with the current permitted attribution.
-   *
-   * @param source acknowledged result
-   * @param names current original-owner/decision names; erased lifecycles are omitted
-   * @param reportCount current exact-version report facts, including anonymous rows
-   * @return revision and authorized moderation presentation
-   */
-  default com.blockout.backend.generated.mobile.model.ModeratedStreamContributionDetailResponse
-      toDto(
-          com.blockout.backend.contributions.application.SubmitContribution.Outcome source,
-          java.util.Map<java.util.UUID, String> names,
-          long reportCount) {
-    return new com.blockout.backend.generated.mobile.model
-        .ModeratedStreamContributionDetailResponse(
-        source.revision(),
-        toDto(
-            new ReadModeration.Version(
-                source.version(),
-                source.version().ownerId() == null ? null : names.get(source.version().ownerId()),
-                source.version().publication() == null
-                        || source.version().publication().actorId() == null
-                    ? null
-                    : names.get(source.version().publication().actorId()),
-                source.version().decision() == null || source.version().decision().actorId() == null
-                    ? null
-                    : names.get(source.version().decision().actorId()),
-                reportCount,
-                true)));
-  }
+  /** Maps the acknowledged publication with its post-commit attribution. */
+  @Mapping(target = "additionalProperties", ignore = true)
+  ModeratedStreamContributionDetailResponse toDto(SubmitModeratedContribution.Result source);
 
   /**
    * Maps only a caller-owned version; no foreign history or private reports cross this boundary.

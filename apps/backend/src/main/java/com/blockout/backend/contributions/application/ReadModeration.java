@@ -178,9 +178,7 @@ public class ReadModeration {
     if (!accounts.exists(actor)) {
       throw new AccountNotFoundException();
     }
-    if (!permissions.forAccount(actor).contains(Permission.MODERATE_STREAM_LINKS)) {
-      throw new AccessDeniedException("Action is not permitted");
-    }
+    permissions.requireForRead(actor, Permission.MODERATE_STREAM_LINKS);
   }
 
   /**
@@ -222,13 +220,7 @@ public class ReadModeration {
                 v ->
                     new Version(
                         v,
-                        v.ownerId() == null ? null : names.get(v.ownerId()),
-                        v.publication() == null || v.publication().actorId() == null
-                            ? null
-                            : names.get(v.publication().actorId()),
-                        v.decision() == null || v.decision().actorId() == null
-                            ? null
-                            : names.get(v.decision().actorId()),
+                        names,
                         counts.getOrDefault(v.id(), 0L),
                         canPublish && v.address().isPublishable())));
   }
@@ -261,7 +253,27 @@ public class ReadModeration {
       String publicationActorName,
       String decisionActorName,
       long reportCount,
-      boolean canPublish) {}
+      boolean canPublish) {
+    /** Keeps original attribution separate from the current actor, including after erasure. */
+    Version(
+        ContributionVersion version,
+        Map<UUID, String> names,
+        long reportCount,
+        boolean canPublish) {
+      this(
+          version,
+          version.ownerId() == null ? null : names.get(version.ownerId()),
+          actorName(version.publication(), names),
+          actorName(version.decision(), names),
+          reportCount,
+          canPublish);
+    }
+
+    private static String actorName(
+        ContributionVersion.Decision decision, Map<UUID, String> names) {
+      return decision == null || decision.actorId() == null ? null : names.get(decision.actorId());
+    }
+  }
 
   /** Exact version and current revision. */
   public record Detail(String revision, Version contribution) {}
